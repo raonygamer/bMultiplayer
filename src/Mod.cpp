@@ -110,12 +110,14 @@ namespace multiplayer
                 if (hud && !scenes.Contains(hud))
                     hud = nullptr;
                 const auto* game = black::Game::Get();
-                const bool visible = room.Local < Capacity && local.Ready && (room.Members != (1u << room.Local) || local.Down) &&
+                const bool connected = room.Local < Capacity && (room.Members != (1u << room.Local) || local.Down);
+                const bool retrying = room.Mode == Role::Guest && room.Local == Unassigned;
+                const bool visible = (connected || retrying) && local.Ready &&
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
                 if (!hud && visible)
-                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife());
+                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters);
                 else if (hud && !visible)
                 {
                     scenes.Remove(*hud);

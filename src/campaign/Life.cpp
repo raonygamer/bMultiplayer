@@ -27,6 +27,14 @@ namespace multiplayer::campaign
             return count;
         }
 
+        /// @param peer Last sample from a different seat.
+        /// @param level Current mission.
+        /// @return Whether this player can keep the squad alive.
+        bool Supporting(const Player& peer, std::uint8_t level)
+        {
+            return !peer.Down && ((peer.Ready && peer.Level == level) || peer.Joining);
+        }
+
         /// Stops the persistent death filter without clearing other scripted effects.
         void ClearDeathEffect()
         {
@@ -101,7 +109,11 @@ namespace multiplayer::campaign
             if (slot == room.Local)
                 continue;
             const auto* peer = network.GetPlayer(slot);
-            if (peer && !peer->Down && ((peer->Ready && peer->Level == level) || peer->Joining))
+            if (peer && Supporting(*peer, level))
+                return true;
+            // A missing camera sample is not a death. Membership outlives
+            // the camera, but a departure or a new occupant invalidates it.
+            if (!peer && support[slot] && network.GetParticipant(slot) == support[slot])
                 return true;
         }
         // An open room can be joined after the host falls. A departing last
@@ -189,6 +201,7 @@ namespace multiplayer::campaign
         shortcut = {};
         spectator.Stop();
         rally.Reset();
+        support = {};
         down = supported = regroup = false;
         name = {};
         health = 0;
@@ -218,6 +231,13 @@ namespace multiplayer::campaign
             return;
         }
         supported |= room.Members != (1u << room.Local);
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            if (slot == room.Local || !(room.Members & (1u << slot)))
+                support[slot] = 0;
+            else if (const auto* peer = network.GetPlayer(slot))
+                support[slot] = Supporting(*peer, world->Level) ? network.GetParticipant(slot) : 0;
+        }
         PollRegroup(local.Playing && body.LifeState == Character::Alive && !game->Paused && !world->Transition, now);
         if (body.LifeState != 2 && body.LifeState != 3)
         {

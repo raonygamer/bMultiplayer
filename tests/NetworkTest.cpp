@@ -748,6 +748,7 @@ namespace
         ui::Callsigns names;
         names.Update(*first);
         REQUIRE(names.Get(0) == "HOST" && names.Get(1) == "SECOND [2]" && names.Get(2) == "SECOND [3]");
+        REQUIRE(names.Get(1, true) == "SECOND [2]  PAUSED" && names.Get(0, true) == "HOST  PAUSED");
         REQUIRE(ui::Caption(" [] ") == "PLAYER" && ui::Caption("alpha") == "ALPHA");
         REQUIRE(!host->GetPath(0) && !first->GetPath(1) && !host->GetPath(3));
         for (unsigned i = 1; i <= 68; ++i)
@@ -808,7 +809,7 @@ namespace
         advance();
         REQUIRE(!first->GetPlayer(2) && first->GetRoom().Members == 3);
         names.Update(*first);
-        REQUIRE(names.Get(1) == "SECOND" && names.Get(2).empty());
+        REQUIRE(names.Get(1) == "SECOND" && names.Get(2).empty() && names.Get(2, true).empty());
         // Only the host can still send. Even a fresh state immediately before
         // expiry must not cost a second timeout on the guest.
         const auto previousID = first->GetParticipant(1);

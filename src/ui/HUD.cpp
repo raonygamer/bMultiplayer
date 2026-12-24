@@ -102,8 +102,9 @@ namespace multiplayer::ui
         }
     }
 
-    HUD::HUD(const API& service, const campaign::Life& recovery) :
+    HUD::HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters) :
         network(service),
+        actors(characters),
         life(recovery)
     {
         SetLayer(SceneLayer::Overlay);
@@ -114,6 +115,11 @@ namespace multiplayer::ui
     void HUD::Draw(Painter& painter, const FrameTime& time)
     {
         const auto room = network.GetRoom();
+        if (room.Mode == Role::Guest && room.Local == Unassigned)
+        {
+            helping = {};
+            return Prompt(painter, "RECONNECTING TO HOST");
+        }
         const auto* local = network.GetPlayer(room.Local);
         const auto* display = black::Display::Get();
         if (!local || !local->Ready || !display || !display->Camera.Render || (!local->Playing && !local->Down && !local->Waiting))
@@ -129,6 +135,7 @@ namespace multiplayer::ui
 
         names.Update(network);
         std::array<Marker, Capacity - 1> markers = {};
+        std::array<std::string_view, Capacity> captions = {};
         std::size_t count = 0;
         std::uint8_t nearby = Unassigned;
         unsigned wounded = 0;
@@ -152,7 +159,8 @@ namespace multiplayer::ui
                 continue;
             }
             hold = {};
-            if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names.Get(slot), slot, markers[count]))
+            captions[slot] = names.Get(slot, !peer->Playing && !peer->Down && !peer->Waiting);
+            if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, captions[slot], slot, markers[count]))
                 ++count;
         }
         auto visible = std::span(markers).first(count);
@@ -160,8 +168,10 @@ namespace multiplayer::ui
         const float w = painter.GetWidth(), h = painter.GetHeight();
         Marker::Arrange(visible, w, h, { caption.X * w, caption.Y * h, (caption.X + caption.Width) * w, (caption.Y + caption.Height) * h });
         for (const auto& marker : visible)
-            DrawMarker(painter, marker, names.Get(marker.Slot));
-        if (local->Down)
+            DrawMarker(painter, marker, captions[marker.Slot]);
+        if (actors.IsWaiting() || (room.Mode == Role::Guest && network.GetSampleAge(0) > 1000))
+            Prompt(painter, "WAITING FOR HOST");
+        else if (local->Down)
         {
             if (life.Progress() > 0)
                 Prompt(painter, "BEING REVIVED", life.Progress());

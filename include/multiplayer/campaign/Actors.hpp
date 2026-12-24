@@ -91,6 +91,13 @@ namespace multiplayer::campaign
         static black::Character* Find(Identity key) noexcept;
         /// @return True while a guest is following the host's AI.
         bool IsFollowing() const noexcept;
+
+        /// @return Whether the host's actor stream has been silent for at least a second.
+        bool IsWaiting() const noexcept
+        {
+            return suspended && lastUpdate - lastReceived >= 1000 && IsFollowing();
+        }
+
         /// @param body Native victim of a hit.
         /// @return True for a partner or an AI whose damage belongs to the host.
         bool IsRemote(const black::Character& body) const noexcept;

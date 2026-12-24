@@ -51,19 +51,22 @@ namespace multiplayer::ui
                         labels[i] = std::format("{:.14} [{}]", names[i], i + 1);
                         break;
                     }
+                paused[i] = labels[i] + "  PAUSED";
             }
         }
 
         /// @param slot Participant index in the room.
+        /// @param stopped Show the pause label on a teammate marker.
         /// @return Caption for the current occupant, or an empty string.
-        const std::string& Get(std::uint8_t slot) const noexcept
+        const std::string& Get(std::uint8_t slot, bool stopped = false) const noexcept
         {
-            return labels[slot];
+            return stopped && participants[slot] ? paused[slot] : labels[slot];
         }
 
     private:
         std::array<std::uint32_t, Capacity> participants = {}; ///< Session identities behind the last set of labels.
         std::array<std::string, Capacity> names = {};          ///< Sanitized names before disambiguation.
+        std::array<std::string, Capacity> paused = {};         ///< Alternate labels while a partner is in the pause menu.
         std::array<std::string, Capacity> labels = {};         ///< Names with a seat number only when duplicated.
     };
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 
@@ -13,7 +14,8 @@ namespace multiplayer::ui
     public:
         /// @param service Current mission samples.
         /// @param recovery Local downed player and camera state.
-        HUD(const API& service, const campaign::Life& recovery);
+        /// @param characters Remote simulation availability.
+        HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters);
 
     private:
         /// @param painter Game canvas recorder.
@@ -21,6 +23,7 @@ namespace multiplayer::ui
         void Draw(foundry::ui::scene::Painter& painter, const foundry::ui::scene::FrameTime& time) override;
 
         const API& network;                                  ///< Borrowed while the campaign is active.
+        const campaign::Actors& actors;                      ///< Current host stream.
         const campaign::Life& life;                          ///< Local revive and spectate state.
         std::array<campaign::Rescue, Capacity> helping = {}; ///< Local prediction for each downed teammate.
         Callsigns names;                                     ///< In-game names, including seat numbers for duplicates.

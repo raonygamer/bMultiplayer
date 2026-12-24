@@ -47,7 +47,8 @@ class Link:
                     # BKCO v19's kind is byte 6. Block a stream independently
                     # of the session's state and membership traffic.
                     if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)
-                                                 or (self.block == "npc" and data[6] == 7)):
+                                                 or (self.block == "npc" and data[6] == 7)
+                                                 or (self.block == "value" and data[6] == 128)):
                         self.filtered += 1
                         continue
                     if target == self.host and self.block == "up":
@@ -210,19 +211,24 @@ def reconnect(host, guest, link):
         burst(guest, host)
         print(f"Rejoined {elapsed:.2f}s after {direction} resumed with one body and exact shot counts", flush=True)
 
-    # A downed guest can reach its own failure page during a shorter stall
-    # without either session timing out. The surviving host must stay in play.
-    moves = guest.lines().count("multiplayer: regrouped ")
+    # Losing the camera feed does not mean the host has died. Do not
+    # reload the guest's level or hand out a free revive on reconnection.
     guest.probe("down")
     guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host", 8)
+    restored = guest.lines().count("local ammo rules restored")
     link.block = "down"
-    guest.wait(lambda: guest.probe().get("failed"), "fail locally with no host samples", 11)
-    assert host.probe()["control"] and guest.probe()["members"] == 3
+    guest.wait(lambda: not body(guest, 0), "expire the spectator's target", 6)
+    time.sleep(1.5)
+    held = guest.probe()
+    assert host.probe()["control"] and held["members"] == 3
+    assert not held.get("failed") and held["state"] in (2, 3), held
+    assert guest.lines().count("local ammo rules restored") == restored
     link.block = None
-    guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > moves, "return to the living host", 40)
-    guest.wait(lambda: guest.probe().get("control") and body(guest, 0) == 1, "resume after a stale downed state", 20)
-    assert guest.lines().count("multiplayer: joining level ") == loads + 1
-    print("Guest recovered after losing the spectator feed without a host restart", flush=True)
+    guest.wait(lambda: guest.probe()["spectating"] == 0 and body(guest, 0) == 1, "resume spectator feed", 8)
+    host.key("f", 3.3)
+    guest.wait(lambda: guest.probe().get("control"), "revive after spectator interruption", 6)
+    assert guest.lines().count("multiplayer: joining level ") == loads
+    print("Reacquired the same host camera and revived without a reload", flush=True)
 
     dropped = link.filtered
     link.block = "world"
