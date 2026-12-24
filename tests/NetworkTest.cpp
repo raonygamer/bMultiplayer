@@ -465,6 +465,20 @@ namespace
         advance();
         advance();
         REQUIRE(!first->GetPlayer(2) && first->GetRoom().Members == 3);
+        // Only the host can still send. Even a fresh state immediately before
+        // expiry must not cost a second timeout on the guest.
+        const auto previousID = first->GetParticipant(1);
+        host->Tick(now + 14900, pose);
+        host->Tick(now + 15100, pose);
+        REQUIRE(host->GetRoom().Members == 1);
+        first->Tick(now + 15101, pose);
+        REQUIRE(first->GetRoom().Local == Unassigned);
+        host->Tick(now + 15102, pose);
+        first->Tick(now + 15103, pose);
+        REQUIRE(first->GetRoom().Local == 1 && host->GetRoom().Members == 3);
+        REQUIRE(first->GetParticipant(1) != previousID && host->GetParticipant(1) == first->GetParticipant(1));
+        now += 15103;
+        advance();
         first->Tick(now + 1, pose); // Read the last host datagram before simulating silence.
         first->Tick(now + 3000, pose);
         REQUIRE(!first->GetPlayer(0));

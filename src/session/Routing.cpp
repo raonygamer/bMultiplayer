@@ -304,6 +304,9 @@ namespace multiplayer::session
             for (std::uint8_t i = 1; i < Capacity; ++i)
                 if (peers[i].ID && now - peers[i].Heard > Timeout)
                 {
+                    // A working downlink keeps the guest's host timer alive during
+                    // an uplink outage. Let it start admission again immediately.
+                    Transmit(i, Kind::Bye, 0);
                     Clear(i);
                     nextControl = 0;
                 }

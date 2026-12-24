@@ -94,6 +94,29 @@ def burst(shooter, receiver):
         assert after[name] - before[name] == count, (name, count, before, after)
 
 
+def replace_host(party, host, guest):
+    """A fresh server at the same endpoint can have the same level, unit and load number."""
+    guest.probe("down")
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate before the server leaves", 10)
+    previous = guest.probe()
+    loads = guest.lines().count("multiplayer: joining level ")
+    moves = guest.lines().count("multiplayer: regrouped ")
+    host.probe("stop")
+    host.close()
+    guest.wait(lambda: guest.probe().get("failed"), "leave spectator mode after the host exits", 12)
+    replacement = party.add("Return", host=True)
+    replacement.enter(previous["level"], previous["unit"])
+    guest.wait(lambda: guest.lines().count("multiplayer: joining level ") > loads, "enter the replacement session", 20)
+    guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > moves, "land beside the replacement host", 45)
+    for client, slot in ((guest, 0), (replacement, 1)):
+        client.wait(lambda: client.probe().get("control") and body(client, slot) == 1, "recover one living teammate", 25)
+        current = client.probe()
+        assert current["members"] == 3 and current["state"] == 0 and current["health"] > 0
+        assert not current["failed"] and not current["ending"]
+    assert guest.lines().count("multiplayer: joining level ") == loads + 1
+    print("Recovered a fallen guest under a new host at the same address and mission", flush=True)
+
+
 def reconnect(host, guest, link):
     """Recover from either direction timing out. Keep the existing local mission."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
@@ -101,6 +124,7 @@ def reconnect(host, guest, link):
         c.wait(lambda: body(c, slot) == 1, "create a partner")
     burst(guest, host)
     burst(host, guest)
+    loads = guest.lines().count("multiplayer: joining level ")
     for direction in ("down", "up"):
         saves = guest.lines().count("multiplayer: restored ")
         moves = guest.lines().count("multiplayer: regrouped ")
@@ -109,14 +133,31 @@ def reconnect(host, guest, link):
         receiver.wait(lambda: not body(receiver, slot), "retire the stale body", 6)
         receiver.wait(lambda: receiver.probe()["members"] in (0, 1), "expire the silent peer", 18)
         link.block = None
+        restored = time.monotonic()
         for c, slot in ((host, 1), (guest, 0)):
             c.wait(lambda: c.probe()["members"] == 3 and body(c, slot) == 1, "restore one partner", 24)
         guest.wait(lambda: guest.lines().count("multiplayer: restored ") > saves, "resynchronize objectives", 12)
         guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > moves, "regroup after reconnect", 12)
         assert guest.probe()["slot"] == 1
+        assert guest.lines().count("multiplayer: joining level ") == loads
+        elapsed = time.monotonic() - restored
         time.sleep(1)
         burst(guest, host)
-        print(f"Rejoined after {direction} timeout with one body and exact shot counts", flush=True)
+        print(f"Rejoined {elapsed:.2f}s after {direction} resumed with one body and exact shot counts", flush=True)
+
+    # A downed guest can reach its own failure page during a shorter stall
+    # without either session timing out. The surviving host must stay in play.
+    moves = guest.lines().count("multiplayer: regrouped ")
+    guest.probe("down")
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host", 8)
+    link.block = "down"
+    guest.wait(lambda: guest.probe().get("failed"), "fail locally with no host samples", 11)
+    assert host.probe()["control"] and guest.probe()["members"] == 3
+    link.block = None
+    guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > moves, "return to the living host", 40)
+    guest.wait(lambda: guest.probe().get("control") and body(guest, 0) == 1, "resume after a stale downed state", 20)
+    assert guest.lines().count("multiplayer: joining level ") == loads + 1
+    print("Guest recovered after losing the spectator feed without a host restart", flush=True)
 
     dropped = link.filtered
     link.block = "world"

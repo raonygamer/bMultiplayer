@@ -61,6 +61,14 @@ namespace multiplayer::campaign
             return;
         }
         const auto current = network.GetParticipant(0);
+        // Keep the attached mission across a timeout. A different host may use the
+        // same endpoint, level and load number, but owns a different world.
+        const auto* host = network.GetPlayer(0);
+        if (!current || !host)
+        {
+            interrupted |= followed.has_value() && local.Ready;
+            return;
+        }
         if (owner != current)
         {
             *this = {};
@@ -72,26 +80,30 @@ namespace multiplayer::campaign
         const bool menu = game->IsInFrontEnd() && AtTitle();
         if (!menu && (!local.Ready || !game->IsInMission() || game->MissionState.Phase.Get() == &game->Ending || (game->MissionState.Flags & 2)))
             return;
-        const auto* host = network.GetPlayer(0);
-        if (!host || !host->Ready || !host->InMission || host->Level >= Units.size() || host->Difficulty > 3 || !host->Stage || host->Stage > Units[host->Level] ||
+        if (!host->Ready || !host->InMission || host->Level >= Units.size() || host->Difficulty > 3 || !host->Stage || host->Stage > Units[host->Level] ||
             !host->Unit || host->Unit > Units[host->Level])
             return;
-        if (menu && !host->Playing)
+        if ((menu || !followed) && !host->Playing)
             return;
         if (!menu)
         {
             auto* world = black::World::Get();
             if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready || !world->Definition)
                 return;
-            if (generation != local.Load)
+            if (followed && generation != local.Load)
             {
                 // A synchronized retry may already have reloaded this copy.
                 generation = local.Load;
                 followed = host->Load;
             }
-            if (local.Level == host->Level && local.Difficulty == host->Difficulty && (!followed || *followed == host->Load))
+            // Only an interrupted guest can fail locally. During a normal team wipe
+            // its failure event may arrive before the host's next player sample.
+            const bool failed = game->MissionState.Phase.Get() == &game->Failed;
+            const bool stranded = interrupted && failed && host->Playing && !host->Down;
+            if (!local.Down && !failed)
+                interrupted = false;
+            if (!stranded && local.Level == host->Level && local.Difficulty == host->Difficulty && followed == host->Load)
             {
-                followed = host->Load;
                 // Travel owns adjacent buffers, including recovery when the host
                 // is down and a guest reaches the next checkpoint first.
                 if (host->Unit == local.Unit || host->Unit == local.Unit + 1 || local.Unit == host->Unit + 1)
@@ -110,6 +122,7 @@ namespace multiplayer::campaign
         if (joining.Defer && !joining.Final)
             return;
         deadline = 0;
+        interrupted = false;
         variant = host->Variant;
         bonus = host->BonusM16A2;
         foundry::Logger::Info("multiplayer: joining level {} unit {} difficulty {} load {}", host->Level, host->Unit, host->Difficulty, host->Load);
