@@ -130,48 +130,69 @@ namespace multiplayer::campaign
         return true;
     }
 
-    Vector Supplies::Ground(black::World& world, const Player& player)
+    namespace
     {
-        using namespace black;
+        /// @param world Loaded world used for collision queries.
+        /// @param player Authoritative view of the player dropping the item.
+        /// @param placement Initial release point, or reachable ground for a fixed placement.
+        /// @return Whether BLACK created a native dynamic pickup.
+        bool Launch(black::World& world, const Player& player, foundry::debug::LevelPickup& placement)
+        {
+            using namespace black;
 
-        struct Trace
-        {
-            WorldHit Hit;  ///< Result returned by the world collision query.
-            Vector4 Start; ///< First point on the ray.
-            Vector4 End;   ///< Last point on the ray.
-        };
-
-        auto point = player.Feet;
-        point[1] += .12f;
-        if (!WorldHit::Trace)
-            return point;
-        const auto allocation = foundry::GAllocator::Allocate(sizeof(Trace) + 15);
-        if (!allocation)
-            return point;
-        const GPointer<Trace> ray((allocation.GetAddress() + 15) & ~15u);
-        *ray = {};
-        const auto trace = [&]
-        {
-            return WorldHit::Trace(GPointer<Vector4>::Of(&ray->Start), GPointer<Vector4>::Of(&ray->End), GPointer<World>::Of(&world), WorldHit::Ground, 0, 0, GPointer<WorldHit>::Of(&ray->Hit));
-        };
-        const auto& forward = player.View[2];
-        const float length = std::max(.05f, std::hypot(forward[0], forward[2]));
-        for (float distance : { 1.4f, .85f, .4f })
-        {
-            ray->Start = { point[0], point[1] + .55f, point[2], 0 };
-            ray->End = { point[0] + forward[0] * distance / length, ray->Start[1], point[2] + forward[2] * distance / length, 0 };
-            if (trace())
-                continue;
-            ray->Start = ray->End;
-            ray->End[1] -= 1.7f;
-            if (trace() && ray->Hit.Normal[1] >= .55f)
+            struct Trace
             {
-                point = { ray->Hit.Point[0], ray->Hit.Point[1] + .12f, ray->Hit.Point[2] };
-                break;
+                WorldHit Hit;  ///< Result returned by the world collision query.
+                Vector4 Start; ///< First point on the ray.
+                Vector4 End;   ///< Last point on the ray.
+            };
+
+            auto& point = placement.Position;
+            point = player.Feet;
+            point[1] += .12f;
+            if (!WorldHit::Trace)
+                return false;
+            const auto allocation = foundry::GAllocator::Allocate(sizeof(Trace) + 15);
+            if (!allocation)
+                return false;
+            const GPointer<Trace> ray((allocation.GetAddress() + 15) & ~15u);
+            *ray = {};
+            const auto trace = [&]
+            {
+                return WorldHit::Trace(GPointer<Vector4>::Of(&ray->Start), GPointer<Vector4>::Of(&ray->End), GPointer<World>::Of(&world), WorldHit::Ground, 0, 0, GPointer<WorldHit>::Of(&ray->Hit));
+            };
+            const auto drop = Release::From(player, static_cast<ItemKind>(placement.Kind));
+            const auto& forward = drop.Forward;
+            // Check beyond the release point to leave room for the model.
+            ray->Start = { point[0], drop.Origin[1], point[2], 0 };
+            ray->End = { point[0] + .68f * forward[0], drop.Origin[1], point[2] + .68f * forward[2], 0 };
+            if (Pickup::Refresh && !trace())
+            {
+                const foundry::debug::LevelPickup released{ placement.Kind, placement.Variant, drop.Origin };
+                if (foundry::GetRuntime().GetMissionTools().GetLevels().Drop(released, { drop.Linear, drop.Angular, std::atan2(forward[0], forward[2]), placement.Kind == static_cast<unsigned>(ItemKind::Weapon) ? .45f : 0.f }))
+                {
+                    foundry::GAllocator::Free(allocation);
+                    point = drop.Origin;
+                    return true;
+                }
             }
+            for (float distance : { 1.4f, .85f, .4f })
+            {
+                ray->Start = { point[0], point[1] + .55f, point[2], 0 };
+                ray->End = { point[0] + forward[0] * distance, ray->Start[1], point[2] + forward[2] * distance, 0 };
+                if (trace())
+                    continue;
+                ray->Start = ray->End;
+                ray->End[1] -= 1.7f;
+                if (trace() && ray->Hit.Normal[1] >= .55f)
+                {
+                    point = { ray->Hit.Point[0], ray->Hit.Point[1] + .12f, ray->Hit.Point[2] };
+                    break;
+                }
+            }
+            foundry::GAllocator::Free(allocation);
+            return false;
         }
-        foundry::GAllocator::Free(allocation);
-        return point;
     }
 
     bool Supplies::Valid(const black::PickupManager& manager, const Parcel& parcel) noexcept
@@ -199,13 +220,15 @@ namespace multiplayer::campaign
         return false;
     }
 
-    std::optional<std::size_t> Supplies::Place(black::PickupManager& manager, const Parcel& parcel)
+    std::optional<std::size_t> Supplies::Place(black::PickupManager& manager, Parcel& parcel, const Player* owner)
     {
         if (!Valid(manager, parcel))
             return {};
         const auto before = manager.Occupied;
-        if (!foundry::GetRuntime().GetMissionTools().GetLevels().Spawn({ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point }))
+        foundry::debug::LevelPickup placement{ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point };
+        if ((!owner || !Launch(*black::World::Get(), *owner, placement)) && !foundry::GetRuntime().GetMissionTools().GetLevels().Spawn(placement))
             return {};
+        parcel.Point = placement.Position;
         for (std::size_t i = 0; i < before.size(); ++i)
         {
             if (before[i] || !manager.Occupied[i])

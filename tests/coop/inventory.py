@@ -18,6 +18,28 @@ def drop_of(client, kind):
     return next((item for item in drops(client) if item["kind"] == kind), None)
 
 
+def landed(host, guest, kind):
+    """Compare the host's physical result against the guest's rendered axes and contact point."""
+    last = None
+    still = 0
+
+    def matching():
+        nonlocal last, still
+        a, b = drop_of(host, kind), drop_of(guest, kind)
+        if not a or not b:
+            return False
+        fields = ("position", "up", "forward")
+        settled = last and all(math.dist(last[key][:3], a[key][:3]) < .002 for key in fields)
+        last = a
+        still = still + 1 if settled else 0
+        if still >= 3 and all(math.dist(a[key][:3], b[key][:3]) < .007 for key in fields):
+            assert not b["dynamic"], b
+            return a
+        return False
+
+    return host.wait(matching, "settle the drop in the same position and orientation", 9)
+
+
 def take(client, position):
     """Use the native interaction after entering reach and raising the current gun."""
     client.move(position[:3])
@@ -29,6 +51,29 @@ def give(client, index):
     press(client, "i", *(["Right"] * index), "Return")
     time.sleep(.55)
     press(client, "Escape")
+
+
+def throwing(host, guest, link):
+    """Follow the guest's quick drop through contact and recovery on a lossy link."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest.look(-math.pi * .5, 0)
+    time.sleep(.5)
+    start = guest.probe()["position"][:3]
+    carried = contents(guest)["slots"]
+    guest.key("b", .1)
+    first = host.wait(lambda: drop_of(host, 2), "see the guest release a weapon", 6)
+    assert first["dynamic"] and first["position"][1] > start[1] + .45, (first, start)
+    last = landed(host, guest, 2)
+    assert math.dist(first["position"][:3], last["position"][:3]) > .4
+    assert math.dist(first["up"], last["up"]) > .1
+    assert last["position"][0] < start[0] and abs(last["position"][1] - start[1]) < .32
+    assert len(drops(host)) == len(drops(guest)) == 1
+    assert sum(slot[0] >= 0 for slot in contents(guest)["slots"]) == 1
+    take(guest, last["position"])
+    guest.wait(lambda: contents(guest)["slots"] == carried and not drops(host)
+               and not drops(guest), "recover one weapon and its original magazine", 8)
+    assert link.dropped and link.duplicates
+    print(f"Guest weapon settled and was retrieved with {link.dropped} lost and {link.duplicates} duplicate packets")
 
 
 def inventory(party, host, guest, ready):
@@ -43,7 +88,7 @@ def inventory(party, host, guest, ready):
     # Naszran Foundry starts both players ten rounds under the pistol reserve limit.
     before = contents(host)["ammo"][0] + starting["ammo"][0]
     give(host, 2)
-    pack = guest.wait(lambda: drop_of(guest, 1), "see the host's ammunition", 6)
+    pack = landed(host, guest, 1)
     assert contents(host)["ammo"][0] < before - starting["ammo"][0]
     guest.move(pack["position"][:3])
     guest.wait(lambda: contents(guest)["ammo"][0] > starting["ammo"][0], "accept rounds", 5)
@@ -57,7 +102,9 @@ def inventory(party, host, guest, ready):
     guest.key("b")
     gun = host.wait(lambda: drop_of(host, 2), "see the guest's gun", 7)
     assert gun["rounds"] == starting["slots"][starting["active"]][1]
-    assert math.dist(gun["position"], drop_of(guest, 2)["position"]) < .01
+    first = gun["position"][:3]
+    gun = landed(host, guest, 2)
+    print("Guest drop", first, "to", gun["position"][:3], flush=True)
     assert sum(w[0] >= 0 for w in contents(guest)["slots"]) == 1
     take(guest, gun["position"])
     guest.wait(lambda: contents(guest)["slots"] == starting["slots"] and not drops(host)
@@ -77,7 +124,8 @@ def inventory(party, host, guest, ready):
     donor.move(kit["position"][:3])
     time.sleep(.6)
     give(donor, 2)
-    point = host.wait(lambda: drop_of(host, 0), "receive the kit drop", 6)["position"][:3]
+    dropped = landed(host, guest, 0)
+    point = dropped["position"][:3]
     donor.move(origin if donor is host else guest_start)
     assert not contents(donor)["packs"]
     assert math.dist(point, origin) > 5
@@ -85,7 +133,8 @@ def inventory(party, host, guest, ready):
     late.join()
     ready(host, late)
     assert not any(item["key"] == kit["key"] for item in contents(late)["items"])
-    assert math.dist(drop_of(late, 0)["position"][:3], point) < .01
+    for key in ("position", "up", "forward"):
+        assert math.dist(drop_of(late, 0)[key][:3], dropped[key][:3]) < .01
     late.move(point)
     clients = (host, guest, late)
     late.wait(lambda: all(not drops(c) for c in clients), "remove the kit for all players", 7)

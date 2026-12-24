@@ -1,0 +1,141 @@
+#include <multiplayer/campaign/WorldItems.hpp>
+
+#include <foundry/black/Collision.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    namespace
+    {
+        constexpr std::uint64_t SamplePeriod = 67; ///< At most 15 observations per second per moving pickup.
+
+        /// @param pickup Active model in BLACK's world.
+        /// @return World axes with the homogeneous components removed.
+        Joint Frame(const black::Pickup& pickup) noexcept
+        {
+            const auto& basis = pickup.Basis;
+            const auto& position = pickup.Position;
+            return { basis[0].Direction, basis[1].Direction, basis[2].Direction, { position[0], position[1], position[2] } };
+        }
+
+        /// @param pickup Donated item in the host solver.
+        /// @param elapsed Milliseconds since its last observation.
+        /// @note A weapon's rounded hull can rock indefinitely on flat ground. Dissipate
+        ///       low-speed rolling motion without pinning the body or changing shared materials.
+        void ResistRolling(const black::Pickup& pickup, std::uint64_t elapsed) noexcept
+        {
+            const auto assembly = pickup.Physics->Assembly;
+            if (!assembly || !assembly->Count || !assembly->Fixtures)
+                return;
+            const auto body = assembly->Fixtures->Body;
+            if (!body || !body->World || body->RestCount >= body->World->RestSteps)
+                return;
+            const float step = body->World->Step;
+            if (!(step > 0.f && step < .25f))
+                return;
+            const auto& velocity = body->Linear;
+            const auto speed = velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2];
+            if (speed > step * step)
+                return;
+            const float retain = std::exp(-.012f * static_cast<float>(elapsed));
+            for (auto& component : body->Angular)
+                component *= retain;
+            body->Linear[0] *= retain;
+            body->Linear[2] *= retain;
+        }
+
+        /// @param previous Last pose sent to the guests.
+        /// @param next Current native physics result.
+        /// @param axes Quantized orientation of the new pose.
+        /// @return True outside the solver's resting noise.
+        bool Changed(const Parcel& previous, const Joint& next, const PackedBasis& axes) noexcept
+        {
+            for (unsigned i = 0; i < 3; ++i)
+                if (std::abs(next.Position[i] - previous.Point[i]) > .001f || std::abs(axes.Up[i] - previous.Basis.Up[i]) > 48 ||
+                    std::abs(axes.Forward[i] - previous.Basis.Forward[i]) > 48)
+                    return true;
+            return false;
+        }
+    }
+
+    void WorldItems::Observe(Placed& placed, const black::Pickup& pickup)
+    {
+        const auto elapsed = clock - placed.Sample;
+        if (elapsed < SamplePeriod)
+            return;
+        placed.Sample = clock;
+        const auto frame = Frame(pickup);
+        PackedBasis axes;
+        if (!axes.Encode(frame) || !Changed(placed.Item, frame, axes) || !std::ranges::all_of(frame.Position, [](float value)
+        {
+            return std::abs(value) < 100000.f;
+        }))
+            return;
+        if (pickup.Physics && elapsed <= 200 && std::abs(frame.Position[1] - placed.Item.Point[1]) < .014f)
+        {
+            placed.Supported += elapsed;
+            if (placed.Supported >= 300)
+                ResistRolling(pickup, elapsed);
+        }
+        else
+            placed.Supported = 0;
+        placed.Item.Point = frame.Position;
+        placed.Item.Basis = axes;
+        if (!placed.Reserved)
+            Publish(Exchange::Move, placed.Item);
+    }
+
+    void WorldItems::Move(const Parcel& update)
+    {
+        if (!black::Pickup::Refresh)
+            return;
+        auto& manager = **black::PickupManager::Current;
+        for (std::size_t i = 0; i < ground.size(); ++i)
+        {
+            if (!ground[i] || ground[i]->Item.Key != update.Key)
+                continue;
+            auto& placed = *ground[i];
+            auto& pickup = manager.Items[i];
+            if (!pickup.Active || !manager.Occupied[i] || pickup.Removing || pickup.Physics || pickup.Kind != static_cast<unsigned>(placed.Item.Kind) ||
+                pickup.Variant != placed.Item.Variant)
+                return;
+            placed.From = Frame(pickup);
+            placed.Item.Point = update.Point;
+            placed.Item.Basis = update.Basis;
+            placed.Sample = clock;
+            placed.Moving = true;
+            if (!synced)
+                Follow(placed, pickup);
+            return;
+        }
+        for (auto& item : waiting)
+        {
+            if (item.Key == update.Key)
+            {
+                item.Point = update.Point;
+                item.Basis = update.Basis;
+                break;
+            }
+        }
+    }
+
+    void WorldItems::Follow(Placed& placed, black::Pickup& pickup)
+    {
+        Joint target{ .Position = placed.Item.Point };
+        if (pickup.Physics || !placed.Item.Basis.Decode(target))
+        {
+            placed.Moving = false;
+            return;
+        }
+        const auto elapsed = clock - placed.Sample;
+        placed.Moving = synced && elapsed < SamplePeriod;
+        const auto frame = placed.Moving ? Joint::Blend(placed.From, target, static_cast<float>(elapsed) / SamplePeriod) : target;
+        pickup.Basis[0].Direction = frame.Right;
+        pickup.Basis[1].Direction = frame.Up;
+        pickup.Basis[2].Direction = frame.Forward;
+        std::ranges::copy(frame.Position, pickup.Position.begin());
+        black::Pickup::Refresh(foundry::GPointer<black::Pickup>::Of(&pickup), foundry::GPointer<black::World>::Of(black::World::Get()));
+    }
+}

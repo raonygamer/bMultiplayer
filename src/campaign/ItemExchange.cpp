@@ -30,6 +30,20 @@ namespace multiplayer::campaign
         auto& pending = peers[slot].Outbox;
         if (pending.empty() && events.SendTo(slot, message.Encode()))
             return;
+        if (message.Action == Exchange::Move)
+        {
+            // Keep one unsent pose per item. A slow peer must still receive
+            // ownership changes and the final resting position.
+            const auto prior = std::find_if(pending.rbegin(), pending.rend(), [&](const Transfer& queued)
+            {
+                return queued.Action == Exchange::Move && queued.Item.Key == message.Item.Key;
+            });
+            if (prior != pending.rend())
+            {
+                *prior = message;
+                return;
+            }
+        }
         // One full mission history plus all 64 world slots and pending decisions.
         if (pending.size() < 2304)
             pending.push_back(message);
@@ -91,8 +105,7 @@ namespace multiplayer::campaign
             item.Key = ++serial;
             item.Dropped = true;
             item.Owner = source;
-            item.Point = Supplies::Ground(*World::Get(), *actor);
-            if (!Place(item, offer.Action == Exchange::Offer))
+            if (!Place(item, offer.Action == Exchange::Offer, actor))
                 return reject();
             if (offer.Action == Exchange::Swap)
                 return Publish(Exchange::Place, item);
@@ -163,7 +176,7 @@ namespace multiplayer::campaign
         const auto message = Transfer::Decode(event);
         if (!message)
             return;
-        const auto& item = message->Item;
+        auto item = message->Item;
         if (!source)
         {
             if (network.GetRoom().Mode != Role::Guest)
@@ -172,6 +185,9 @@ namespace multiplayer::campaign
             {
             case Exchange::Synced:
                 synced = true;
+                break;
+            case Exchange::Move:
+                Move(item);
                 break;
             case Exchange::Place:
                 if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
@@ -218,7 +234,11 @@ namespace multiplayer::campaign
                 Send(source, { Exchange::Remove, 0, prior });
             for (const auto& placed : ground)
                 if (placed && !placed->Reserved)
+                {
                     Send(source, { Exchange::Place, 0, placed->Item });
+                    if (placed->Item.Basis != PackedBasis{})
+                        Send(source, { Exchange::Move, 0, placed->Item });
+                }
             Send(source, { Exchange::Synced, 0, {} });
             break;
         case Exchange::Claim:
@@ -241,7 +261,10 @@ namespace multiplayer::campaign
                 if (const auto slot = Locate(entry))
                 {
                     ground[*slot]->Reserved = false;
-                    Publish(Exchange::Place, entry);
+                    const auto& placed = ground[*slot]->Item;
+                    Publish(Exchange::Place, placed);
+                    if (placed.Basis != PackedBasis{})
+                        Publish(Exchange::Move, placed);
                 }
             }
             else

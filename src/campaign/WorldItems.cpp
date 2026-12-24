@@ -173,7 +173,7 @@ namespace multiplayer::campaign
         if (item->Dropped)
         {
             const auto index = Slot(manager, pickup);
-            if (!index || ground[*index]->Reserved || clock < ground[*index]->Locked)
+            if (!index || ground[*index]->Reserved || ground[*index]->Donor || clock < ground[*index]->Locked)
                 return false;
         }
         if (item->Kind == ItemKind::Weapon && !weapon)
@@ -252,11 +252,18 @@ namespace multiplayer::campaign
         Publish(Exchange::Place, item);
     }
 
-    bool WorldItems::Place(const Parcel& item, bool reserved)
+    bool WorldItems::Place(Parcel& item, bool reserved, const Player* owner)
     {
-        if (const auto index = Supplies::Place(**PickupManager::Current, item))
+        if (const auto index = Supplies::Place(**PickupManager::Current, item, owner))
         {
             ground[*index] = Placed{ item, item.Owner == network.GetRoom().Local ? clock + 1600 : 0, reserved };
+            if (ground[*index]->Locked && item.Kind != ItemKind::Weapon && (owner || synced))
+            {
+                const auto& feet = World::Get()->Local.Position;
+                ground[*index]->Donor = { feet[0], feet[2] };
+            }
+            if (!owner && item.Basis != PackedBasis{})
+                Move(item);
             return true;
         }
         return false;

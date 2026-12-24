@@ -18,18 +18,15 @@ namespace multiplayer::campaign
         /// @param item Exact stack approved for the drop.
         /// @return Whether the stack was still present and has now been removed.
         static bool Give(black::Character& player, Item item);
-        /// @param world Loaded and settled world.
-        /// @param player Authoritative view and feet of the player who requested a drop.
-        /// @return A point on reachable ground in front of the player.
-        static Vector Ground(black::World& world, const Player& player);
         /// @param manager Active native pickup pool.
         /// @param parcel Server-supplied catalog entry.
         /// @return Whether the definition exists and its quantity is physically possible.
         static bool Valid(const black::PickupManager& manager, const Parcel& parcel) noexcept;
         /// @param manager Active native pickup pool.
-        /// @param parcel World item to create.
+        /// @param parcel World item to create. The host records the initial physical position here.
+        /// @param owner Authoritative thrower on the host, null for a guest replica.
         /// @return Its native slot index, or no value on failure.
-        static std::optional<std::size_t> Place(black::PickupManager& manager, const Parcel& parcel);
+        static std::optional<std::size_t> Place(black::PickupManager& manager, Parcel& parcel, const Player* owner);
         /// @param manager Active native pickup pool.
         /// @param body Local character.
         /// @param pickup Contact under consideration.

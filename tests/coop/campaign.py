@@ -10,7 +10,7 @@ import time
 from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes, suppressors, voices
 from focus import focus
-from inventory import inventory
+from inventory import inventory, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
@@ -152,7 +152,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
-        "recovery", "inventory", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "recovery", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
@@ -222,7 +222,7 @@ def main():
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -231,6 +231,8 @@ def main():
                     ready(host, guest)
                     if args.scenario == "link":
                         reconnect(host, guest, link)
+                    elif args.scenario == "drops":
+                        throwing(host, guest, link)
                     elif args.scenario == "blast-loss":
                         explosives(host, guest, link)
                     elif args.scenario == "crossing":

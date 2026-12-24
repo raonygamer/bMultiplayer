@@ -44,13 +44,32 @@ namespace multiplayer::campaign
         Joint Magazine{};        ///< Detachable part relative to its latched pose.
     };
 
-    /// Fixed-width camera-relative transform. The third axis follows from the first two.
-    struct PackedJoint
+    /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
+    struct PackedBasis
     {
         using Axis = std::array<std::int16_t, 3>; ///< Signed fixed-point components.
-        Axis Up{};                                ///< Vertical axis in signed normalized coordinates.
-        Axis Forward{};                           ///< Longitudinal axis in signed normalized coordinates.
-        Axis Position{};                          ///< Translation in units of 1/8192 metre.
+        Axis Up{ 0, 32767, 0 };                   ///< Vertical axis.
+        Axis Forward{ 0, 0, 32767 };              ///< Longitudinal axis.
+
+        /// @param frame Current rigid transform.
+        /// @return Whether the orientation can be transmitted.
+        bool Encode(const Joint& frame) noexcept;
+
+        /// @param frame Destination whose origin is preserved.
+        /// @return Whether the two axes describe a valid orientation.
+        bool Decode(Joint& frame) const noexcept;
+
+        /// @return Whether both quantized axes are identical.
+        bool operator==(const PackedBasis&) const = default;
+    };
+
+    static_assert(sizeof(PackedBasis) == 12);
+
+    /// Camera-relative transform with millimetre-scale local translation.
+    struct PackedJoint
+    {
+        PackedBasis Basis;            ///< Orientation, with implicit third axis.
+        PackedBasis::Axis Position{}; ///< Translation in units of 1/8192 metre.
     };
 
     /// Unreliable arm sample. A late packet must never carry over to a different gun or spawn.

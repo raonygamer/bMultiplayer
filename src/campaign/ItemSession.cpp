@@ -73,12 +73,20 @@ namespace multiplayer::campaign
                 Remove(entry);
             retry = true;
         }
-        const auto& manager = **PickupManager::Current;
+        auto& manager = **PickupManager::Current;
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
             if (!ground[i])
                 continue;
-            const auto& pickup = manager.Items[i];
+            auto& donor = ground[i]->Donor;
+            if (donor)
+            {
+                const float x = player.Feet[0] - (*donor)[0];
+                const float z = player.Feet[2] - (*donor)[1];
+                if (x * x + z * z > .25f * .25f)
+                    donor.reset();
+            }
+            auto& pickup = manager.Items[i];
             const auto& item = ground[i]->Item;
             if (!pickup.Active || pickup.Removing || !manager.Occupied[i] || pickup.Kind != static_cast<unsigned>(item.Kind) || pickup.Variant != item.Variant)
             {
@@ -87,10 +95,14 @@ namespace multiplayer::campaign
                 ground[i].reset();
                 retry = true;
             }
+            else if (room.Mode == Role::Host)
+                Observe(*ground[i], pickup);
+            else if (ground[i]->Moving)
+                Follow(*ground[i], pickup);
         }
         if (retry && !waiting.empty())
         {
-            std::erase_if(waiting, [&](const Parcel& parcel)
+            std::erase_if(waiting, [&](Parcel parcel)
             {
                 return parcel.Unit == unit && Place(parcel, false);
             });
@@ -177,9 +189,8 @@ namespace multiplayer::campaign
             return Send(0, *request);
         }
         item.Key = ++serial;
-        item.Point = Supplies::Ground(world, *local);
         selection.reset();
-        if (!Place(item, false))
+        if (!Place(item, false, local))
             return Report("NO SPACE FOR DROP");
         if (!Supplies::Give(world.Local, *held))
         {

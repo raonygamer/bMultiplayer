@@ -148,7 +148,7 @@ namespace multiplayer::tests
             if (auto manager = *PickupManager::Current)
                 for (const auto& item : manager->Items)
                     if (item.Active && !item.Removing)
-                        result["items"].push_back({ { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "rounds", item.Rounds } });
+                        result["items"].push_back({ { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
             return result;
         }
         if (action == "look")

@@ -70,12 +70,9 @@ namespace multiplayer::campaign
         PackedJoint Pack(const Joint& frame) noexcept
         {
             PackedJoint result;
+            result.Basis.Encode(frame);
             for (unsigned i = 0; i < 3; ++i)
-            {
-                result.Up[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Up[i], -1.f, 1.f) * UnitScale));
-                result.Forward[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Forward[i], -1.f, 1.f) * UnitScale));
                 result.Position[i] = static_cast<std::int16_t>(std::round(frame.Position[i] * MetreScale));
-            }
             return result;
         }
 
@@ -85,13 +82,36 @@ namespace multiplayer::campaign
         bool Unpack(const PackedJoint& record, Joint& frame) noexcept
         {
             for (unsigned i = 0; i < 3; ++i)
-            {
-                frame.Up[i] = record.Up[i] / UnitScale;
-                frame.Forward[i] = record.Forward[i] / UnitScale;
                 frame.Position[i] = record.Position[i] / MetreScale;
-            }
-            return Valid(frame) && Complete(frame);
+            return Dot(frame.Position, frame.Position) < 4.f && record.Basis.Decode(frame);
         }
+    }
+
+    bool PackedBasis::Encode(const Joint& frame) noexcept
+    {
+        if (!Valid(Joint{ .Up = frame.Up, .Forward = frame.Forward }))
+            return false;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            Up[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Up[i], -1.f, 1.f) * UnitScale));
+            Forward[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Forward[i], -1.f, 1.f) * UnitScale));
+        }
+        return true;
+    }
+
+    bool PackedBasis::Decode(Joint& frame) const noexcept
+    {
+        Joint rotation;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            rotation.Up[i] = Up[i] / UnitScale;
+            rotation.Forward[i] = Forward[i] / UnitScale;
+        }
+        if (!Valid(rotation) || !Complete(rotation))
+            return false;
+        rotation.Position = frame.Position;
+        frame = rotation;
+        return true;
     }
 
     Vector Joint::Rotate(Vector local) const noexcept

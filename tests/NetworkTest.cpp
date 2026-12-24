@@ -134,7 +134,7 @@ namespace
         REQUIRE(track.Read(80, pose) && std::abs(pose.Gun.Position[0] - .09f) < .0001f);
         REQUIRE(std::abs(pose.Magazine.Position[2] - .22f) < .0001f);
         auto invalid = sample;
-        invalid.Magazine.Up = invalid.Magazine.Forward;
+        invalid.Magazine.Basis.Up = invalid.Magazine.Basis.Forward;
         REQUIRE(!track.Push(player, invalid, 82));
         invalid = sample;
         invalid.Flags |= 0x80;
@@ -142,7 +142,7 @@ namespace
         ++player.Load;
         REQUIRE(!track.Push(player, sample, 90));
         --player.Load;
-        sample.Gun.Forward = sample.Gun.Up;
+        sample.Gun.Basis.Forward = sample.Gun.Basis.Up;
         REQUIRE(!track.Push(player, sample, 96));
         REQUIRE(!track.Read(245, pose));
         pose.Magazine.Position[1] = -1.24f;
@@ -478,6 +478,38 @@ namespace
         const auto copy = Transfer::Decode(record);
         REQUIRE(copy && copy->Action == Exchange::Grant && copy->Ticket == 101 && copy->Item.Same(ammo));
         REQUIRE(copy->Item.Point == ammo.Point && copy->Item.Amount == 20 && copy->Item.Owner == 3 && copy->Item.Unit == 2);
+        Player owner{};
+        owner.Feet = { 4.f, 3.f, 7.f };
+        owner.View[3] = { 4.f, 4.6f, 7.f };
+        owner.View[2] = { 0.f, 0.f, 1.f };
+        const auto launch = Release::From(owner, ItemKind::Weapon);
+        REQUIRE(launch.Origin[1] > 4.2f && launch.Origin[1] < 4.4f && launch.Origin[2] > 7.f);
+        REQUIRE(launch.Linear[2] > 1.f && launch.Angular[0] > 0.f);
+        owner.Stance = Player::Crouched;
+        owner.View[0] = { 0.f, 0.f, -1.f };
+        owner.View[2] = { 0.f, 1.f, 0.f };
+        const auto low = Release::From(owner, ItemKind::Ammo);
+        REQUIRE(low.Origin[1] < 4.f && low.Origin[0] > 4.f && low.Origin[2] == 7.f);
+        REQUIRE(low.Linear[0] > 1.f && low.Linear[1] < 1.3f);
+
+        Transfer motion{ Exchange::Move, 0, ammo };
+        motion.Item.Point = launch.Origin;
+        REQUIRE(motion.Item.Basis.Encode({ .Up = { 0, 0, 1 }, .Forward = { 0, -1, 0 } }));
+        auto movement = motion.Encode();
+        movement.Address(1, 87);
+        REQUIRE(movement.Targets(87) && !movement.Targets(86));
+        const auto received = Transfer::Decode(movement);
+        REQUIRE(received && received->Action == Exchange::Move && received->Item.Key == ammo.Key);
+        REQUIRE(received->Item.Point == launch.Origin && received->Item.Basis == motion.Item.Basis);
+        auto corrupt = movement;
+        Write(corrupt.Data, 10, std::uint64_t{});
+        REQUIRE(!Transfer::Decode(corrupt));
+        corrupt = movement;
+        Write(corrupt.Data, 18, std::numeric_limits<float>::quiet_NaN());
+        REQUIRE(!Transfer::Decode(corrupt));
+        Write(movement.Data, 36, motion.Item.Basis.Up);
+        REQUIRE(!Transfer::Decode(movement));
+
         auto other = ammo;
         other.Dropped = false;
         REQUIRE(!other.Same(ammo));

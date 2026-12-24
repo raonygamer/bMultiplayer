@@ -39,9 +39,14 @@ namespace multiplayer::campaign
         /// One ground object bound to a slot in the title's 64-element pool.
         struct Placed
         {
-            Parcel Item;              ///< Transferable contents.
-            std::uint64_t Locked = 0; ///< Owner grace period, in milliseconds.
-            bool Reserved = false;    ///< Awaiting debit by the original holder.
+            Parcel Item;                                 ///< Transferable contents.
+            std::uint64_t Locked = 0;                    ///< Owner grace period, in milliseconds.
+            bool Reserved = false;                       ///< Awaiting debit by the original holder.
+            std::uint64_t Supported = 0;                 ///< Milliseconds of continuous low vertical motion on the host.
+            std::uint64_t Sample = 0;                    ///< Last server observation or start of the guest blend, in milliseconds.
+            Joint From{};                                ///< Displayed transform when a new sample arrived.
+            bool Moving = false;                         ///< Interpolate this guest pickup until its next target is reached.
+            std::optional<std::array<float, 2>> Donor{}; ///< Automatic pickup waits for the donor to step away from the release point.
         };
 
         /// At most one in-flight transaction per connection.
@@ -73,8 +78,17 @@ namespace multiplayer::campaign
         std::optional<std::size_t> Locate(const Parcel& key) const;
         /// @param item Newly placed or held object.
         /// @param reserved Keep the object out of collision until the owner commits.
+        /// @param owner Authoritative release pose, null for a replica.
         /// @return Whether the native pool accepted this drop.
-        bool Place(const Parcel& item, bool reserved);
+        bool Place(Parcel& item, bool reserved, const Player* owner = nullptr);
+        /// @param placed Live ground entry.
+        /// @param pickup Matching native object on the host.
+        void Observe(Placed& placed, const black::Pickup& pickup);
+        /// @param update Validated host sample for an already placed drop.
+        void Move(const Parcel& update);
+        /// @param placed Guest interpolation state.
+        /// @param pickup Matching native replica.
+        void Follow(Placed& placed, black::Pickup& pickup);
         /// @param item Used or cancelled item.
         void Remove(const Parcel& item);
         /// @param item Pickup which must stay gone on reload of its unit.
