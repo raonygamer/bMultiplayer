@@ -8,6 +8,45 @@ from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
 
 
+def black_ops(host, guest):
+    """Split all eight Veblensk secondaries before the guest reaches the final street."""
+    for client in (host, guest):
+        assert client.probe("rewards")["difficulty"] == 3
+
+    # Three intel files, the recon pickup and a weapon that requires Interact.
+    items = (
+        (guest, 0x72AE2D2C5039ACEA, (-180.118, -1.236, 47.132), 4, 1),
+        (host, 0x72AE2D2C5039ACEC, (-94.045, -.681, 10.492), 4, 2),
+        (guest, 0x72AE2D2C5039B1BC, (-90.121, .288, 20.789), 4, 3),
+        (host, 0x72AE2D2C5039B1E8, (-52.515, -3.626, 23.864), 5, 1),
+        (guest, 0x72AE2D2C5039B1EA, (-51.746, -.413, 21.86), 6, 1),
+    )
+    for player, key, position, category, count in items:
+        start = player.probe()["position"][:3]
+        assert key in player.probe("objectives")["items"]
+        player.move(position)
+        if category == 6:
+            time.sleep(.7)
+            player.key("f", 1.1)
+        for client in (host, guest):
+            client.wait(lambda: client.probe("objectives")["counts"][category] == count,
+                        f"credit pickup {key:x}", 6)
+        player.move(start)
+        time.sleep(.5)
+
+    targets = (0x90CD810C67117800, 0x90CD810C67127200, 0x90CD810C67136C00)
+    for count, key in enumerate(targets, 1):
+        source, observer = (guest, host) if count % 2 else (host, guest)
+        destroy(source, observer, 1, key, 1)
+        for client in (host, guest):
+            client.wait(lambda: client.probe("objectives")["counts"][3] == count,
+                        f"credit destroyed target {key:x}", 6)
+    for client in (host, guest):
+        assert client.probe("objectives")["counts"] == [0, 0, 0, 3, 3, 1, 1, 0]
+    print("Shared all eight Veblensk secondaries on Black Ops", flush=True)
+    street(host, guest, False)
+
+
 def campaign(party, ready):
     """Complete all eight missions in one LAN room through the actual selector."""
     host, guest = discover(party)
