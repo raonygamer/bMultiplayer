@@ -23,6 +23,8 @@ namespace multiplayer::campaign
             }
             // The first-person request spans the whole action. Repeating it
             // restarts a shorter third-person clip before the action ends.
+            if (network.GetSampleAge(slot) > InputLifetime)
+                return 0;
             const auto action = player->Stance & Player::Action;
             if (action == state.Action && action != Player::Firing)
                 return 0;

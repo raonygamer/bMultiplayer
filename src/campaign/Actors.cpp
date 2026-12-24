@@ -88,7 +88,7 @@ namespace multiplayer::campaign
 
     bool Actors::IsFollowing() const noexcept
     {
-        return active && following && network.GetRoom().Mode == Role::Guest && network.GetPlayer(0);
+        return active && authority && network.GetRoom().Mode == Role::Guest && authority == network.GetParticipant(0);
     }
 
     bool Actors::IsRemote(const Character& body) const noexcept
@@ -420,14 +420,18 @@ namespace multiplayer::campaign
         brain.ClearActions();
         if (partner)
         {
-            const auto* player = network.GetPlayer(PartnerSlot(key));
+            const auto slot = PartnerSlot(key);
+            const auto* player = network.GetPlayer(slot);
             if (!player || !Bounded(player->Movement))
                 return true;
             const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
             brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
             brain.Crouch = player->Stance & Player::Crouched;
-            brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
-            brain.Rate = std::min(player->Speed, 6.5f);
+            if (player->Playing && network.GetSampleAge(slot) <= InputLifetime)
+            {
+                brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
+                brain.Rate = std::min(player->Speed, 6.5f);
+            }
         }
         else
         {
@@ -440,14 +444,17 @@ namespace multiplayer::campaign
                 control = { key, brain.Body, 0, control.Kinematic };
                 control.Generation = pose->Hit.Generation();
             }
-            brain.Fire = pose && pose->Fire;
-            brain.Rate = pose ? pose->Rate : 0;
             if (pose)
             {
-                Act(brain, control, *pose);
                 brain.Angles = pose->Angles;
                 brain.Crouch = pose->Crouch != 0;
-                brain.Direction = { pose->Movement[0], 0, pose->Movement[2], 0 };
+                if (!suspended)
+                {
+                    brain.Fire = pose->Fire;
+                    brain.Rate = pose->Rate;
+                    brain.Direction = { pose->Movement[0], 0, pose->Movement[2], 0 };
+                    Act(brain, control, *pose);
+                }
             }
         }
         body.Kinematic = 1;
@@ -462,7 +469,8 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
-            following = false;
+            authority = 0;
+            suspended = false;
             controls = {};
             retired = {};
             wounds = {};
@@ -473,13 +481,14 @@ namespace multiplayer::campaign
         }
         if (world->Transition)
             return;
-        if (room.Mode != Role::Guest && following)
+        if (authority && (room.Mode != Role::Guest || authority != network.GetParticipant(0)))
             Restore();
         if (!active || local.Load != load)
         {
             partners = {};
             count = 0;
-            following = false;
+            authority = 0;
+            suspended = false;
             controls = {};
             retired = {};
             wounds = {};

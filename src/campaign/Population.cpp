@@ -102,6 +102,22 @@ namespace multiplayer::campaign
         return true;
     }
 
+    void Actors::Suspend() noexcept
+    {
+        if (!authority || suspended)
+            return;
+        suspended = true;
+        for (auto& control : controls)
+        {
+            // Resume with the next magazine and hit baselines, without
+            // firing a delayed burst or replaying a previous attack.
+            control.Shots = {};
+            control.Pending = false;
+            control.Known = false;
+            control.Missing = 0;
+        }
+    }
+
     void Actors::Restore()
     {
         for (const auto& control : controls)
@@ -113,7 +129,8 @@ namespace multiplayer::campaign
         }
         controls = {};
         retired = {};
-        following = false;
+        authority = 0;
+        suspended = false;
         count = 0;
     }
 
@@ -207,17 +224,32 @@ namespace multiplayer::campaign
     void Actors::Receive(black::World& world, std::uint64_t now)
     {
         auto* host = network.GetPlayer(0);
-        if (!host || !host->Ready || host->Level != world.Level || host->Unit != world.Unit)
+        if (!host)
         {
-            if (following)
+            // Player samples expire before the session times out. Releasing
+            // the brains here would create a second, independent mission.
+            Suspend();
+            return;
+        }
+        if (!host->Ready || host->Level != world.Level || host->Unit != world.Unit)
+        {
+            if (authority)
                 Restore();
             return;
         }
+        if (!authority)
+        {
+            // Take ownership on the matching unit's state. The larger actor
+            // datagrams can be delayed or lost even while state arrives.
+            authority = network.GetParticipant(0);
+            lastReceived = now;
+            suspended = true;
+        }
         const auto size = network.Receive(0, Stream::NPC, { reinterpret_cast<std::uint8_t*>(poses.data()), sizeof(poses) });
-        if (size && size <= sizeof(poses) && size % sizeof(Pose) == 0)
+        const bool received = size && size <= sizeof(poses) && size % sizeof(Pose) == 0;
+        if (received)
         {
             count = size / sizeof(Pose);
-            following = true;
             lastReceived = now;
             for (std::size_t i = 0; i < count;)
             {
@@ -228,8 +260,10 @@ namespace multiplayer::campaign
             }
             Reconcile(world, now);
         }
-        else if (following && now - lastReceived > 1500)
-            Restore();
+        if (!host->Playing || now - lastReceived > InputLifetime)
+            Suspend();
+        else if (received)
+            suspended = false;
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& pose = poses[i];

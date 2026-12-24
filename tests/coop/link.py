@@ -1,6 +1,7 @@
 """Impair only the packets between two private test instances on loopback."""
 
 import heapq
+import math
 import random
 import select
 import socket
@@ -43,9 +44,10 @@ class Link:
                 now = time.monotonic()
                 while pending and pending[0][0] <= now:
                     _, target, data = heapq.heappop(pending)
-                    # BKCO v19's kind is byte 6. Drop all reliable world records
-                    # in the last test to force a retained completion report.
-                    if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)):
+                    # BKCO v19's kind is byte 6. Block a stream independently
+                    # of the session's state and membership traffic.
+                    if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)
+                                                 or (self.block == "npc" and data[6] == 7)):
                         self.filtered += 1
                         continue
                     if target == self.host and self.block == "up":
@@ -115,6 +117,69 @@ def replace_host(party, host, guest):
         assert not current["failed"] and not current["ending"]
     assert guest.lines().count("multiplayer: joining level ") == loads + 1
     print("Recovered a fallen guest under a new host at the same address and mission", flush=True)
+
+
+def silence(host, guest, link):
+    """Keep the host in charge through a pause, loss of AI updates and loss of all downstream packets."""
+    def population(client):
+        return {a["key"]: a for a in client.probe("actors")["actors"]
+                if a["partner"] == 15 and not a["state"] and a["health"] > 0 and a["key"]}
+
+    def held(label):
+        time.sleep(.7)
+        start = population(guest)
+        assert start
+        for _ in range(12):
+            time.sleep(.21)
+            observed = population(guest)
+            common = start.keys() & observed.keys()
+            assert common, label
+            for key in common:
+                a = observed[key]
+                assert a["kinematic"] and not a["fire"] and not a["melee"] and not a["rate"], (label, a)
+                assert math.dist(a["position"][:3], start[key]["position"][:3]) < .12, (label, a, start[key])
+        assert guest.probe()["members"] == 3
+        print(f"{label} held {len(common)} controllers without new attacks", flush=True)
+
+    def match():
+        source = population(host)
+        replica = population(guest)
+        if not source or source.keys() != replica.keys():
+            return False
+        for key, actor in source.items():
+            if math.dist(actor["position"][:3], replica[key]["position"][:3]) > .15:
+                return False
+        return len(source)
+
+    def pause():
+        host.key("Escape")
+        host.wait(lambda: host.probe()["paused"], "pause source", 5)
+
+    def resume():
+        host.key("Escape")
+        host.wait(lambda: host.probe()["control"], "resume source", 6)
+
+    loads = guest.lines().count("multiplayer: joining level ")
+    host.wait(lambda: any(a["fire"] or a["rate"] for a in population(host).values()), "start firefight", 15)
+    assert link.block == "npc" and link.filtered
+    held("Admission without actor packets")
+    pause()
+    link.block = None
+    guest.wait(match, "catch the first actor snapshot", 7)
+    held("Host pause")
+    resume()
+    for direction in ("npc", "down"):
+        time.sleep(.8)
+        before = link.filtered
+        link.block = direction
+        held(direction)
+        assert link.filtered > before
+        pause()
+        link.block = None
+        count = guest.wait(match, "match the paused host by script identity and position", 7)
+        print(f"Recovered {count} matching actors after {direction}", flush=True)
+        resume()
+    assert guest.lines().count("multiplayer: joining level ") == loads
 
 
 def reconnect(host, guest, link):

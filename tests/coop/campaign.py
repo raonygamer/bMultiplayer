@@ -10,7 +10,7 @@ import time
 from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes
 from focus import focus
-from link import Link, reconnect, replace_host
+from link import Link, reconnect, replace_host, silence
 from lobby import lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results
@@ -146,7 +146,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
+                                               "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
     if not __debug__:
@@ -175,20 +175,24 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            if args.scenario in ("regroup", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
+            if args.scenario in ("regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "grenades":
                 level = 4
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty=2 if args.scenario == "contact" else 0)
-            if args.scenario in ("link", "respawn", "credit"):
+            if args.scenario in ("link", "silence", "respawn", "credit"):
                 with Link(party.port) as link:
+                    if args.scenario == "silence":
+                        link.block = "npc"
                     guest = party.add("Guest", port=link.port)
                     guest.join()
                     ready(host, guest)
                     if args.scenario == "link":
                         reconnect(host, guest, link)
+                    elif args.scenario == "silence":
+                        silence(host, guest, link)
                     else:
                         delayed_death(host, guest, link, args.scenario == "respawn")
                 return

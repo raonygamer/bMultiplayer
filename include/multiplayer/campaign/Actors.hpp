@@ -139,6 +139,8 @@ namespace multiplayer::campaign
         /// @param yaw Heading in degrees for large displacements.
         /// @param delta Seconds since the last simulation update.
         void Move(black::Character& body, Vector feet, float yaw, float delta);
+        /// Stops queued motion and attacks while keeping the last authoritative poses.
+        void Suspend() noexcept;
         /// Hands the guest's characters back to the local AI after a disconnect.
         void Restore();
         /// @param world Ready world with a fresh snapshot.
@@ -231,7 +233,9 @@ namespace multiplayer::campaign
         std::size_t nextRetired = 0;                                ///< Next death entry.
         std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
         std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
-        bool following = false;                                     ///< Host has supplied a complete snapshot for this unit.
+        static constexpr std::uint64_t InputLifetime = 250;         ///< Stop acting on old input after a quarter second.
+        std::uint32_t authority = 0;                                ///< Host incarnation owning the AI in this unit.
+        bool suspended = false;                                     ///< A host pause or a missing stream holds positions without running local AI.
         PartnerPool reserve;                                        ///< Extra slots for players outside the mission AI roster.
         bool spawning = false;                                      ///< A partner is checking native collision headroom.
         API& network;                                               ///< Title-thread session.
