@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import time
 
 from combat import enemies
-from lobby import direct, discover, host_room, open_lobby, press
+from lobby import discover, host_room, join_by_port, press
 from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
 
@@ -110,11 +110,7 @@ def first_run(party, ready):
         assert page(client).lower() == "blacktitlemenu2"
         assert not any((client.root / "storage").rglob("Profile"))
     host_room(host, party.port)
-    open_lobby(guest)
-    press(guest, "Down", "Down", "Return")
-    direct(guest, party.port)
-    guest.wait(lambda: guest.probe()["members"] == 3, "join the new host", 8)
-    time.sleep(3)
+    join_by_port(guest, party.port)
     print("Two new players met by direct address on a custom port", flush=True)
     press(host, "Return")
     start_easy(host, guest, 0, ready)
@@ -135,9 +131,15 @@ def first_run(party, ready):
         print(f"{client.name} continued from a separate first save", flush=True)
 
 
-def campaign(party, ready):
-    """Complete all eight missions in one LAN room through the actual selector."""
-    host, guest = discover(party)
+def campaign(party, ready, link=None):
+    """Complete all eight missions in one room through the actual selector."""
+    if link:
+        host = party.add("Host", host=True, lobby=True)
+        host_room(host, party.port)
+        guest = party.add("Guest", lobby=True)
+        join_by_port(guest, link.port)
+    else:
+        host, guest = discover(party)
     press(host, "Return")
     for mission, level in enumerate((0, 1, 5, 3, 4, 6, 7, 8)):
         select_mission(host, mission)
@@ -145,6 +147,9 @@ def campaign(party, ready):
         story(host, guest, level)
         assert guest.lines().count("multiplayer: restored ") == loads
         print(f"Saved mission {mission + 1}/8 in the same room", flush=True)
+        if link:
+            assert link.dropped and link.duplicates
+            print(f"Packets so far: {link.dropped} dropped, {link.duplicates} duplicated", flush=True)
 
 
 def visit(host, guest, key):

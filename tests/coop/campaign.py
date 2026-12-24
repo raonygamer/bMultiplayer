@@ -153,7 +153,7 @@ def main():
         "recovery", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery",
-        "compound", "travel", "campaign", "first-run", "story", "demolition", "black-ops", "street",
+        "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
@@ -177,6 +177,10 @@ def main():
                 return
             if args.scenario == "campaign":
                 campaign(party, ready)
+                return
+            if args.scenario == "campaign-link":
+                with Link(party.port) as link:
+                    campaign(party, ready, link)
                 return
             if args.scenario == "full-room":
                 full_room(party, ready)

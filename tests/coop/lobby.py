@@ -122,6 +122,15 @@ def direct(guest, port=None):
     press(guest, "Down", "Return")
 
 
+def join_by_port(guest, port):
+    """Use the direct entry page, including a custom port, from the title menu."""
+    open_lobby(guest)
+    press(guest, "Down", "Down", "Return")
+    direct(guest, port)
+    guest.wait(lambda: guest.probe()["members"] == 3, "join the new host", 8)
+    time.sleep(3)
+
+
 def discover(party):
     """Join a room through the title menu and the LAN server list."""
     host = create(party)

@@ -58,6 +58,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | --- | --- |
 | `first-run` | Use two empty profiles, connect by address on a custom port, finish Veblensk and restart each copy to verify its own save. Allow about five minutes for the opening credits and the mission. |
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
+| `campaign-link` | Host on a custom port. Route the guest through loopback with 9% packet loss, duplicates, reordering and 12–79 ms of one-way delay for all eight missions and saves. |
 | `story` | Finish one mission. Treneska runs its three defence waves. Spetriniv starts the final objective in the adjoining unit and goes through the ending movie and credits. |
 | `travel` | Cross the native streaming doors with alternating leaders. Check both resident units at the finale. |
 | `street`, `finish` | Let the guest or host reach Veblensk’s exit through nine areas while the other stays at spawn. Check for duplicate credit during the fade. |
