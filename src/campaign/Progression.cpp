@@ -34,25 +34,26 @@ namespace multiplayer::campaign
             *this = {};
             return;
         }
+        const auto current = network.GetParticipant(0);
+        if (owner != current)
+        {
+            *this = {};
+            owner = current;
+        }
         auto* game = black::Game::Get();
         if (!game || game->Next || !black::Mission::Restart || now < nextLoad)
             return;
         const bool menu = game->IsInFrontEnd() && AtTitle();
-        if (menu && playing)
-        {
-            network.Stop();
-            *this = {};
-            return;
-        }
-        if (!menu && (!local.Ready || !game->IsInMission()))
+        if (!menu && (!local.Ready || !game->IsInMission() || game->MissionState.Phase.Get() == &game->Ending || (game->MissionState.Flags & 2)))
             return;
         const auto* host = network.GetPlayer(0);
         if (!host || !host->Ready || !host->InMission || host->Level >= Units.size() || host->Difficulty > 3 || !host->Stage || host->Stage > Units[host->Level] ||
             !host->Unit || host->Unit > Units[host->Level])
             return;
+        if (menu && !host->Playing)
+            return;
         if (!menu)
         {
-            playing = true;
             auto* world = black::World::Get();
             if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready || !world->Definition)
                 return;

@@ -91,6 +91,7 @@ namespace multiplayer
                 Effects.Prepare(local);
                 Network.Tick(now, local);
                 progression.Update(Network, local, now);
+                lobby.Update();
                 Characters.Update(local, now);
                 Shots.Update(local, now);
                 Effects.Update(local, now);

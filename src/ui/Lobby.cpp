@@ -4,6 +4,7 @@
 #include <foundry/game/NameHash.hpp>
 #include <foundry/ui/options/NativeOption.hpp>
 #include <foundry/ui/screens/MissionFailedScene.hpp>
+#include <foundry/ui/screens/MissionSelectScene.hpp>
 #include <foundry/ui/screens/OptionsMenuScene.hpp>
 #include <foundry/ui/screens/PauseMenuScene.hpp>
 
@@ -43,14 +44,7 @@ namespace multiplayer::ui
             });
             MenuButton button{ "multiplayer", MenuLabel::Literal("MULTIPLAYER"), MenuCallback([this](black::FrontEnd& frontEnd)
             {
-                auto* shown = foundry::GetRuntime().GetPages().Shown();
-                if (!shown)
-                    return false;
-                Return = frontEnd.GetPage();
-                Name = Caption(foundry::ui::options::NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME")));
-                Error.clear();
-                const auto role = Network.GetRoom().Mode;
-                return shown->Follow(std::make_unique<LobbyScene>(*this, role == Role::Host || role == Role::Guest ? LobbyScene::Page::Room : LobbyScene::Page::Main));
+                return Open(frontEnd);
             }) };
             menu.Buttons.insert(menu.Buttons.begin() + (original - menu.Buttons.data() + 1), std::move(button));
         });
@@ -99,6 +93,57 @@ namespace multiplayer::ui
             }
             menu.Focus = "quit";
         });
+    }
+
+    bool Lobby::Open(black::FrontEnd& front)
+    {
+        auto* shown = foundry::GetRuntime().GetPages().Shown();
+        if (!shown)
+            return false;
+        Return = front.GetPage();
+        Name = Caption(foundry::ui::options::NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME")));
+        Error.clear();
+        const auto role = Network.GetRoom().Mode;
+        const auto page = role == Role::Host || role == Role::Guest ? LobbyScene::Page::Room : LobbyScene::Page::Main;
+        return shown->Follow(std::make_unique<LobbyScene>(*this, page));
+    }
+
+    void Lobby::Update()
+    {
+        const auto role = Network.GetRoom().Mode;
+        if (role != Role::Host && role != Role::Guest)
+        {
+            returning = false;
+            return;
+        }
+        const auto* game = black::Game::Get();
+        if (!game || game->Next)
+            return;
+        if (game->IsInMission())
+        {
+            returning = true;
+            return;
+        }
+        if (!returning || !game->IsInFrontEnd())
+            return;
+        auto* front = black::FrontEnd::Get();
+        if (!front || !front->Ready || front->PageState != black::FrontEnd::RunningPage || !front->GetRequested().empty() || front->Leaving)
+            return;
+        const auto page = front->GetPage();
+        if (black::FrontEnd::SamePage(page, MissionSelectScene::Movie))
+        {
+            // Let both profiles finish BLACK's results and save flow. Only the
+            // host chooses a new mission when the selector finally appears.
+            if (role == Role::Guest)
+                front->Open(TitleMenuScene::ContinueMovie);
+            else
+                returning = false;
+        }
+        else if (black::FrontEnd::SamePage(page, TitleMenuScene::ContinueMovie) || black::FrontEnd::SamePage(page, TitleMenuScene::NewProfileMovie))
+        {
+            if (Open(*front))
+                returning = false;
+        }
     }
 
     MenuPageDesign LobbyScene::Design(const Lobby& state, Page destination)

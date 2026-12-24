@@ -38,7 +38,7 @@ namespace multiplayer::campaign
         if (!world || !game || game->Next || !game->IsInMission() || world->Transition || world->LoadState != UnitSlot::Ready)
             return;
         const auto room = network.GetRoom();
-        outcome.Update(local, *game);
+        outcome.Update(local, *game, now);
         if (game->Next || room.Local >= Capacity || !objectives.Update(local, *world, now))
             return;
         scenery.Update(local, *world);

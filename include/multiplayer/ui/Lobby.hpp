@@ -21,6 +21,9 @@ namespace multiplayer::ui
         /// @param life Local recovery and regroup requests.
         Lobby(API& service, campaign::Life& life);
 
+        /// Reopens the room after the campaign has finished saving or quitting.
+        void Update();
+
         API& Network;                                    ///< Borrowed until shutdown.
         foundry::events::EventBus::Subscription Title;   ///< Title button edits.
         foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.
@@ -31,6 +34,13 @@ namespace multiplayer::ui
         std::string Address = "192.168.1.1";             ///< Last manual address.
         std::string Port = std::to_string(DefaultPort);  ///< Listening or target port.
         std::string Error;                               ///< Most recent connection error.
+
+    private:
+        /// @param front Native title page being replaced.
+        /// @return Whether the multiplayer menu took over.
+        bool Open(black::FrontEnd& front);
+
+        bool returning = false; ///< A mission was active in this room.
     };
 
     /// Native multiplayer menus using BLACK's page animations, selection and prompts.

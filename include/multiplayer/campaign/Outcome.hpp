@@ -23,7 +23,8 @@ namespace multiplayer::campaign
 
         /// @param local Latest sample.
         /// @param game Mission owner.
-        void Update(const Player& local, black::Game& game);
+        /// @param now Current session time in milliseconds.
+        void Update(const Player& local, black::Game& game, std::uint64_t now);
 
     private:
         /// BKCO flow operation in the part byte.
@@ -34,7 +35,14 @@ namespace multiplayer::campaign
             Complete = 2,  ///< Finish the mission.
             Continue = 16, ///< Return to the last checkpoint.
             Restart = 17,  ///< Reload from the start.
+            Quit = 18,     ///< Return the whole party to the front end.
         };
+
+        /// Sends the host back with the party or disconnects a departing guest.
+        void Leave();
+
+        /// @param request Authoritative action for the current mission.
+        void Apply(Request request);
 
         /// @param state Receiver of the native request.
         /// @param request Requested outcome.
@@ -49,6 +57,7 @@ namespace multiplayer::campaign
         Life& life;                      ///< Gates recoverable death.
         Request pending = Request::None; ///< Host's choice, possibly ahead of the guest's fade.
         std::uint8_t load = 0;           ///< Local generation when queued.
+        std::uint64_t fallback = 0;      ///< Allow ordered events to arrive ahead of a repeated outcome.
         bool applying = false;           ///< Reentry guard when calling the native.
     };
 }
