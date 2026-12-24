@@ -109,6 +109,33 @@ namespace
         return player;
     }
 
+    /// Verifies that discovery returns a usable endpoint without consuming a slot.
+    void TestDiscovery()
+    {
+        auto host = std::make_unique<Session>(Image);
+        auto browser = std::make_unique<Session>(Image);
+        REQUIRE(host->Start(Role::Host, Loopback, 0, "Campaign"));
+        REQUIRE(browser->Start(Role::Discover, Loopback, host->GetRoom().Port, "Local"));
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            browser->Tick(500 * i, {});
+            host->Tick(500 * i, {});
+        }
+        REQUIRE(browser->GetOffers().size() == 1 && host->GetRoom().Members == 1);
+        const auto room = browser->GetOffers().front();
+        REQUIRE(!room.Full && std::string_view(room.Name.data()) == "Campaign" && std::string_view(room.Address.data()) == Loopback);
+        browser->Tick(1501, {});
+        browser->Tick(3502, {});
+        REQUIRE(browser->GetOffers().empty());
+        browser->Stop();
+        REQUIRE(browser->GetOffers().empty());
+        REQUIRE(browser->Start(Role::Guest, room.Address.data(), room.Port, "Local"));
+        browser->Tick(4000, {});
+        host->Tick(4000, {});
+        browser->Tick(4010, {});
+        REQUIRE(browser->GetRoom().Local == 1);
+    }
+
     /// Verifies admission at capacity and recovery after the first guest leaves.
     void TestAdmission()
     {
@@ -214,6 +241,7 @@ int main()
 {
     TestWire();
     TestDelivery();
+    TestDiscovery();
     TestAdmission();
     TestRoom();
 }

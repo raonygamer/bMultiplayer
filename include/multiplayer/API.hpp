@@ -18,7 +18,7 @@
 /// Campaign networking shared with native bFoundry mods.
 namespace multiplayer
 {
-    inline constexpr std::uint32_t ABIVersion = 1;      ///< Revision of this SDK.
+    inline constexpr std::uint32_t ABIVersion = 2;      ///< Revision of this SDK.
     inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
     inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Campaign UDP service.
@@ -28,9 +28,19 @@ namespace multiplayer
     /// Local participation in a room.
     enum class Role : std::uint8_t
     {
-        Offline, ///< No socket open.
-        Host,    ///< Slot zero, owns membership.
-        Guest,   ///< Communicates only with the host.
+        Offline,  ///< No socket open.
+        Host,     ///< Slot zero, owns membership.
+        Guest,    ///< Communicates only with the host.
+        Discover, ///< Queries campaign hosts without joining.
+    };
+
+    /// One response to a discovery request.
+    struct Offer
+    {
+        std::array<char, 16> Address = {}; ///< Numeric IPv4 host for Start.
+        std::array<char, 64> Name = {};    ///< Room name, null terminated.
+        std::uint16_t Port = 0;            ///< UDP port to join.
+        bool Full = false;                 ///< The host has no vacant slot.
     };
 
     /// Latest confirmed membership.
@@ -87,8 +97,8 @@ namespace multiplayer
     {
     public:
         /// Opens a new room or starts joining a numeric IPv4 host.
-        /// @param mode Host or Guest.
-        /// @param address Bind address for hosts, destination for guests.
+        /// @param mode Host, Guest or Discover.
+        /// @param address Host bind address, guest destination or discovery target.
         /// @param port Service port, zero for an ephemeral host port.
         /// @param name Local nickname, at most 63 bytes.
         /// @return False on invalid input, an active session or a socket error.
@@ -127,6 +137,9 @@ namespace multiplayer
         /// @param output Caller buffer. Too small leaves the record pending.
         /// @return Required bytes or zero if none.
         virtual std::size_t Receive(std::uint8_t slot, Stream stream, std::span<std::uint8_t> output) noexcept = 0;
+
+        /// @return Discovered rooms until the next tick or Stop. Copy the selected offer before joining.
+        virtual std::span<const Offer> GetOffers() const noexcept = 0;
 
     protected:
         /// Only the owning mod can destroy the service.

@@ -31,6 +31,9 @@ namespace multiplayer::session
         /// @copydoc API::Receive
         std::size_t Receive(std::uint8_t slot, Stream stream, protocol::Output output) noexcept override;
 
+        /// @copydoc API::GetOffers
+        std::span<const Offer> GetOffers() const noexcept override;
+
         /// @param time Monotonic milliseconds.
         /// @param sample Local campaign state at this tick.
         void Tick(std::uint64_t time, const Player& sample);
@@ -58,6 +61,9 @@ namespace multiplayer::session
             std::array<std::uint8_t, protocol::MaxValue> Data = {}; ///< Payload owned by the room.
         };
 
+        /// @param from Physical sender.
+        /// @param body Validated offer payload.
+        void RecordOffer(platform::Endpoint from, Bytes body) noexcept;
         /// @param index Participant whose lifetime ended.
         void Clear(std::uint8_t index) noexcept;
         /// Forgets peer identities and snapshots.
@@ -80,6 +86,9 @@ namespace multiplayer::session
         /// @return Existing channel or first vacant entry.
         Value* Find(std::uint32_t channel) noexcept;
 
+        std::array<Offer, 32> offers = {};            ///< Deduplicated LAN responses.
+        std::array<std::uint64_t, 32> seen = {};      ///< Discovery timestamps in offer order.
+        std::size_t offerCount = 0;                   ///< Occupied entries.
         std::string_view identity;                    ///< Revision used by Hello.
         platform::Socket socket;                      ///< Open only in an active room.
         platform::Endpoint server;                    ///< Sole accepted guest-side endpoint.

@@ -29,8 +29,9 @@ namespace multiplayer::platform
         Socket& operator=(const Socket&) = delete;
 
         /// @param local Address to bind, updated with the assigned port.
+        /// @param broadcast Enable sending discovery broadcasts.
         /// @return Whether the endpoint is ready.
-        bool Open(Endpoint& local) noexcept;
+        bool Open(Endpoint& local, bool broadcast) noexcept;
         /// Releases an open endpoint.
         void Close() noexcept;
         /// @param peer Target endpoint.

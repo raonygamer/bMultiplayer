@@ -15,6 +15,12 @@ namespace multiplayer::session
         const auto& header = *decoded;
         const auto type = header.Type;
         const auto body = packet.subspan(HeaderSize);
+        if (room.Mode == Role::Discover)
+        {
+            if (type == Kind::Offer)
+                RecordOffer(from, body);
+            return;
+        }
         const std::uint8_t source = header.Route & 15;
         const std::uint8_t target = header.Route >> 4;
         if (room.Mode == Role::Host)
@@ -242,6 +248,16 @@ namespace multiplayer::session
             local.Pose.Name = nickname;
         }
 
+        if (room.Mode == Role::Discover)
+        {
+            for (auto i = offerCount; i > 0; --i)
+                if (now - seen[i - 1] > 2000)
+                {
+                    --offerCount;
+                    seen[i - 1] = seen[offerCount];
+                    offers[i - 1] = offers[offerCount];
+                }
+        }
         Buffer input;
         for (unsigned i = 0; i < 128; ++i)
         {
@@ -260,7 +276,15 @@ namespace multiplayer::session
             if (now >= nextControl)
             {
                 std::memcpy(outgoing.data() + HeaderSize, identity.data(), 40);
-                Transmit(0, Kind::Hello, 40);
+                if (room.Mode == Role::Discover)
+                {
+                    // Each round refreshes the results. Keep them visible between retries.
+                    Transmit(0, Kind::Discover, 40);
+                    if (server.Address == std::array<std::uint8_t, 4>{ 255, 255, 255, 255 })
+                        Transmit(0, Kind::Discover, 40, { { 127, 0, 0, 1 }, server.Port });
+                }
+                else
+                    Transmit(0, Kind::Hello, 40);
                 nextControl = now + 500;
             }
             return;

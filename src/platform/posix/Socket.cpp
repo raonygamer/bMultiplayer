@@ -27,7 +27,7 @@ namespace multiplayer::platform
         Close();
     }
 
-    bool Socket::Open(Endpoint& local) noexcept
+    bool Socket::Open(Endpoint& local, bool broadcast) noexcept
     {
         if (handle != Invalid)
             return false;
@@ -36,7 +36,9 @@ namespace multiplayer::platform
             return false;
         auto address = Address(local);
         socklen_t length = sizeof(address);
-        if (bind(descriptor, reinterpret_cast<const sockaddr*>(&address), length) || getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &length))
+        const int enabled = 1;
+        if ((broadcast && setsockopt(descriptor, SOL_SOCKET, SO_BROADCAST, &enabled, sizeof(enabled))) ||
+            bind(descriptor, reinterpret_cast<const sockaddr*>(&address), length) || getsockname(descriptor, reinterpret_cast<sockaddr*>(&address), &length))
         {
             close(descriptor);
             return false;

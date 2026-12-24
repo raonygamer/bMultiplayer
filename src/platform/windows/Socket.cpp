@@ -26,7 +26,7 @@ namespace multiplayer::platform
         Close();
     }
 
-    bool Socket::Open(Endpoint& local) noexcept
+    bool Socket::Open(Endpoint& local, bool broadcast) noexcept
     {
         WSADATA services = {};
         if (handle != Invalid || WSAStartup(MAKEWORD(2, 2), &services))
@@ -40,7 +40,8 @@ namespace multiplayer::platform
         auto address = WinsockAddress(local);
         int length = sizeof(address);
         u_long enabled = 1;
-        if (ioctlsocket(handle, FIONBIO, &enabled) || bind(handle, reinterpret_cast<const sockaddr*>(&address), length) ||
+        if ((broadcast && setsockopt(handle, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&enabled), sizeof(enabled))) ||
+            ioctlsocket(handle, FIONBIO, &enabled) || bind(handle, reinterpret_cast<const sockaddr*>(&address), length) ||
             getsockname(handle, reinterpret_cast<sockaddr*>(&address), &length))
         {
             Close();

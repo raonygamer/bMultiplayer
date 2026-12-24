@@ -49,16 +49,16 @@ namespace multiplayer::session
 
     bool Session::Start(Role mode, std::string_view address, std::uint16_t port, std::string_view name)
     {
-        if (room.Mode != Role::Offline || (mode != Role::Host && mode != Role::Guest) || identity.size() != 40 ||
+        if (room.Mode != Role::Offline || (mode != Role::Host && mode != Role::Guest && mode != Role::Discover) || identity.size() != 40 ||
             name.empty() || name.size() >= nickname.size() || name.find('\0') != name.npos)
             return false;
         Endpoint target = {};
-        if (!Parse(address, target) || (mode == Role::Guest && (!port || !target.Address[0] || target.Address[0] >= 224)))
+        if (!Parse(address, target) || (mode == Role::Discover && !port) || (mode == Role::Guest && (!port || !target.Address[0] || target.Address[0] >= 224)))
             return false;
         target.Port = port;
         Endpoint local = mode == Role::Host ? target : Endpoint{};
         incarnation = std::random_device{}() | 1u;
-        if (!socket.Open(local))
+        if (!socket.Open(local, mode == Role::Discover))
             return false;
         server = target;
         nickname.fill(0);
@@ -67,6 +67,41 @@ namespace multiplayer::session
         room.Port = local.Port;
         Reset();
         return true;
+    }
+
+    std::span<const Offer> Session::GetOffers() const noexcept
+    {
+        return { offers.data(), offerCount };
+    }
+
+    void Session::RecordOffer(Endpoint from, Bytes body) noexcept
+    {
+        if (from.Port != server.Port || std::memcmp(body.data(), identity.data(), 40) || body[104] > 1)
+            return;
+        Offer entry = {};
+        auto* cursor = entry.Address.data();
+        for (unsigned i = 0; i < 4; ++i)
+        {
+            if (i)
+                *cursor++ = '.';
+            cursor = std::to_chars(cursor, entry.Address.data() + 15, from.Address[i]).ptr;
+        }
+        entry.Port = from.Port;
+        entry.Full = body[104] != 0;
+        for (unsigned i = 0; i < 63 && body[40 + i]; ++i)
+            entry.Name[i] = body[40 + i] >= 32 ? static_cast<char>(body[40 + i]) : ' ';
+        for (std::size_t i = 0; i < offerCount; ++i)
+            if (offers[i].Address == entry.Address)
+            {
+                seen[i] = now;
+                offers[i] = entry;
+                return;
+            }
+        if (offerCount < offers.size())
+        {
+            seen[offerCount] = now;
+            offers[offerCount++] = entry;
+        }
     }
 
     void Session::Clear(std::uint8_t index) noexcept
@@ -80,6 +115,12 @@ namespace multiplayer::session
     {
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
+        if (room.Mode == Role::Guest && room.Local != Unassigned)
+        {
+            // A one-way timeout may leave our old receipts alive at the host.
+            incarnation += 2;
+        }
+        offerCount = 0;
         room.Local = Unassigned;
         room.Full = false;
         if (room.Mode == Role::Host)
