@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Volume.hpp>
@@ -454,6 +455,20 @@ namespace
 /// @return Zero after all transport checks complete.
 int main()
 {
+    using campaign::Magazine;
+    Magazine shots;
+    std::uint16_t rounds = 60;
+    REQUIRE(!shots.Drive(Magazine::Encode(30) | 1, true, rounds) && rounds == 30);
+    REQUIRE(shots.Drive(Magazine::Encode(29), false, rounds));
+    --rounds;
+    REQUIRE(!shots.Drive(Magazine::Encode(29), true, rounds));
+    REQUIRE(shots.Drive(Magazine::Encode(0), false, rounds) && rounds == 1);
+    --rounds;
+    REQUIRE(!shots.Drive(Magazine::Encode(60), true, rounds) && !rounds);
+    rounds = 60;
+    REQUIRE(!shots.Drive(Magazine::Encode(60), true, rounds));
+    REQUIRE(shots.Drive(Magazine::Encode(127), true, rounds) && rounds == 60);
+    REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
     TestRescue();
     TestMission();
     TestShot();

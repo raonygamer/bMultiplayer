@@ -1,37 +1,48 @@
 #pragma once
 
 #include <multiplayer/API.hpp>
+#include <multiplayer/campaign/Magazine.hpp>
 
 #include <foundry/HookGroup.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/black/MissionObjects.hpp>
+#include <foundry/black/Muzzle.hpp>
 
 namespace multiplayer::campaign
 {
     /// Key of the script object that created a character.
     using Identity = std::array<std::uint32_t, 2>;
 
+    /// The most recent hit on this actor. Repeated snapshots do not restart the animation.
+    struct Reaction
+    {
+        std::uint8_t Sequence; ///< Advances on each new hit, wrapping at 256.
+        std::uint8_t Clip;     ///< Native reaction kind.
+        std::uint8_t Part;     ///< Struck body region.
+        std::uint8_t Back;     ///< Direction flag.
+    };
+
     /// Fixed actor sample in BKCO v19 order.
     struct Pose
     {
-        Identity Key;                         ///< Spawn key, independent of the local brain index.
-        std::uint8_t Life;                    ///< Native life state.
-        std::uint8_t Crouch;                  ///< Lower stance.
-        std::uint8_t Fire;                    ///< Trigger.
-        std::uint8_t Actions;                 ///< Bit zero requests a melee animation.
-        Vector Feet;                          ///< World coordinates.
-        black::Vector4 Angles;                ///< Body, torso, aim and pitch angles in degrees.
-        Vector Movement;                      ///< Locomotion direction.
-        float Rate;                           ///< Animation speed.
-        float Health;                         ///< Host hit points.
-        Vector Aim;                           ///< Aim vector.
-        std::array<std::uint8_t, 4> Reaction; ///< Hit animation sequence and parameters.
+        Identity Key;          ///< Spawn key, independent of the local brain index.
+        std::uint8_t Life;     ///< Native life state.
+        std::uint8_t Crouch;   ///< Lower stance.
+        std::uint8_t Fire;     ///< Trigger.
+        std::uint8_t Actions;  ///< Melee in bit zero and the primary magazine in bits one through seven.
+        Vector Feet;           ///< World coordinates.
+        black::Vector4 Angles; ///< Body, torso, aim and pitch angles in degrees.
+        Vector Movement;       ///< Locomotion direction.
+        float Rate;            ///< Animation speed.
+        float Health;          ///< Host hit points.
+        Vector Aim;            ///< Aim vector.
+        Reaction Hit;          ///< Hit animation sequence and parameters.
 
         /// @return Whether this sample can be used by a native actor.
         bool IsValid() const noexcept;
     };
 
-    static_assert(sizeof(Pose) == 76);
+    static_assert(offsetof(Pose, Hit) == 72 && sizeof(Pose) == 76);
 
     /// Owns session partners and applies the host's character samples on the title thread.
     class Actors
@@ -114,6 +125,13 @@ namespace multiplayer::campaign
             std::uint8_t Weapon = 0;                  ///< Last model selected.
         };
 
+        /// Host animation state indexed by brain slot. Keys change on slot reuse.
+        struct Wound
+        {
+            Identity Key = {}; ///< Native actor being animated.
+            Reaction Hit = {}; ///< Most recent reaction.
+        };
+
         /// State saved while a native brain follows the host.
         struct Control
         {
@@ -121,8 +139,23 @@ namespace multiplayer::campaign
             foundry::GPointer<black::Character> Body; ///< Original character.
             std::uint64_t Missing = 0;                ///< First confirmed absence from a complete snapshot.
             std::uint8_t Kinematic = 0;               ///< Controller mode before admission.
+            std::uint8_t Played = 0;                  ///< Last reaction consumed by this copy.
+            bool Known = false;                       ///< Has an initial reaction baseline.
+            bool Swinging = false;                    ///< The previous sample requested a swing.
+            Magazine Shots = {};                      ///< Host firing progress for this incarnation.
+            bool Pending = false;                     ///< Awaiting the local weapon's melee state.
         };
 
+        /// @param rig Character receiving an animation request.
+        /// @param request Native hit information to include in the next pose.
+        void Record(const black::WeaponRig& rig, const black::AnimationRequest& request);
+        /// @param brain Controlled actor.
+        /// @param control State of the local animation.
+        /// @param pose Latest host instructions.
+        void Act(black::AIBrain& brain, Control& control, const Pose& pose);
+
+        std::array<Wound, 16> wounds = {};                          ///< Last animation per host actor.
+        foundry::GPointer<black::AnimationRequest> reaction;        ///< Title scratch for a hit request.
         std::array<Control, 16> controls = {};                      ///< Indexed by native brain slot.
         std::array<Identity, 16> retired = {};                      ///< Suppress resurrection by packets already in flight.
         std::size_t nextRetired = 0;                                ///< Next death entry.

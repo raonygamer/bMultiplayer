@@ -1,0 +1,76 @@
+#include <multiplayer/campaign/Actors.hpp>
+
+#include <foundry/GAllocator.hpp>
+#include <foundry/black/Weapon.hpp>
+
+#include <algorithm>
+
+namespace multiplayer::campaign
+{
+    void Actors::Record(const black::WeaponRig& rig, const black::AnimationRequest& request)
+    {
+        const auto* manager = black::AIManager::Get();
+        if (!manager || request.Clip < 0x29 || request.Clip > 0x2B || request.Part >= 16)
+            return;
+        for (const auto& brain : manager->Brains)
+        {
+            if (!brain.IsRunning() || brain.Index >= wounds.size() || brain.Body->Rig.Get() != &rig)
+                continue;
+            const auto key = brain.Body->Object.Key;
+            if (IsPartner(key))
+                return;
+            auto& wound = wounds[brain.Index];
+            if (wound.Key != key)
+                wound = { key };
+            ++wound.Hit.Sequence;
+            wound.Hit.Clip = static_cast<std::uint8_t>(request.Clip);
+            wound.Hit.Part = static_cast<std::uint8_t>(request.Part);
+            wound.Hit.Back = request.Back != 0;
+            return;
+        }
+    }
+
+    void Actors::Act(black::AIBrain& brain, Control& control, const Pose& pose)
+    {
+        auto& body = *brain.Body;
+        const bool swing = (pose.Actions & 1) != 0;
+        if (swing && !control.Swinging)
+            control.Pending = true;
+        control.Swinging = swing;
+        if (auto weapon = body.Carried.Weapon)
+        {
+            std::copy(pose.Aim.begin(), pose.Aim.end(), weapon->Aim.begin());
+            if (const auto primary = weapon->Primary)
+            {
+                brain.Fire = control.Shots.Drive(pose.Actions, pose.Fire != 0, primary->Rounds);
+                if (weapon->State != 4 && static_cast<std::int16_t>(primary->Rounds) <= 0)
+                    brain.Reload = 1;
+            }
+            if (weapon->State >= 0x1B && weapon->State <= 0x1D)
+                control.Pending = false;
+            brain.Melee = control.Pending;
+        }
+
+        // A late join starts at the current sequence without replaying old hits.
+        const auto& hit = pose.Hit;
+        const bool play = control.Known && hit.Sequence != control.Played;
+        control.Known = true;
+        control.Played = hit.Sequence;
+        if (!play || !body.Rig || hit.Clip < 0x29 || hit.Clip > 0x2B || hit.Part >= 16 || hit.Back > 1)
+            return;
+        if (!reaction)
+        {
+            auto raw = foundry::GAllocator::Allocate(sizeof(black::AnimationRequest) + 15);
+            if (!raw)
+                return;
+            reaction = foundry::GPointer<black::AnimationRequest>((raw.GetAddress() + 15) & ~15u);
+        }
+        *reaction = {};
+        reaction->Kind = black::AnimationRequest::Hit;
+        reaction->Clip = hit.Clip;
+        reaction->Part = hit.Part;
+        reaction->Back = hit.Back;
+        body.Hit = 1;
+        black::WeaponRig::Request(body.Rig, reaction);
+    }
+}

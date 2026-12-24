@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 import time
 
-from combat import launch, strikes
+from combat import firefight, launch, strikes
 from party import Party
 from scenery import scenery
 from travel import LEVELS, checkpoint, scripts, travel
@@ -82,7 +82,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "firefight", "scenery", "compound",
                                                "travel", "checkpoint", "scripts"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -98,7 +98,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            host.enter(0 if args.scenario == "strike" else level)
+            host.enter(0 if args.scenario in ("strike", "firefight") else level)
             guest = party.add("Guest")
             guest.join()
             if args.scenario == "recovery":
@@ -113,6 +113,9 @@ def main():
             elif args.scenario == "scripts":
                 ready(host, guest)
                 scripts(host, guest)
+            elif args.scenario == "firefight":
+                ready(host, guest)
+                firefight(host, guest)
             elif args.scenario == "strike":
                 ready(host, guest)
                 strikes(host, guest)

@@ -82,3 +82,47 @@ def strikes(host, guest):
                "remove the melee victim on both peers", 3)
     assert host.probe()["control"] and guest.probe()["control"]
     print("Host accepted a nearby strike and replicated the death", flush=True)
+
+
+def firefight(host, guest):
+    """Exercise the guest's hit path in both directions with the actual firing controls."""
+    actors = guest.wait(lambda: enemies(host) if enemies(host).keys() == enemies(guest).keys() else {},
+                        "synchronize the Veblensk encounter", 15)
+    hero = guest.probe()
+    x, y, z = hero["position"][:3]
+    partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+    target = max(actors, key=lambda key: actors[key]["position"][2])
+    slot = actors[target]["slot"]
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert guest.call("player", action="invulnerable", enabled=False)["ok"]
+    assert host.call("enemy", action="move", slot=slot, position=[x, y, z + 4], heading=math.pi)["ok"]
+    time.sleep(.6)
+    assert host.call("enemy", action="target", slot=slot, target=partner["slot"])["ok"]
+    guest.wait(lambda: guest.probe()["health"] < hero["health"], "enemy bullets reaching guest", 12)
+    assert guest.call("player", action="invulnerable", enabled=True)["ok"]
+    assert host.call("enemy", action="freeze", slot=slot, enabled=True)["ok"]
+    assert host.call("enemy", action="ignore", enabled=True)["ok"]
+
+    def synchronized():
+        a, b = enemies(host)[target], enemies(guest)[target]
+        return a["rounds"] == b["rounds"] and math.dist(a["aim"][:3], b["aim"][:3]) < .01
+
+    guest.wait(synchronized, "settle aim and magazine at the end of the burst", 7)
+    print("Enemy hurt the guest, aim and rounds agree", flush=True)
+
+    guest.move([x, y, z])
+    time.sleep(.6)
+    dx, _, dz = guest.call("mission")["camera"]["forward"][:3]
+    point = [x + dx * 3.5, y, z + dz * 3.5]
+    assert host.call("enemy", action="move", slot=slot, position=point, heading=math.pi)["ok"]
+    time.sleep(.8)
+    before = guest.probe()["rounds"]
+    for _ in range(5):
+        guest.key("Mouse1", .25)
+        time.sleep(.3)
+        if target not in enemies(host):
+            break
+    guest.wait(lambda: target not in enemies(host) and target not in enemies(guest),
+               "guest bullets killing the same host enemy on both peers", 4)
+    assert guest.probe()["rounds"] < before
+    print("Guest fired live rounds and removed the same enemy on both instances", flush=True)

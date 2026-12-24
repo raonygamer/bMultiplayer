@@ -54,7 +54,11 @@ namespace multiplayer::campaign
             if (enabled && target)
             {
                 if (actors.IsRemote(*target))
+                {
+                    if (!Actors::IsPartner(target->Object.Key))
+                        target->Hit = 1;
                     return 0u;
+                }
                 if (source != Unassigned)
                 {
                     if (target->Type == Character::Player)

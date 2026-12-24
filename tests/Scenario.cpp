@@ -143,7 +143,16 @@ namespace multiplayer::tests
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
                         return { { "struck", id } };
                     }
-                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire } });
+                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate } });
+                    if (const auto weapon = actor.Carried.Weapon)
+                    {
+                        auto& sample = result["actors"].back();
+                        sample["weapon"] = weapon->ID;
+                        sample["weapon_state"] = weapon->State;
+                        sample["aim"] = weapon->Aim;
+                        if (weapon->Primary)
+                            sample["rounds"] = weapon->Primary->Rounds;
+                    }
                 }
             }
             return result;

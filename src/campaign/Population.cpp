@@ -18,6 +18,7 @@ namespace multiplayer::campaign
                 continue;
             const auto& actor = *brain.Body;
             auto& sample = snapshot[size];
+            sample = {};
             sample.Key = actor.Object.Key;
             sample.Life = static_cast<std::uint8_t>(actor.LifeState);
             sample.Crouch = brain.Crouch;
@@ -28,8 +29,16 @@ namespace multiplayer::campaign
             std::copy_n(brain.Direction.begin(), 3, sample.Movement.begin());
             sample.Rate = brain.Rate;
             sample.Health = actor.Health;
-            if (brain.Behaviour)
-                std::copy_n(brain.Behaviour->Aim.begin(), 3, sample.Aim.begin());
+            if (const auto weapon = actor.Carried.Weapon)
+            {
+                std::copy_n(weapon->Aim.begin(), 3, sample.Aim.begin());
+                if (weapon->Primary)
+                    sample.Actions |= Magazine::Encode(weapon->Primary->Rounds);
+                if (weapon->State >= 0x1B && weapon->State <= 0x1D)
+                    sample.Actions |= 1;
+            }
+            if (brain.Index < wounds.size() && wounds[brain.Index].Key == sample.Key)
+                sample.Hit = wounds[brain.Index].Hit;
             if (sample.IsValid())
                 ++size;
         }

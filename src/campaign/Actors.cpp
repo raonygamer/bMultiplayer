@@ -114,7 +114,7 @@ namespace multiplayer::campaign
 
     bool Actors::Install(foundry::HookGroup& hooks)
     {
-        if (!AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
+        if (!black::WeaponRig::Request || !AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
             !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
             return false;
         if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
@@ -131,6 +131,12 @@ namespace multiplayer::campaign
             if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
                 original(point);
         });
+        hooks.HookFunction(black::WeaponRig::Request, [this](auto& original, GPointer<black::WeaponRig> rig, GPointer<black::AnimationRequest> request)
+        {
+            if (active && rig && request && request->Kind == black::AnimationRequest::Hit && network.GetRoom().Mode == Role::Host)
+                Record(*rig, *request);
+            original(rig, request);
+        });
         hooks.HookFunction(AIBrain::Think, [this](auto& original, GPointer<AIBrain> brain)
         {
             if (!active || !brain || !brain->IsRunning() || brain->Remove || brain->Body->LifeState != Character::Alive || !Drive(*brain))
@@ -145,11 +151,14 @@ namespace multiplayer::campaign
                     return original(owner);
                 const auto speed = brain->Speed;
                 const auto gait = brain->Locomotion;
+                const auto measured = body->MeasuredSpeed;
+                body->MeasuredSpeed = brain->Rate;
                 brain->Speed = brain->Rate;
                 brain->Locomotion = brain->Rate > .1f;
                 original(owner);
                 brain->Speed = speed;
                 brain->Locomotion = gait;
+                body->MeasuredSpeed = measured;
             });
         if (AIBrain::Perceive)
             hooks.HookFunction(AIBrain::Perceive, [this](auto& original, GPointer<GPointer<AIBrain>> senses)
@@ -302,7 +311,13 @@ namespace multiplayer::campaign
     {
         auto& body = *brain.Body;
         const auto key = body.Object.Key;
-        if (IsPartner(key))
+        const bool partner = IsPartner(key);
+        if (!partner && (!IsFollowing() || key == Identity{} || brain.Index >= controls.size()))
+            return false;
+
+        // The original Think clears these requests each tick. Grenades arrive as projectile events.
+        brain.ClearActions();
+        if (partner)
         {
             const auto* player = network.GetPlayer(PartnerSlot(key));
             if (!player || !Bounded(player->Movement))
@@ -310,32 +325,25 @@ namespace multiplayer::campaign
             const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
             brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
             brain.Crouch = player->Stance & 1;
-            brain.Fire = brain.Melee = 0;
             brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
             brain.Rate = std::min(player->Speed, 6.5f);
         }
-        else if (IsFollowing() && key != Identity{})
+        else
         {
-            if (brain.Index >= controls.size())
-                return false;
             auto& control = controls[brain.Index];
             if (control.Key != key || control.Body != brain.Body)
                 control = { key, brain.Body, 0, body.Kinematic };
             const auto* pose = Lookup(key);
             brain.Fire = pose && pose->Fire;
-            brain.Melee = pose && (pose->Actions & 1);
             brain.Rate = pose ? pose->Rate : 0;
             if (pose)
             {
+                Act(brain, control, *pose);
                 brain.Angles = pose->Angles;
                 brain.Crouch = pose->Crouch != 0;
                 brain.Direction = { pose->Movement[0], 0, pose->Movement[2], 0 };
             }
         }
-        else
-            return false;
-        brain.Speed = 0;
-        brain.Move = {};
         body.Kinematic = 1;
         return true;
     }
@@ -350,6 +358,7 @@ namespace multiplayer::campaign
             following = false;
             controls = {};
             retired = {};
+            wounds = {};
             active = false;
             partners = {};
             count = 0;
@@ -366,6 +375,7 @@ namespace multiplayer::campaign
             following = false;
             controls = {};
             retired = {};
+            wounds = {};
             load = local.Load;
         }
         active = true;
