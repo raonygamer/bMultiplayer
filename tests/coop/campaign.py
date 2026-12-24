@@ -13,7 +13,7 @@ from focus import focus
 from link import Link, reconnect, replace_host, silence
 from lobby import lobby, press, regroup, revision
 from party import Party
-from progression import leave, page, results
+from progression import leave, page, results, street
 from scenery import scenery
 from squad import squad, team_rescue
 from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
@@ -102,6 +102,8 @@ def continuation(party, host, guest, link=None):
             assert new["unit"] == 2 and new["slot"] == old["slot"] and new["load"] == (old["load"] + 1) % 256
         if client is not host:
             assert .7 < math.dist(client.probe()["position"][:3], host.probe()["position"][:3]) < 8
+        # A regroup can put a teammate directly in the reticle. BLACK blocks friendly fire.
+        client.look(client.call("mission")["camera"]["heading"], .87)
         rounds = client.probe()["rounds"]
         client.key("Mouse1", .4)
         assert client.probe()["rounds"] < rounds
@@ -146,7 +148,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
+                                               "travel", "street", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
     if not __debug__:
@@ -175,7 +177,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            if args.scenario in ("regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
+            if args.scenario in ("street", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "grenades":
                 level = 4
@@ -228,6 +230,9 @@ def main():
             elif args.scenario in ("results", "wait"):
                 ready(host, guest)
                 results(host, guest, args.scenario == "results")
+            elif args.scenario == "street":
+                ready(host, guest)
+                street(host, guest)
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)
