@@ -1,36 +1,78 @@
 #pragma once
 
-#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 
 namespace multiplayer::ui
 {
-    /// A fixed-width controller field. Keyboard entry also accepts short octets and ports.
+    /// Single-line lobby draft. Discarding a draft leaves the live connection settings unchanged.
     class EndpointEntry
     {
     public:
-        /// @param value Padded address or port owned by the lobby, borrowed until the edit ends.
-        explicit EndpointEntry(std::string& value);
-        /// @param value Lobby field being drawn.
-        /// @return Whether the edit belongs to that field.
-        bool IsEditing(const std::string& value) const noexcept;
-        /// @return Draft with the controller cursor marked in brackets.
-        std::string GetLabel() const;
-        /// @param forward Select the next digit, or the previous one when false.
-        void Move(bool forward);
-        /// @param increase Raise the current digit, or lower it when false.
-        void Step(bool increase);
-        /// @param character A digit, decimal point or backspace from text input.
-        void Type(char32_t character);
-        /// Apply the draft to the original field. Cancelling simply drops the draft.
-        void Apply();
+        /// Input constraints and keyboard layout.
+        enum class Field
+        {
+            Address, ///< IPv4 with an optional port suffix.
+            Port,    ///< UDP port.
+            Name     ///< Campaign callsign.
+        };
+
+        /// @param field Which setting is being edited.
+        /// @param value Current contents, selected on focus.
+        EndpointEntry(Field field, std::string_view value);
+
+        /// @return Field receiving text.
+        Field GetField() const noexcept
+        {
+            return field;
+        }
+
+        /// @return Complete draft.
+        std::string_view Text() const noexcept
+        {
+            return draft;
+        }
+
+        /// @return Insertion point.
+        std::size_t Cursor() const noexcept
+        {
+            return cursor;
+        }
+
+        /// @return Fixed end of the current selection.
+        std::size_t Anchor() const noexcept
+        {
+            return anchor;
+        }
+
+        /// @param text New characters from a keyboard, paste or on-screen keypad.
+        /// @return Whether the whole run fits, without accepting a truncated address.
+        bool Insert(std::u32string_view text);
+        /// @param forward Delete after the caret instead of backspace.
+        void Erase(bool forward);
+        /// Select all text for replacement.
+        void SelectAll() noexcept;
+        /// @param position Character boundary, clamped to the field.
+        /// @param extend Retain the selection anchor.
+        void Place(std::size_t position, bool extend = false) noexcept;
+        /// @param right Direction of travel.
+        /// @param extend Extend the selection.
+        void Move(bool right, bool extend = false) noexcept;
+        /// @param target Value to replace on success.
+        /// @param port UDP port to update when supplied with an address.
+        /// @return True only for a complete and usable value.
+        bool Apply(std::string& target, std::string& port) const;
+
+        /// @param text Decimal port.
+        /// @return A nonzero UDP port or no value.
+        static std::optional<std::uint16_t> Port(std::string_view text) noexcept;
 
     private:
-        /// Finish a partially typed octet or port by padding it on the left.
-        void Complete();
-
-        std::string& target;    ///< Original field, independent of mouse hover.
-        std::string draft;      ///< Dots stay fixed while editing.
-        std::size_t cursor = 0; ///< Selected digit, never a dot.
+        Field field;            ///< Expected syntax.
+        std::string draft;      ///< Single-byte characters supported by the lobby font.
+        std::size_t cursor;     ///< Active end of the selection.
+        std::size_t anchor = 0; ///< Fixed end of the selection.
     };
 }

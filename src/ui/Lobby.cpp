@@ -1,22 +1,20 @@
 #include <multiplayer/ui/Lobby.hpp>
 
+#include <multiplayer/ui/Callsigns.hpp>
+#include <multiplayer/ui/LobbyScene.hpp>
+
 #include <foundry/Runtime.hpp>
 #include <foundry/game/NameHash.hpp>
 #include <foundry/ui/options/NativeOption.hpp>
 #include <foundry/ui/screens/MissionFailedScene.hpp>
 #include <foundry/ui/screens/MissionSelectScene.hpp>
-#include <foundry/ui/screens/OptionsMenuScene.hpp>
 #include <foundry/ui/screens/PauseMenuScene.hpp>
 
 #include <algorithm>
-#include <bit>
-#include <charconv>
-#include <format>
 
 namespace multiplayer::ui
 {
     using namespace foundry::ui::screens;
-    using black::MenuInput;
 
     std::string_view Admission(JoinError error) noexcept
     {
@@ -108,13 +106,12 @@ namespace multiplayer::ui
         // The title has not filled FE_PLAYERNAME until the operator profile
         // page has been opened. Ask for the current slot on every fresh visit.
         using foundry::ui::options::NativeOption;
-        if (NativeOption("SetupOperatorProfileStrings").Call())
-            Name = Caption(NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME")));
-        else
-            Name = "PLAYER";
-        Error.clear();
+        const auto current = NativeOption("SetupOperatorProfileStrings").Call() ? Caption(NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME"))) : "PLAYER";
+        if (Name.empty() || (!profile.empty() && profile != current))
+            Name = current;
+        profile = current;
         const auto role = Network.GetRoom().Mode;
-        const auto page = role == Role::Host || role == Role::Guest ? LobbyScene::Page::Room : LobbyScene::Page::Main;
+        const auto page = role == Role::Host || role == Role::Guest ? LobbyPage::Room : LobbyPage::Main;
         return shown->Follow(std::make_unique<LobbyScene>(*this, page));
     }
 
@@ -154,261 +151,5 @@ namespace multiplayer::ui
             if (Open(*front))
                 returning = false;
         }
-    }
-
-    MenuPageDesign LobbyScene::Design(const Lobby& state, Page destination)
-    {
-        constexpr std::array Titles = { "MULTIPLAYER", "LAN SERVERS", "DIRECT CONNECT", "CREATE SERVER", "MULTIPLAYER" };
-        auto design = OptionsMenuScene::Design(foundry::ui::options::OptionMenus::Title, MenuLabel::Literal(Titles[static_cast<unsigned>(destination)]));
-        design.Values = true;
-        const auto add = [&](std::string name)
-        {
-            design.Rows.push_back(MenuLabel::Literal(std::move(name)));
-        };
-        switch (destination)
-        {
-        case Page::Main:
-            add("CREATE SERVER");
-            add("JOIN SERVER");
-            add("DIRECT CONNECT");
-            break;
-        case Page::Browse:
-            add("DIRECT CONNECT");
-            add("REFRESH");
-            for (const auto& offer : state.Network.GetOffers())
-                add(Caption(offer.Name.data()));
-            break;
-        case Page::Direct:
-        case Page::Host:
-            if (destination == Page::Direct)
-                add("ADDRESS");
-            add("PORT");
-            add(destination == Page::Host ? "CREATE" : "CONNECT");
-            break;
-        case Page::Room:
-            // The host has four controls and eight seats. The read-only seats
-            // cannot take focus to scroll the last player into view.
-            design.RowPitch = 21.f;
-            if (state.Network.GetRoom().Mode == Role::Host)
-                add("SELECT MISSION");
-            add("LEAVE SERVER");
-            add("STATUS");
-            add("PLAYERS");
-            for (unsigned i = 0; i < Capacity; ++i)
-                add(i ? std::format("PLAYER {}", i + 1) : "HOST");
-            break;
-        }
-        return design;
-    }
-
-    LobbyScene::LobbyScene(Lobby& state, Page destination) :
-        MenuPageScene(Design(state, destination)),
-        lobby(state),
-        current(destination)
-    {
-        if (destination == Page::Browse)
-        {
-            const auto list = lobby.Network.GetOffers();
-            servers.assign(list.begin(), list.end());
-        }
-        Refresh();
-    }
-
-    void LobbyScene::Prepare(black::FrontEnd& frontEnd)
-    {
-        // Follow keeps the title movie alive, including its idle timer. The
-        // title menu enables the demo again when it prepares its own page.
-        frontEnd.AllowAttractMode = 0;
-        MenuPageScene::Prepare(frontEnd);
-    }
-
-    bool LobbyScene::Open(Page target)
-    {
-        lobby.Error.clear();
-        return Follow(std::make_unique<LobbyScene>(lobby, target));
-    }
-
-    bool LobbyScene::Connect(Role mode, std::string_view address)
-    {
-        std::uint16_t port = 0;
-        const auto* end = lobby.Port.data() + lobby.Port.size();
-        auto [last, error] = std::from_chars(lobby.Port.data(), end, port);
-        if (lobby.Network.GetRoom().Mode == Role::Discover)
-            lobby.Network.Stop();
-        if (last != end || error != std::errc() || !port || !lobby.Network.Start(mode, address, port, lobby.Name))
-        {
-            lobby.Error = mode == Role::Host ? "CHECK PORT" : "CHECK ADDRESS";
-            Refresh();
-            return false;
-        }
-        return Open(mode == Role::Discover ? Page::Browse : Page::Room);
-    }
-
-    void LobbyScene::Refresh()
-    {
-        const auto room = lobby.Network.GetRoom();
-        switch (current)
-        {
-        case Page::Main:
-            SetValue(1, lobby.Error, true);
-            break;
-        case Page::Host:
-        case Page::Direct: {
-            // A pointer crossing another row must not redirect an edit or
-            // trigger a connection before the user confirms the draft.
-            const auto field = [&](std::size_t row, const std::string& value)
-            {
-                const bool editing = entry && entry->IsEditing(value);
-                SetValue(row, editing ? entry->GetLabel() : value, !entry || editing);
-            };
-            if (current == Page::Direct)
-                field(0, lobby.Address);
-            field(current == Page::Host ? 0 : 1, lobby.Port);
-            SetValue(current == Page::Host ? 1 : 2, lobby.Error, !entry);
-            break;
-        }
-        case Page::Browse: {
-            const auto live = lobby.Network.GetOffers();
-            SetValue(1, live.empty() ? "NO GAMES" : std::to_string(live.size()), true);
-            // Keep the address under the cursor fixed until an explicit refresh.
-            for (std::size_t i = 0; i < servers.size(); ++i)
-            {
-                const auto& server = servers[i];
-                const auto match = std::ranges::find_if(live, [&](const Offer& offer)
-                {
-                    return offer.Address == server.Address && offer.Port == server.Port && offer.Name == server.Name;
-                });
-                if (match == live.end())
-                    SetValue(i + 2, "OFFLINE", false);
-                else if (match->Different)
-                    SetValue(i + 2, std::string(Admission(JoinError::Revision)), false);
-                else
-                    SetValue(i + 2, match->Full ? "FULL" : server.Address.data(), !match->Full);
-            }
-            break;
-        }
-        case Page::Room: {
-            const bool hosting = room.Mode == Role::Host;
-            const unsigned base = hosting ? 2 : 1;
-            if (hosting)
-                SetValue(base, std::format("HOSTING {}", room.Port), false);
-            else if (room.Local == Unassigned)
-                SetValue(base, std::string(Admission(room.Error)), false);
-            else
-                SetValue(base, "WAITING FOR HOST", false);
-            SetValue(base + 1, std::format("{} / {}", std::popcount(room.Members), Capacity), false);
-            names.Update(lobby.Network);
-            for (std::uint8_t i = 0; i < Capacity; ++i)
-            {
-                const auto* peer = lobby.Network.GetPlayer(i);
-                if (i == room.Local)
-                    SetValue(base + 2 + i, "YOU", false);
-                else
-                    SetValue(base + 2 + i, peer ? names.Get(i) : "-", false);
-            }
-            break;
-        }
-        }
-    }
-
-    bool LobbyScene::Confirm(black::FrontEnd& frontEnd, std::size_t row)
-    {
-        switch (current)
-        {
-        case Page::Main:
-            if (row == 1)
-                return Connect(Role::Discover, "255.255.255.255");
-            return Open(row == 0 ? Page::Host : Page::Direct);
-        case Page::Browse:
-            if (!row)
-            {
-                lobby.Network.Stop();
-                return Open(Page::Direct);
-            }
-            return row == 1 ? Open(Page::Browse) : row - 2 < servers.size() && Connect(Role::Guest, servers[row - 2].Address.data());
-        case Page::Host:
-        case Page::Direct:
-            if (entry || row < (current == Page::Host ? 1u : 2u))
-            {
-                if (entry)
-                {
-                    entry->Apply();
-                    entry.reset();
-                }
-                else
-                {
-                    lobby.Error.clear();
-                    entry.emplace(current == Page::Direct && row == 0 ? lobby.Address : lobby.Port);
-                }
-                SetWantsText(entry.has_value());
-                Refresh();
-                return true;
-            }
-            return current == Page::Host ? Connect(Role::Host, "0.0.0.0") : Connect(Role::Guest, lobby.Address);
-        case Page::Room:
-            if (row == 0 && lobby.Network.GetRoom().Mode == Role::Host)
-                return frontEnd.Open(lobby.Mission);
-            return GoBack(frontEnd);
-        }
-        return false;
-    }
-
-    bool LobbyScene::GoBack(black::FrontEnd& frontEnd)
-    {
-        if (current == Page::Main)
-            return frontEnd.Open(lobby.Return);
-        lobby.Network.Stop();
-        return Open(Page::Main);
-    }
-
-    bool LobbyScene::HandleInput(black::FrontEnd&, MenuInput input, std::optional<std::size_t>)
-    {
-        if (!entry || input == MenuInput::Confirm)
-            return false;
-        if (input == MenuInput::Back)
-        {
-            entry.reset();
-            SetWantsText(false);
-        }
-        else if (input == MenuInput::Up || input == MenuInput::Down)
-            entry->Step(input == MenuInput::Up);
-        else if (input == MenuInput::Left || input == MenuInput::Right)
-            entry->Move(input == MenuInput::Right);
-        else
-            return true;
-        Refresh();
-        return true;
-    }
-
-    void LobbyScene::Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input)
-    {
-        MenuPageScene::Update(time, input);
-        if (!entry && WantsText() && !input.Held(foundry::ui::scene::MenuAction::Confirm))
-            SetWantsText(false);
-        if (entry && !input.GetText().empty())
-        {
-            for (auto c : input.GetText())
-            {
-                // Keep keyboard Enter captured until release so it cannot reopen the field.
-                if (c == U'\r')
-                {
-                    entry->Apply();
-                    entry.reset();
-                    break;
-                }
-                entry->Type(c);
-            }
-            Refresh();
-        }
-        if (current != Page::Browse && current != Page::Room)
-            return;
-        elapsed += time.Delta;
-        if (elapsed < .25f)
-            return;
-        elapsed = 0;
-        if (current == Page::Browse && servers.empty() && !lobby.Network.GetOffers().empty())
-            Open(Page::Browse);
-        else
-            Refresh();
     }
 }

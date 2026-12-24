@@ -1,99 +1,129 @@
 #include <multiplayer/ui/EndpointEntry.hpp>
 
+#include <multiplayer/platform/Socket.hpp>
+
 #include <algorithm>
+#include <charconv>
 
 namespace multiplayer::ui
 {
-    EndpointEntry::EndpointEntry(std::string& value) :
-        target(value),
-        draft(value)
+    EndpointEntry::EndpointEntry(Field kind, std::string_view value) :
+        field(kind),
+        draft(value),
+        cursor(value.size())
     {
     }
 
-    bool EndpointEntry::IsEditing(const std::string& value) const noexcept
+    void EndpointEntry::SelectAll() noexcept
     {
-        return &target == &value;
+        anchor = 0;
+        cursor = draft.size();
     }
 
-    std::string EndpointEntry::GetLabel() const
+    void EndpointEntry::Place(std::size_t position, bool extend) noexcept
     {
-        auto label = draft;
-        label.insert(cursor + 1, "]");
-        label.insert(cursor, "[");
-        return label;
+        cursor = std::min(position, draft.size());
+        if (!extend)
+            anchor = cursor;
     }
 
-    void EndpointEntry::Complete()
+    void EndpointEntry::Move(bool right, bool extend) noexcept
     {
-        // Only the number under the cursor can contain unfinished digits.
-        auto first = draft.rfind('.', cursor) + 1;
-        auto end = std::min(draft.size(), draft.find('.', cursor));
-        auto next = std::remove(draft.begin() + first, draft.begin() + end, '-');
-        if (next != draft.begin() + end)
+        if (!extend && cursor != anchor)
+            Place(right ? std::max(cursor, anchor) : std::min(cursor, anchor));
+        else if (right)
+            Place(cursor + 1, extend);
+        else if (cursor)
+            Place(cursor - 1, extend);
+    }
+
+    void EndpointEntry::Erase(bool forward)
+    {
+        if (anchor == cursor)
         {
-            std::move_backward(draft.begin() + first, next, draft.begin() + end);
-            std::fill_n(draft.begin() + first, draft.begin() + end - next, '0');
+            if (forward && cursor < draft.size())
+                ++anchor;
+            else if (!forward && cursor)
+                --anchor;
         }
+        const auto first = std::min(cursor, anchor);
+        draft.erase(first, std::max(cursor, anchor) - first);
+        Place(first);
     }
 
-    void EndpointEntry::Move(bool forward)
+    bool EndpointEntry::Insert(std::u32string_view text)
     {
-        Complete();
-        do
+        if (text.empty())
+            return true;
+        const auto first = std::min(cursor, anchor);
+        const auto replaced = std::max(cursor, anchor) - first;
+        const auto numeric = field == Field::Address ? 21u : 5u;
+        const auto limit = field == Field::Name ? 18u : numeric;
+        if (draft.size() - replaced + text.size() > limit)
+            return false;
+        std::string value;
+        value.reserve(text.size());
+        for (const auto c : text)
         {
-            cursor = (cursor + (forward ? 1 : draft.size() - 1)) % draft.size();
-        }
-        while (draft[cursor] == '.');
-    }
-
-    void EndpointEntry::Step(bool increase)
-    {
-        Complete();
-        char& digit = draft[cursor];
-        digit = '0' + (digit - '0' + (increase ? 1 : 9)) % 10;
-    }
-
-    void EndpointEntry::Type(char32_t character)
-    {
-        if (character == U'\b')
-        {
-            if (!cursor || draft[cursor - 1] == '.')
-                Complete();
-            do
+            if (field == Field::Name)
             {
-                cursor = (cursor + draft.size() - 1) % draft.size();
+                if (c < U' ' || c > U'~' || c == U'[' || c == U']')
+                    return false;
+                value += static_cast<char>(c >= U'a' && c <= U'z' ? c - U'a' + U'A' : c);
             }
-            while (draft[cursor] == '.');
-            draft[cursor] = '-';
-            return;
+            else if ((c >= U'0' && c <= U'9') || (field == Field::Address && (c == U'.' || c == U':')))
+                value += static_cast<char>(c);
+            else
+                return false;
         }
-        if (character == U'.')
-        {
-            // A full octet already advanced to the next one.
-            if (cursor && draft[cursor - 1] != '.')
-            {
-                const auto dot = draft.find('.', cursor);
-                if (dot != draft.npos)
-                {
-                    Complete();
-                    cursor = dot + 1;
-                }
-            }
-            return;
-        }
-        if (character < U'0' || character > U'9')
-            return;
-        if (!cursor || draft[cursor - 1] == '.')
-            std::fill(draft.begin() + cursor, draft.begin() + std::min(draft.size(), draft.find('.', cursor)), '-');
-        draft[cursor] = static_cast<char>(character);
-        cursor = (cursor + 1) % draft.size();
-        if (draft[cursor] == '.')
-            ++cursor;
+        draft.replace(first, replaced, value);
+        Place(first + value.size());
+        return true;
     }
 
-    void EndpointEntry::Apply()
+    std::optional<std::uint16_t> EndpointEntry::Port(std::string_view text) noexcept
     {
-        Complete();
-        target = draft;
+        if (text.empty() || text.size() > 5)
+            return std::nullopt;
+        std::uint16_t port = 0;
+        const auto* end = text.data() + text.size();
+        const auto [next, error] = std::from_chars(text.data(), end, port);
+        if (!port || next != end || error != std::errc())
+            return std::nullopt;
+        return port;
+    }
+
+    bool EndpointEntry::Apply(std::string& target, std::string& port) const
+    {
+        const auto text = Text();
+        if (field == Field::Name)
+        {
+            const auto first = text.find_first_not_of(' ');
+            if (first == text.npos || text.size() > 18)
+                return false;
+            target = text.substr(first, text.find_last_not_of(' ') - first + 1);
+            return true;
+        }
+        if (field == Field::Port)
+        {
+            const auto number = Port(text);
+            if (!number)
+                return false;
+            target = std::to_string(*number);
+            return true;
+        }
+        const auto split = text.find(':');
+        platform::Endpoint host;
+        if (!host.Parse(text.substr(0, split)) || !host.IsUnicast())
+            return false;
+        if (split != text.npos)
+        {
+            const auto number = Port(text.substr(split + 1));
+            if (!number)
+                return false;
+            port = std::to_string(*number);
+        }
+        target = host.Text();
+        return true;
     }
 }

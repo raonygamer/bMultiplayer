@@ -10,32 +10,6 @@ namespace multiplayer::session
     using namespace protocol;
     using platform::Endpoint;
 
-    namespace
-    {
-        /// @param text Dotted decimal IPv4 address.
-        /// @param target Destination bytes.
-        /// @return Whether exactly four octets were given.
-        bool Parse(std::string_view text, Endpoint& target)
-        {
-            if (text.empty())
-                return false;
-            const char* begin = text.data();
-            const char* end = begin + text.size();
-            for (unsigned i = 0; i < 4; ++i)
-            {
-                auto [next, error] = std::from_chars(begin, end, target.Address[i]);
-                if (error != std::errc())
-                    return false;
-                if (i == 3)
-                    return next == end;
-                if (next == end || *next != '.')
-                    return false;
-                begin = next + 1;
-            }
-            return false;
-        }
-    }
-
     Session::Session(std::string_view image) :
         identity(image)
     {
@@ -52,7 +26,7 @@ namespace multiplayer::session
             name.empty() || name.size() >= nickname.size() || name.find('\0') != name.npos)
             return false;
         Endpoint target = {};
-        if (!Parse(address, target) || (mode == Role::Discover && !port) || (mode == Role::Guest && (!port || !target.Address[0] || target.Address[0] >= 224)))
+        if (!target.Parse(address) || (mode == Role::Discover && !port) || (mode == Role::Guest && (!port || !target.IsUnicast())))
             return false;
         target.Port = port;
         Endpoint local = mode == Role::Host ? target : Endpoint{};

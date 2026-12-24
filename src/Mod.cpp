@@ -4,6 +4,7 @@
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/HUD.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
@@ -42,6 +43,7 @@ namespace multiplayer
                 texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
                 Network(image)
             {
+                lobby.Region = image == USA ? "USA" : "EUROPE";
                 if (!texts || !texts->Asset("assets/translations/menu.json"))
                     foundry::Logger::Warn("multiplayer: menu translations unavailable");
             }
@@ -74,6 +76,10 @@ namespace multiplayer
                         foundry::Logger::Warn("multiplayer: session unavailable, check address and port");
                         return;
                     }
+                    lobby.Name = ui::Caption(options.value("name", "Player"));
+                    if (mode == "guest")
+                        lobby.Address = address;
+                    lobby.Port = std::to_string(port.get<unsigned>());
                     foundry::Logger::Info("multiplayer: {} {}:{}", mode, address, port.get<unsigned>());
                 }
                 catch (const std::exception& error)

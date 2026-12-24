@@ -43,6 +43,12 @@ namespace multiplayer::tests
         if (action == "lobby")
         {
             result["port"] = room.Port;
+            if (const auto* front = FrontEnd::Get())
+                result["attract"] = front->AllowAttractMode != 0;
+            result["callsigns"] = JSON::array();
+            for (std::uint8_t i = 0; i < Capacity; ++i)
+                if (const auto* peer = service.GetPlayer(i))
+                    result["callsigns"].push_back(peer->Name.data());
             result["difficulty"] = difficulty;
             if (room.Mode == Role::Guest && room.Local == Unassigned)
                 result["admission"] = ui::Admission(room.Error);

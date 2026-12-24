@@ -114,49 +114,55 @@ namespace
     /// Controller and text input share a draft. Only confirmation may change a stored endpoint.
     void TestEntry()
     {
-        std::string address = "192.168.001.001";
+        using Field = ui::EndpointEntry::Field;
+        std::string address = "192.168.1.1";
         std::string port = "45410";
         {
-            ui::EndpointEntry edit(address);
-            REQUIRE(edit.IsEditing(address) && !edit.IsEditing(port));
-            for (char c : std::string_view("12700000"))
-                edit.Type(c);
-            REQUIRE(edit.GetLabel() == "127.000.00[-].001");
+            ui::EndpointEntry edit(Field::Address, address);
+            REQUIRE(edit.Anchor() == 0 && edit.Cursor() == address.size());
+            REQUIRE(edit.Insert(U"10.1.2.3:65636"));
+            REQUIRE(!edit.Apply(address, port));
         }
-        REQUIRE(address == "192.168.001.001" && port == "45410");
-        ui::EndpointEntry host(address);
-        for (char c : std::string_view("127.0.0.2\b1"))
-            host.Type(c);
-        host.Apply();
-        REQUIRE(address == "127.000.000.001");
-        ui::EndpointEntry compact(address);
-        for (char c : std::string_view("010002010099"))
-            compact.Type(c);
-        compact.Apply();
-        REQUIRE(address == "010.002.010.099");
-        ui::EndpointEntry pad(address);
-        pad.Move(false);
-        pad.Step(true);
-        pad.Move(true);
-        pad.Step(false);
-        pad.Move(true);
-        pad.Move(true);
-        pad.Move(true);
-        REQUIRE(pad.GetLabel() == "910.[0]02.010.090");
-        pad.Move(false);
-        pad.Step(true);
-        pad.Apply();
-        REQUIRE(address == "911.002.010.090");
-        ui::EndpointEntry number(port);
-        for (char c : std::string_view("8080"))
-            number.Type(c);
-        number.Apply();
-        REQUIRE(port == "08080");
-        ui::EndpointEntry corrected(port);
-        for (char c : std::string_view("45.419\b0"))
-            corrected.Type(c);
-        corrected.Apply();
-        REQUIRE(port == "45410");
+        REQUIRE(address == "192.168.1.1" && port == "45410");
+        ui::EndpointEntry host(Field::Address, address);
+        REQUIRE(host.Insert(U"127.0.0.2"));
+        host.Erase(false);
+        REQUIRE(host.Insert(U"1"));
+        REQUIRE(host.Apply(address, port));
+        REQUIRE(address == "127.0.0.1" && port == "45410");
+        host.Place(4);
+        host.Move(true, true);
+        REQUIRE(host.Insert(U"255"));
+        REQUIRE(host.Text() == "127.255.0.1" && host.Cursor() == 7 && host.Anchor() == 7);
+        host.Erase(true);
+        REQUIRE(host.Text() == "127.2550.1" && !host.Apply(address, port));
+        host.SelectAll();
+        REQUIRE(host.Insert(U"010.002.010.099:00300"));
+        REQUIRE(host.Apply(address, port));
+        REQUIRE(address == "10.2.10.99" && port == "300");
+        for (const auto text : { U"0.0.0.0", U"127.0.0.256", U"1..2.3", U"192.168.1", U"224.0.0.1", U"1.2.3.4:", U"1.2.3.4:0", U"1.2.3.4:9:9" })
+        {
+            host.SelectAll();
+            REQUIRE(host.Insert(text) && !host.Apply(address, port));
+            REQUIRE(address == "10.2.10.99" && port == "300");
+        }
+        ui::EndpointEntry number(Field::Port, port);
+        REQUIRE(!number.Insert(U"bad") && !number.Insert(U"123456") && number.Text() == port);
+        REQUIRE(number.Insert(U"8080"));
+        number.Move(false);
+        number.Erase(true);
+        REQUIRE(number.Insert(U"1") && number.Apply(port, port));
+        REQUIRE(port == "8081");
+        number.SelectAll();
+        REQUIRE(number.Insert(U"65535") && number.Apply(port, port) && port == "65535");
+        std::string name = "PLAYER";
+        ui::EndpointEntry callsign(Field::Name, name);
+        REQUIRE(!callsign.Insert(U"BRAVO [1]") && callsign.Text() == name);
+        REQUIRE(callsign.Insert(U"  bravo two   ") && callsign.Apply(name, port));
+        REQUIRE(name == "BRAVO TWO" && port == "65535");
+        callsign.SelectAll();
+        callsign.Erase(false);
+        REQUIRE(!callsign.Apply(name, port) && name == "BRAVO TWO");
     }
 
     /// Seven names on one edge must fit between the corner gauge and the control legend.

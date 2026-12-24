@@ -95,7 +95,7 @@ def host_room(host, port=None):
     press(host, "Return")
     time.sleep(1.6)
     if port is not None:
-        press(host, "Return", *f"{port:05d}", "Return")
+        press(host, "Return", *str(port), "Return")
     press(host, "Down", "Return")
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
     assert host.probe("lobby")["port"] == (port or 45410)
@@ -128,9 +128,9 @@ def revision(party, other):
 def direct(guest, port=None):
     """Enter the loopback address with the keyboard."""
     time.sleep(1.8)
-    press(guest, "Return", *"127000000001", "Return", "Down")
+    press(guest, "Return", *"127", "period", "0", "period", "0", "period", "1", "Return", "Down")
     if port is not None:
-        press(guest, "Return", *f"{port:05d}", "Return")
+        press(guest, "Return", *str(port), "Return")
     press(guest, "Down", "Return")
 
 
@@ -166,7 +166,9 @@ def wait_for_host(host, guest):
         for client in (host, guest):
             current = client.call("pages").get("current", "")
             assert current.lower().startswith("blacktitlemenu"), (client.name, current)
-            assert client.probe()["members"] == 3
+            state = client.probe("lobby")
+            assert state["members"] == 3 and not state["attract"], (client.name, state)
+            assert not any(f["name"] == "Attr" and f["playing"] for f in client.call("films")), client.name
         time.sleep(1)
 
 
@@ -208,11 +210,11 @@ def lobby(party):
     # A hover used to move the address cursor past the end of the port,
     # then write the old address into PORT on cancel.
     press(guest, "Return", *"12700000")
-    guest.point(450, 222)
+    guest.point(180, 258)
     press(guest, "Escape")
-    guest.point(660, 201)
+    guest.point(180, 203)
     press(guest, "Mouse1", *"127", "period", "0", "period", "0", "period", "2", "BackSpace", "1")
-    guest.point(675, 222)
+    guest.point(180, 258)
     press(guest, "Return", "Down", "Down", "Return")
     guest.wait(lambda: guest.probe()["members"] == 3, "rejoin by address on the original port", 6)
     assert guest.probe()["slot"] == 1
