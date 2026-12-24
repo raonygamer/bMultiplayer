@@ -122,20 +122,37 @@ namespace multiplayer::ui
             return;
         }
         if (local->Joining)
+        {
+            helping = {};
             return Prompt(painter, "SYNCHRONIZING MISSION");
+        }
 
         names.Update(network);
         std::array<Marker, Capacity - 1> markers = {};
         std::size_t count = 0;
         std::uint8_t nearby = Unassigned;
+        unsigned wounded = 0;
+        float progress = 0.f;
+        const auto now = static_cast<std::uint64_t>(time.Time * 1000);
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             const auto* peer = network.GetPlayer(slot);
+            auto& hold = helping[slot];
             if (slot == room.Local || !peer || !peer->Ready || peer->Joining || peer->Level != local->Level || peer->Unit != local->Unit)
+            {
+                hold = {};
                 continue;
-            if (campaign::Rescue::InReach(*peer, *local))
+            }
+            if (campaign::Rescue::InReach(*peer, *local) && network.GetSampleAge(slot) <= campaign::Rescue::Freshness)
+            {
                 nearby = slot;
-            else if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names.Get(slot), slot, markers[count]))
+                ++wounded;
+                hold.Step((local->Stance & Player::Using) ? network.GetParticipant(slot) : 0, now);
+                progress = std::max(progress, hold.Progress());
+                continue;
+            }
+            hold = {};
+            if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names.Get(slot), slot, markers[count]))
                 ++count;
         }
         auto visible = std::span(markers).first(count);
@@ -144,8 +161,6 @@ namespace multiplayer::ui
         Marker::Arrange(visible, w, h, { caption.X * w, caption.Y * h, (caption.X + caption.Width) * w, (caption.Y + caption.Height) * h });
         for (const auto& marker : visible)
             DrawMarker(painter, marker, names.Get(marker.Slot));
-        const bool held = nearby != Unassigned && (local->Stance & Player::Using);
-        helping.Step(held ? network.GetParticipant(nearby) : 0, static_cast<std::uint64_t>(time.Time * 1000));
         if (local->Down)
         {
             if (life.Progress() > 0)
@@ -155,8 +170,10 @@ namespace multiplayer::ui
             else
                 Prompt(painter, "WAITING FOR REVIVE");
         }
+        else if (wounded > 1)
+            Prompt(painter, std::format("HOLD INTERACT TO REVIVE {} TEAMMATES", wounded), progress);
         else if (nearby != Unassigned)
-            Prompt(painter, std::format("HOLD INTERACT TO REVIVE   {}", names.Get(nearby)), helping.Progress());
+            Prompt(painter, std::format("HOLD INTERACT TO REVIVE   {}", names.Get(nearby)), progress);
         else if (local->Waiting)
             Prompt(painter, "WAIT FOR YOUR TEAM");
     }

@@ -15,7 +15,7 @@ from lobby import lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results
 from scenery import scenery
-from squad import squad
+from squad import squad, team_rescue
 from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
@@ -145,7 +145,7 @@ def main():
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -197,6 +197,12 @@ def main():
             if args.scenario == "recovery":
                 rescue(host, guest)
                 outcome(host, guest)
+            elif args.scenario == "team-rescue":
+                ready(host, guest)
+                ally = party.add("Ally")
+                ally.join()
+                ready(host, ally)
+                team_rescue(host, guest, ally)
             elif args.scenario == "continuation":
                 continuation(party, host, guest)
             elif args.scenario == "retry-loss":

@@ -24,8 +24,9 @@ namespace multiplayer::campaign
 
         /// @param world Ready mission.
         /// @param helper Player to rejoin in this unit.
+        /// @param now Monotonic milliseconds.
         /// @return True after placing the local character.
-        bool Place(black::World& world, const Player& helper);
+        bool Place(black::World& world, const Player& helper, std::uint64_t now);
 
         /// @param world Active collision scene.
         /// @param helper Partner whose position is the reference.
@@ -35,7 +36,8 @@ namespace multiplayer::campaign
         /// @param world Loaded world after restoring control.
         /// @param helper Teammate being joined.
         /// @param start Position returned by Landing during the same update.
-        void Move(black::World& world, const Player& helper, const black::Vector4& start);
+        /// @param now Monotonic milliseconds.
+        void Move(black::World& world, const Player& helper, const black::Vector4& start, std::uint64_t now);
 
         /// Forgets pending placement and the old level's trail.
         void Reset() noexcept;
@@ -71,7 +73,7 @@ namespace multiplayer::campaign
         std::uint8_t generation = 0;            ///< Last observed host mission load.
         std::uint8_t unit = 0;                  ///< Unit occupied by the trail.
         std::uint8_t attempts = 0;              ///< Stop searching once the guest has had time to move.
-        bool settling = false;                  ///< Recheck simultaneous placements after the other slots report theirs.
+        std::uint64_t settleUntil = 0;          ///< Recheck simultaneous placements while new poses arrive.
         bool pending = false;                   ///< Awaiting local mission readiness.
     };
 }

@@ -44,8 +44,8 @@ namespace multiplayer::campaign
     {
         points = owner = 0;
         generation = unit = attempts = 0;
-        retry = 0;
-        pending = settling = false;
+        retry = settleUntil = 0;
+        pending = false;
     }
 
     bool Rally::Trace(World& world, const Vector& from, const Vector& to)
@@ -82,12 +82,12 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool Rally::Place(World& world, const Player& helper)
+    bool Rally::Place(World& world, const Player& helper, std::uint64_t now)
     {
         const auto start = Landing(world, helper);
         if (!start)
             return false;
-        Move(world, helper, *start);
+        Move(world, helper, *start, now);
         return true;
     }
 
@@ -128,7 +128,7 @@ namespace multiplayer::campaign
         }
         // Try the sides first. Stagger simultaneous joins so guests can arrive
         // before their peers' first positions without sharing the same space.
-        const auto offset = room.Local > 1 ? room.Local - 1 : 0;
+        const auto offset = (room.Local + Capacity - 1) % Capacity;
         const float heading = std::atan2(helper.View[2][0], helper.View[2][2]);
         if (!std::isfinite(heading))
             return {};
@@ -164,7 +164,7 @@ namespace multiplayer::campaign
         return Vector4{ target[0], target[1], target[2], facing * Degrees };
     }
 
-    void Rally::Move(World& world, const Player& helper, const Vector4& start)
+    void Rally::Move(World& world, const Player& helper, const Vector4& start, std::uint64_t now)
     {
         auto& body = world.Local;
         arguments->Start = start;
@@ -174,6 +174,13 @@ namespace multiplayer::campaign
         body.Controls.Yaw = start[3];
         body.PreviousPosition = body.Position;
         travel.Placed(world, helper);
+        // Initial joins, regroups and revives can all land before another
+        // client's new position arrives. Recheck only while still here.
+        pending = false;
+        unit = world.Unit;
+        std::copy_n(start.begin(), 3, origin.begin());
+        retry = now + 300;
+        settleUntil = now + 1500;
         foundry::Logger::Info("multiplayer: regrouped at {:.1f} {:.1f} {:.1f} in unit {}", start[0], start[1], start[2], world.Unit);
     }
 
@@ -193,50 +200,50 @@ namespace multiplayer::campaign
             generation = host->Load;
             owner = identity;
         }
-        if (!pending)
+        if (!pending && (now >= settleUntil || unit != local.Unit))
+        {
+            settleUntil = 0;
             return;
+        }
         if (unit != local.Unit)
         {
             unit = local.Unit;
             attempts = 0;
-            settling = false;
             points = 0;
         }
-        if (!points || Distance(trail[(points - 1) % trail.size()], host->Feet) > .25f)
+        if (pending && (!points || Distance(trail[(points - 1) % trail.size()], host->Feet) > .25f))
             trail[points++ % trail.size()] = host->Feet;
         if (local.Joining || local.Down || !local.Playing || world.Transition || now < retry || !world.Local.Brain || world.Local.Brain.GetAddress() != GPointer<LookController>::Of(&world.Local.Controls).GetAddress())
             return;
-        if (attempts && Distance(local.Feet, origin) > .25f)
+        if ((attempts || !pending) && Distance(local.Feet, origin) > .25f)
         {
             pending = false;
+            settleUntil = 0;
             return;
         }
-        if (settling)
+        if (!pending)
         {
-            // Two peers can both choose the same clear patch before the
-            // first packet arrives. Only the later slot should yield.
-            bool occupied = false;
+            // The lower seat keeps its position. Stay near this landing,
+            // even if the original helper has moved on since the rescue.
+            retry = now + 300;
             for (std::uint8_t other = 0; other < room.Local; ++other)
             {
                 const auto* peer = network.GetPlayer(other);
-                if (peer && peer->Ready && !peer->Down && !peer->Joining && peer->Level == local.Level && peer->Unit == local.Unit && Distance(peer->Feet, local.Feet) < .64f)
-                    occupied = true;
+                if (!peer || !peer->Ready || peer->Down || peer->Joining || peer->Level != local.Level || peer->Unit != local.Unit || Distance(peer->Feet, local.Feet) >= .64f)
+                    continue;
+                const auto until = settleUntil;
+                if (Place(world, *peer, now))
+                {
+                    settleUntil = until;
+                    return;
+                }
             }
-            if (!occupied)
-            {
-                pending = false;
-                return;
-            }
+            return;
         }
         retry = now + (attempts < 5 ? 500 : 2000);
         if (attempts < 5)
             ++attempts;
         origin = local.Feet;
-        if (const auto start = Landing(world, *host))
-        {
-            Move(world, *host, *start);
-            std::copy_n(start->begin(), 3, origin.begin());
-            settling = true;
-        }
+        Place(world, *host, now);
     }
 }

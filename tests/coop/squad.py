@@ -1,7 +1,9 @@
-"""Check a full campaign room, including a player waiting for a free seat."""
+"""Check party membership, overlapping rescues and safe landings."""
 
 import itertools
 import math
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from combat import enemies
 from travel import scripts
@@ -39,6 +41,65 @@ def formation(clients):
     closest = min(math.dist(a, b) for a, b in itertools.combinations(positions, 2))
     assert closest >= .75, positions
     print(f"All eight copies agree on the squad, nearest pair {closest:.2f} m apart", flush=True)
+
+
+def team_rescue(host, guest, ally):
+    """Compete for one rescue, then recover two players with the same Interact hold."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    clients = (host, guest, ally)
+
+    def position(client):
+        return client.probe()["position"][:3]
+
+    def down(client):
+        client.probe("down")
+        client.wait(lambda: client.probe()["state"] in (2, 3), "fall", 4)
+
+    centre, left, right = map(position, clients)
+
+    def arrange():
+        for client, feet in zip(clients, (left, right, centre)):
+            client.move(feet)
+        time.sleep(.6)
+        for a, b in itertools.combinations(map(position, clients), 2):
+            assert .75 < math.dist(a, b) < 2.4, (a, b)
+
+    arrange()
+    down(guest)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(ally.key, "f", 3.7)
+        guest.wait(lambda: guest.probe()["rescue"] > .42, "start first rescue", 3)
+        host.key("f", .52)
+        during = guest.probe()
+        assert during["rescue"] > .52 or during["control"], during
+        first.result()
+        guest.wait(lambda: guest.probe()["control"], "keep first helper's progress", 1)
+
+        arrange()
+        down(host)
+        down(guest)
+        ally.wait(lambda: sum(p["down"] for p in ally.probe()["players"]) == 2, "see both casualties", 4)
+        hold = pool.submit(ally.key, "f", 3.3)
+        for client in (host, guest):
+            client.wait(lambda: client.probe()["rescue"] > .35, "progress both holds", 2)
+        for client in (host, guest):
+            client.wait(lambda: client.probe()["control"], "recover both controllers", 3)
+
+        # Put a lower seat on a newly revived player's spot as though
+        # the other landing arrived a packet later.
+        shared = position(guest)
+        before = guest.lines().count("multiplayer: regrouped ")
+        host.move(shared)
+        guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > before,
+                   "yield the shared landing", 3)
+        hold.result()
+        assert math.dist(position(host), shared) < .25
+        assert math.dist(position(guest), shared) > .75
+    time.sleep(.8)
+    positions = list(map(position, clients))
+    for a, b in itertools.combinations(positions, 2):
+        assert math.dist(a, b) > .75, positions
+    print("Helpers kept separate progress. Two teammates revived and separated on one hold.", flush=True)
 
 
 def squad(party, host, ready):

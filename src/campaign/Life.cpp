@@ -113,7 +113,7 @@ namespace multiplayer::campaign
         return HasSupport(world->Level);
     }
 
-    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint)
+    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint, std::uint64_t now)
     {
         auto& body = world.Local;
         const auto own = GPointer<LookController>::Of(&body.Controls);
@@ -137,9 +137,9 @@ namespace multiplayer::campaign
         ClearDeathEffect();
         spectator.Stop();
         down = false;
-        rescue = {};
+        rescues = {};
         if (start)
-            rally.Move(world, helper, *start);
+            rally.Move(world, helper, *start, now);
         foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", checkpoint ? "checkpoint" : "teammate", body.Health);
         return true;
     }
@@ -151,7 +151,7 @@ namespace multiplayer::campaign
         down = supported = regroup = false;
         name = {};
         health = 0;
-        rescue = {};
+        rescues = {};
     }
 
     void Life::Update(const Player& local, std::uint64_t now)
@@ -188,15 +188,16 @@ namespace multiplayer::campaign
                     for (std::uint8_t slot = 0; slot < Capacity; ++slot)
                     {
                         const auto* peer = network.GetPlayer(slot);
-                        if (slot != room.Local && peer && peer->Ready && !peer->Joining && !peer->Down && rally.Place(*world, *peer))
+                        if (slot != room.Local && peer && peer->Ready && !peer->Joining && !peer->Down && rally.Place(*world, *peer, now))
                             break;
                     }
                 }
                 health = std::max(health, body.Health);
                 name = body.Object.Key;
             }
+            if (down)
+                rescues = {};
             down = false;
-            rescue = {};
             spectator.Stop();
             return;
         }
@@ -225,29 +226,27 @@ namespace multiplayer::campaign
             game->Sequence = 0;
         const bool checkpoint = Completed(*world) > completed || local.Unit > unit;
         bool blocked = false;
-        const Player* helper = nullptr;
-        std::uint32_t rescuer = 0;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             const auto* peer = network.GetPlayer(slot);
+            auto& hold = rescues[slot];
             if (slot == room.Local || !peer || peer->Down || !peer->Ready || peer->Level != local.Level || peer->Joining)
+            {
+                hold = {};
                 continue;
+            }
             if ((checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
             {
-                if (Revive(*world, *game, *peer, true))
+                if (Revive(*world, *game, *peer, true, now))
                     return;
                 blocked = true;
             }
-            if (!helper && (peer->Stance & Player::Using) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer))
-            {
-                helper = peer;
-                rescuer = network.GetParticipant(slot);
-            }
+            const bool helping = (peer->Stance & Player::Using) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer);
+            if (hold.Step(helping ? network.GetParticipant(slot) : 0, now) && Revive(*world, *game, *peer, false, now))
+                return;
         }
         if (blocked)
             landingAt = now + 250;
-        if (rescue.Step(rescuer, now) && helper && Revive(*world, *game, *helper, false))
-            return;
         if (now - downAt >= Rescue::Duration)
         {
             ClearDeathEffect();
@@ -263,6 +262,9 @@ namespace multiplayer::campaign
 
     float Life::Progress() const noexcept
     {
-        return rescue.Progress();
+        float best = 0.f;
+        for (const auto& hold : rescues)
+            best = std::max(best, hold.Progress());
+        return best;
     }
 }

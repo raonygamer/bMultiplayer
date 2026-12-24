@@ -49,25 +49,26 @@ namespace multiplayer::campaign
         /// @param game Active state.
         /// @param helper Teammate to rejoin.
         /// @param checkpoint Require a valid landing before leaving the fall controller.
+        /// @param now Monotonic milliseconds.
         /// @return Whether the player could be revived here.
-        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint);
+        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint, std::uint64_t now);
 
         /// Clears state on leaving a mission or disconnecting.
         void Reset();
 
-        API& network;                           ///< Party and samples.
-        Spectator spectator;                    ///< Camera during the down state.
-        Rescue rescue;                          ///< Progress of the current rescue.
-        std::array<std::uint32_t, 2> name = {}; ///< Script identity before the death callback clears it.
-        Rally rally;                            ///< Positions for initial joins and recovery.
-        std::uint64_t landingAt = 0;            ///< Earliest retry after a blocked checkpoint.
-        std::uint64_t downAt = 0;               ///< Start of the fall in milliseconds.
-        float health = 0;                       ///< Highest observed health in this mission.
-        unsigned completed = 0;                 ///< Completed objective count on death.
-        std::uint8_t unit = 0;                  ///< Unit on death.
-        std::uint8_t load = 0;                  ///< Local mission generation.
-        bool regroup = false;                   ///< Manual request from the pause menu.
-        bool down = false;                      ///< Waiting for assistance.
-        bool supported = false;                 ///< A partner was present during this load.
+        API& network;                              ///< Party and samples.
+        Spectator spectator;                       ///< Camera during the down state.
+        std::array<Rescue, Capacity> rescues = {}; ///< Independent Interact holds, keyed by seat and participant.
+        std::array<std::uint32_t, 2> name = {};    ///< Script identity before the death callback clears it.
+        Rally rally;                               ///< Positions for initial joins and recovery.
+        std::uint64_t landingAt = 0;               ///< Earliest retry after a blocked checkpoint.
+        std::uint64_t downAt = 0;                  ///< Start of the fall in milliseconds.
+        float health = 0;                          ///< Highest observed health in this mission.
+        unsigned completed = 0;                    ///< Completed objective count on death.
+        std::uint8_t unit = 0;                     ///< Unit on death.
+        std::uint8_t load = 0;                     ///< Local mission generation.
+        bool regroup = false;                      ///< Manual request from the pause menu.
+        bool down = false;                         ///< Waiting for assistance.
+        bool supported = false;                    ///< A partner was present during this load.
     };
 }

@@ -20,9 +20,9 @@ namespace multiplayer::ui
         /// @param time Local scene clock.
         void Draw(foundry::ui::scene::Painter& painter, const foundry::ui::scene::FrameTime& time) override;
 
-        const API& network;         ///< Borrowed while the campaign is active.
-        const campaign::Life& life; ///< Local revive and spectate state.
-        campaign::Rescue helping;   ///< Local prediction while holding Interact.
-        Callsigns names;            ///< In-game names, including seat numbers for duplicates.
+        const API& network;                                  ///< Borrowed while the campaign is active.
+        const campaign::Life& life;                          ///< Local revive and spectate state.
+        std::array<campaign::Rescue, Capacity> helping = {}; ///< Local prediction for each downed teammate.
+        Callsigns names;                                     ///< In-game names, including seat numbers for duplicates.
     };
 }
