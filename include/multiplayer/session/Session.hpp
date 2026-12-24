@@ -41,8 +41,16 @@ namespace multiplayer::session
         std::span<const Offer> GetOffers() const noexcept override;
 
         /// @param time Monotonic milliseconds.
+        /// @return Whether to capture local and mission poses for this frame.
+        bool IsSampleDue(std::uint64_t time) const noexcept;
+
+        /// Receives the latest remote actions before updating the campaign.
+        /// @param time Monotonic milliseconds.
         /// @param sample Local campaign state at this tick.
-        void Tick(std::uint64_t time, const Player& sample);
+        void BeginFrame(std::uint64_t time, const Player& sample);
+
+        /// Publishes the current poses, receipts and events after the campaign has run.
+        void EndFrame();
 
     private:
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
@@ -115,7 +123,7 @@ namespace multiplayer::session
         std::uint32_t rosterSerial = 0;                 ///< Latest membership revision.
         std::uint32_t transfer = 0;                     ///< Next baseline ID.
         std::uint64_t now = 0;                          ///< Current tick.
-        std::uint64_t nextSend = 0;                     ///< State deadline.
+        std::uint64_t nextSend = 0;                     ///< Next state deadline in milliseconds times SampleRate.
         std::uint64_t nextControl = 0;                  ///< Roster or handshake deadline.
         std::array<char, 64> nickname = {};             ///< Local nickname.
         std::array<Participant, Capacity> peers = {};   ///< Indexed by room slot.

@@ -35,6 +35,39 @@ namespace
 
 #define REQUIRE(test) Check((test), __LINE__)
 
+    /// @param session Local copy of a campaign.
+    /// @param time Synthetic monotonic time in milliseconds.
+    /// @param pose State prepared before the frame.
+    void Tick(Session& session, std::uint64_t time, const Player& pose)
+    {
+        session.BeginFrame(time, pose);
+        session.EndFrame();
+    }
+
+    /// A nonintegral ratio of render and network rates must not round every update up to another frame.
+    void TestCadence()
+    {
+        for (const unsigned fps : { 15, 29, 30, 31, 40, 45, 50, 59, 60, 72, 90, 120, 144, 165, 240, 1000 })
+        {
+            auto host = std::make_unique<Session>(Image);
+            REQUIRE(host->Start(Role::Host, Loopback, 0, "Timing"));
+            unsigned updates = 0;
+            for (unsigned frame = 0; frame < 10 * fps; ++frame)
+            {
+                const auto now = 1000 + frame * 1000 / fps;
+                updates += host->IsSampleDue(now);
+                Tick(*host, now, {});
+                REQUIRE(!host->IsSampleDue(now));
+            }
+            const auto expected = 10 * std::min(fps, 30u);
+            REQUIRE(updates + 1 >= expected && updates <= expected + 1);
+            REQUIRE(host->IsSampleDue(15000));
+            Tick(*host, 15000, {});
+            REQUIRE(!host->IsSampleDue(15010));
+            REQUIRE(host->IsSampleDue(15033));
+        }
+    }
+
     /// Seven names on one edge must fit between the corner gauge and the control legend.
     void TestMarkers()
     {
@@ -427,21 +460,21 @@ namespace
         REQUIRE(browser->Start(Role::Discover, Loopback, host->GetRoom().Port, "Local"));
         for (unsigned i = 0; i < 4; ++i)
         {
-            browser->Tick(500 * i, {});
-            host->Tick(500 * i, {});
+            Tick(*browser, 500 * i, {});
+            Tick(*host, 500 * i, {});
         }
         REQUIRE(browser->GetOffers().size() == 1 && host->GetRoom().Members == 1);
         const auto room = browser->GetOffers().front();
         REQUIRE(!room.Full && std::string_view(room.Name.data()) == "Campaign" && std::string_view(room.Address.data()) == Loopback);
-        browser->Tick(1501, {});
-        browser->Tick(3502, {});
+        Tick(*browser, 1501, {});
+        Tick(*browser, 3502, {});
         REQUIRE(browser->GetOffers().empty());
         browser->Stop();
         REQUIRE(browser->GetOffers().empty());
         REQUIRE(browser->Start(Role::Guest, room.Address.data(), room.Port, "Local"));
-        browser->Tick(4000, {});
-        host->Tick(4000, {});
-        browser->Tick(4010, {});
+        Tick(*browser, 4000, {});
+        Tick(*host, 4000, {});
+        Tick(*browser, 4010, {});
         REQUIRE(browser->GetRoom().Local == 1);
     }
 
@@ -455,20 +488,20 @@ namespace
         {
             guest = std::make_unique<Session>(Image);
             REQUIRE(guest->Start(Role::Guest, Loopback, host->GetRoom().Port, "Peer"));
-            guest->Tick(1, {});
+            Tick(*guest, 1, {});
         }
-        host->Tick(2, {});
+        Tick(*host, 2, {});
         for (auto& guest : guests)
-            guest->Tick(3, {});
+            Tick(*guest, 3, {});
         REQUIRE(host->GetRoom().Members == 255 && guests.back()->GetRoom().Full);
         guests.front()->Stop();
-        host->Tick(4, {});
-        guests.back()->Tick(510, {});
-        host->Tick(511, {});
-        guests.back()->Tick(512, {});
+        Tick(*host, 4, {});
+        Tick(*guests.back(), 510, {});
+        Tick(*host, 511, {});
+        Tick(*guests.back(), 512, {});
         REQUIRE(!guests.back()->GetRoom().Full && guests.back()->GetRoom().Local == 1);
         host->Stop();
-        guests.back()->Tick(514, {});
+        Tick(*guests.back(), 514, {});
         REQUIRE(guests.back()->GetRoom().Local == Unassigned);
     }
 
@@ -484,8 +517,8 @@ namespace
         REQUIRE(port && !first->Start(Role::Host, Loopback, port, "duplicate"));
         auto other = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
         REQUIRE(other->Start(Role::Guest, Loopback, port, "mismatch"));
-        other->Tick(0, {});
-        host->Tick(0, {});
+        Tick(*other, 0, {});
+        Tick(*host, 0, {});
         REQUIRE(host->GetRoom().Members == 1);
         REQUIRE(first->Start(Role::Guest, Loopback, port, "First"));
         REQUIRE(second->Start(Role::Guest, Loopback, port, "Second"));
@@ -494,9 +527,9 @@ namespace
         const auto advance = [&]
         {
             now += 34;
-            first->Tick(now, pose);
-            second->Tick(now, pose);
-            host->Tick(now, pose);
+            Tick(*first, now, pose);
+            Tick(*second, now, pose);
+            Tick(*host, now, pose);
         };
         for (int i = 0; i < 6; ++i)
             advance();
@@ -567,21 +600,21 @@ namespace
         // Only the host can still send. Even a fresh state immediately before
         // expiry must not cost a second timeout on the guest.
         const auto previousID = first->GetParticipant(1);
-        host->Tick(now + 14900, pose);
-        host->Tick(now + 15100, pose);
+        Tick(*host, now + 14900, pose);
+        Tick(*host, now + 15100, pose);
         REQUIRE(host->GetRoom().Members == 1);
-        first->Tick(now + 15101, pose);
+        Tick(*first, now + 15101, pose);
         REQUIRE(first->GetRoom().Local == Unassigned);
-        host->Tick(now + 15102, pose);
-        first->Tick(now + 15103, pose);
+        Tick(*host, now + 15102, pose);
+        Tick(*first, now + 15103, pose);
         REQUIRE(first->GetRoom().Local == 1 && host->GetRoom().Members == 3);
         REQUIRE(first->GetParticipant(1) != previousID && host->GetParticipant(1) == first->GetParticipant(1));
         now += 15103;
         advance();
-        first->Tick(now + 1, pose); // Read the last host datagram before simulating silence.
-        first->Tick(now + 3000, pose);
+        Tick(*first, now + 1, pose); // Read the last host datagram before simulating silence.
+        Tick(*first, now + 3000, pose);
         REQUIRE(!first->GetPlayer(0));
-        first->Tick(now + 16000, pose);
+        Tick(*first, now + 16000, pose);
         REQUIRE(first->GetRoom().Local == Unassigned && first->GetRoom().Members == 0);
         host->Stop();
         REQUIRE(host->Start(Role::Host, Loopback, port, "Again"));
@@ -606,6 +639,7 @@ int main()
     REQUIRE(!shots.Drive(Magazine::Encode(60), true, rounds));
     REQUIRE(shots.Drive(Magazine::Encode(127), true, rounds) && rounds == 60);
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
+    TestCadence();
     TestMarkers();
     TestRescue();
     TestMission();

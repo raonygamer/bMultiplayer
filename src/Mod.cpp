@@ -94,18 +94,17 @@ namespace multiplayer
                 }
                 using namespace std::chrono;
                 const auto now = static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
-                if (now >= nextSample)
-                {
+                const bool sample = Network.IsSampleDue(now);
+                if (sample)
                     local = sampler.Sample();
-                    nextSample = now + 33;
-                }
                 Effects.Prepare(local);
-                Network.Tick(now, local);
+                Network.BeginFrame(now, local);
                 Missions.Update(Network, local, now);
                 lobby.Update();
-                Characters.Update(local, now);
+                Characters.Update(local, now, sample);
                 Shots.Update(local, now);
                 Effects.Update(local, now);
+                Network.EndFrame();
                 const auto room = Network.GetRoom();
                 auto& scenes = foundry::GetRuntime().GetScenes();
                 if (hud && !scenes.Contains(hud))
@@ -146,7 +145,6 @@ namespace multiplayer
             ui::Lobby lobby{ Network, Effects.GetLife() };         ///< Native multiplayer pages.
             campaign::PlayerSampler sampler;                       ///< Reads local state at the wire cadence.
             Player local;                                          ///< Most recent sample.
-            std::uint64_t nextSample = 0;                          ///< Next sampling deadline.
             std::uint8_t members = 0;                              ///< Last reported membership.
             bool full = false;                                     ///< Last reported admission status.
         };

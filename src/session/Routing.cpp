@@ -7,6 +7,13 @@ namespace multiplayer::session
     using namespace protocol;
     using platform::Endpoint;
 
+    namespace
+    {
+        constexpr std::uint64_t SampleRate = 30; ///< Shared player and NPC updates per second.
+        constexpr std::uint64_t Period = 1000;   ///< Milliseconds times SampleRate per update.
+        constexpr std::uint64_t Tolerance = 2;   ///< Milliseconds allowed for whole-millisecond timestamps and frame jitter.
+    }
+
     void Session::Dispatch(Endpoint from, Bytes packet)
     {
         const auto decoded = Decode(packet);
@@ -236,7 +243,12 @@ namespace multiplayer::session
         }
     }
 
-    void Session::Tick(std::uint64_t time, const Player& sample)
+    bool Session::IsSampleDue(std::uint64_t time) const noexcept
+    {
+        return (time + Tolerance) * SampleRate >= nextSend;
+    }
+
+    void Session::BeginFrame(std::uint64_t time, const Player& sample)
     {
         if (room.Mode == Role::Offline)
             return;
@@ -311,8 +323,6 @@ namespace multiplayer::session
                     nextControl = 0;
                 }
         }
-        if (now < nextSend)
-            return;
         if (!peers[room.Local].Sample)
         {
             peers[room.Local].Sample = true;
@@ -320,12 +330,27 @@ namespace multiplayer::session
             peers[room.Local].Pose = sample;
             peers[room.Local].Pose.Name = nickname;
         }
+    }
+
+    void Session::EndFrame()
+    {
+        if (room.Mode == Role::Offline || !IsSampleDue(now))
+            return;
+        // Advance from the previous deadline. At 45 Hz, restarting the timer
+        // on each send would take two frames every time and yield only 22.5 Hz.
+        // Drop missed periods after stalls instead of bursting old poses.
+        const auto current = now * SampleRate;
+        if (!nextSend || current + Tolerance * SampleRate >= nextSend + Period)
+            nextSend = current;
+        nextSend += Period;
+        if (room.Local >= Capacity || !peers[room.Local].Sample)
+            return;
+
         const bool refresh = now >= nextControl;
         for (std::uint8_t i = 0; i < Capacity; ++i)
             if (room.Local != i && peers[i].ID)
                 Flush(i, refresh);
         if (refresh)
             nextControl = now + 500;
-        nextSend = now + 33;
     }
 }

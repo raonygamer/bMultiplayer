@@ -62,7 +62,8 @@ namespace multiplayer::campaign
         bool Install(foundry::HookGroup& hooks);
         /// @param local Current player sample.
         /// @param now Monotonic time in milliseconds.
-        void Update(const Player& local, std::uint64_t now);
+        /// @param sample Capture the host's AI in the same frame as the player pose.
+        void Update(const Player& local, std::uint64_t now, bool sample);
         /// Clears the previous incarnation before an out-of-order pose can recreate a casualty.
         /// @param key Confirmed victim.
         void Retire(Identity key) noexcept;
@@ -190,7 +191,6 @@ namespace multiplayer::campaign
         std::array<Pose, protocol::NPCCount> poses{};               ///< Most recent complete set.
         std::size_t count = 0;                                      ///< Populated entries.
         std::uint64_t lastReceived = 0;                             ///< Staleness deadline origin.
-        std::uint64_t nextSend = 0;                                 ///< AI sample cadence.
         std::uint8_t load = 0;                                      ///< Local mission incarnation.
         foundry::GPointer<black::Vector4> target;                   ///< Reused aligned title vector.
         bool active = false;                                        ///< Between world setup and teardown.

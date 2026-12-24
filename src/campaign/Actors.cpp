@@ -414,7 +414,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Actors::Update(const Player& local, std::uint64_t now)
+    void Actors::Update(const Player& local, std::uint64_t now, bool sample)
     {
         lastUpdate = now;
         auto* world = local.Ready ? World::Get() : nullptr;
@@ -453,11 +453,8 @@ namespace multiplayer::campaign
         active = room.Mode == Role::Host || room.Mode == Role::Guest;
         if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
             reserve.Restore();
-        if (room.Mode == Role::Host && room.Members != 1 && now >= nextSend)
-        {
+        if (sample && room.Mode == Role::Host && room.Members != 1)
             Send();
-            nextSend = now + 33;
-        }
         if (room.Mode == Role::Guest)
             Receive(*world, now);
         else
