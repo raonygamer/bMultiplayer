@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, firefight, gunfire, launch, loadouts, strikes
+from combat import contact, firefight, gunfire, launch, loadouts, pressure, strikes
 from link import Link, reconnect
 from lobby import lobby
 from party import Party
@@ -87,7 +87,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "contact", "gunfire", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "contact", "pressure", "gunfire", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "quit", "abandon", "results", "wait", "collection", "link", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -112,7 +112,11 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            host.enter(0 if args.scenario in ("strike", "firefight", "contact", "loadouts") else level)
+            if args.scenario in ("strike", "firefight", "contact", "loadouts"):
+                level = 0
+            elif args.scenario == "pressure":
+                level = 1
+            host.enter(level)
             if args.scenario == "link":
                 with Link(party.port) as link:
                     guest = party.add("Guest", port=link.port)
@@ -143,6 +147,9 @@ def main():
             elif args.scenario == "loadouts":
                 ready(host, guest)
                 loadouts(host, guest)
+            elif args.scenario == "pressure":
+                ready(host, guest)
+                pressure(host, guest)
             elif args.scenario == "contact":
                 ready(host, guest)
                 contact(host, guest)

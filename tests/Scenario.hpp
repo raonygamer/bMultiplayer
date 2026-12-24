@@ -17,6 +17,12 @@ namespace multiplayer::tests
         Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks);
 
     private:
+        /// @param id Local actor around which to run both enemy searches.
+        /// @return The nearest threat and local warning list.
+        static foundry::debug::http::JSON Threats(std::uint64_t id);
+        /// @return The native result of requesting a character while all unused behaviour entries are reserved.
+        static foundry::debug::http::JSON Saturate();
+
         std::uint32_t flashes = 0;                ///< World-space shots accepted by the particle queue.
         std::uint32_t tracers = 0;                ///< Segments that acquired a tracer slot.
         std::uint32_t sounds = 0;                 ///< Shots delivered to a bound voice.

@@ -103,15 +103,32 @@ namespace multiplayer::campaign
         return active && (IsPartner(body.Object.Key) || (IsFollowing() && body.Type != Character::Player && body.Brain && body.Brain->IsRunning()));
     }
 
-    /// @note 0x1899F0 assumes the search always succeeds and uses the result unconditionally.
-    unsigned Actors::Free(const AIManager& manager)
+    bool Actors::YieldPartner(CharacterPool& pool, const Character* incoming)
     {
-        if (!manager.Free || !manager.Used || !manager.Behaviours || manager.Count > 64)
-            return 0;
-        unsigned free = 0;
-        for (unsigned i = 0; i < manager.Count; ++i)
-            free += !manager.Used[i] && manager.Behaviours[i];
-        return free;
+        const auto* world = World::Get();
+        if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready)
+            return false;
+        PartnerState* selected = nullptr;
+        float farthest = -1;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* body = Partner(slot);
+            if (!body || body == incoming)
+                continue;
+            const float distance = Distance(world->Local.Position, body->Position);
+            if (distance > farthest)
+            {
+                selected = &partners[slot];
+                farthest = distance;
+            }
+        }
+        if (!selected)
+            return false;
+        const auto body = selected->Body;
+        *selected = {};
+        selected->Retry = lastUpdate + 1000;
+        CharacterPool::Release(GPointer<CharacterPool>::Of(&pool), body);
+        return true;
     }
 
     bool Actors::Install(foundry::HookGroup& hooks)
@@ -121,13 +138,8 @@ namespace multiplayer::campaign
             return false;
         if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
             return false;
-        hooks.HookFunction(CharacterPool::MakeRoom, [this](auto& original, GPointer<CharacterPool> pool)
-        {
-            if (!original(pool))
-                return false;
-            const auto* manager = active ? AIManager::Get() : nullptr;
-            return !manager || Free(*manager) != 0;
-        });
+        if (!InstallPool(hooks))
+            return false;
         hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
         {
             if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
@@ -380,6 +392,7 @@ namespace multiplayer::campaign
 
     void Actors::Update(const Player& local, std::uint64_t now)
     {
+        lastUpdate = now;
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = black::Game::Get();
         const auto room = network.GetRoom();

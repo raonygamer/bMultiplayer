@@ -121,7 +121,7 @@ namespace multiplayer::campaign
         const auto* ai = black::AIManager::Get();
         if (!ai)
             return;
-        for (std::size_t i = 0; i < count && pool->Count < pool->Capacity; ++i)
+        for (std::size_t i = 0; i < count; ++i)
         {
             const auto& pose = poses[i];
             if (pose.Life || pose.Health <= 0 || Find(pose.Key) || std::ranges::contains(retired, pose.Key))
@@ -146,8 +146,11 @@ namespace multiplayer::campaign
                 if (!pool->Types[type].Body || (!resident && (!shared || !shared->Has(type))))
                     continue;
             }
-            if (!Free(*ai))
-                return;
+            if (pool->Count >= pool->Capacity || !Free(*ai))
+            {
+                if (!YieldPartner(*pool) || pool->Count >= pool->Capacity || !Free(*ai))
+                    return;
+            }
             black::CharacterSpawn::Spawn(point);
         }
     }

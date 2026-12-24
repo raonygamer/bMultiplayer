@@ -51,6 +51,24 @@ def enemies(client):
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
 
 
+def pressure(host, guest):
+    """Treneska starts with no patrol in sight. Both partners borrow hostile models."""
+    for client in (host, guest):
+        def partner():
+            return next((a for a in client.probe("actors")["actors"] if a["partner"] < 8), None)
+
+        body = client.wait(partner, "create the stand-in", 5)
+        assert body["type"] >= 36
+        threats = client.probe("threats", target=body["key"])
+        assert not threats["nearest"] and not threats["points"], threats
+        result = client.probe("saturate")
+        assert result["reserved"] > 0 and result["room"] and result["after"] == result["before"] - 1, result
+        assert not partner()
+        restored = client.wait(partner, "restore a partner after AI pressure", 5)
+        assert restored["key"] == body["key"] and client.probe()["control"]
+    print("Both threat scans excluded the partners and mission spawns took priority", flush=True)
+
+
 def strikes(host, guest):
     """Check both enemy dictionaries in Veblensk and apply a melee strike through the guest."""
     def matched():
@@ -64,6 +82,9 @@ def strikes(host, guest):
 
     actors = guest.wait(matched, "match the host's enemies from both model dictionaries", 15)
     target = max(actors, key=lambda k: (actors[k]["health"], -actors[k]["position"][0]))
+    for client in (host, guest):
+        threats = client.probe("threats", target=target)
+        assert threats["nearest"] == target and threats["points"], threats
     assert math.dist(guest.probe()["position"][:3], actors[target]["position"][:3]) > 10
     assert guest.probe("strike", target=target)["struck"] == target
     time.sleep(.4)

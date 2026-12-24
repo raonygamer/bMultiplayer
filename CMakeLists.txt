@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.17 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.18 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -32,6 +32,7 @@ target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
 add_library(bMultiplayer SHARED
     src/Mod.cpp
     src/campaign/ActorActions.cpp
+    src/campaign/ActorPool.cpp
     src/campaign/Actors.cpp
     src/campaign/Combat.cpp
     src/campaign/Damage.cpp
@@ -84,7 +85,7 @@ option(BMULTIPLAYER_BUILD_SCENARIOS "Include the local integration test driver i
 if(BMULTIPLAYER_BUILD_SCENARIOS)
     target_compile_definitions(bMultiplayer PRIVATE MULTIPLAYER_SCENARIOS)
     target_include_directories(bMultiplayer PRIVATE tests)
-    target_sources(bMultiplayer PRIVATE tests/Scenario.cpp)
+    target_sources(bMultiplayer PRIVATE tests/Characters.cpp tests/Scenario.cpp)
 endif()
 
 option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests" ${PROJECT_IS_TOP_LEVEL})

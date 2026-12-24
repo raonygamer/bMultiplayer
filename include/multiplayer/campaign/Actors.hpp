@@ -81,6 +81,13 @@ namespace multiplayer::campaign
         bool IsRemote(const black::Character& body) const noexcept;
 
     private:
+        /// @param hooks Lifetime of the campaign hooks.
+        /// @return False if the pool and enemy scan instructions do not match.
+        bool InstallPool(foundry::HookGroup& hooks);
+        /// @param pool Living list from the current mission.
+        /// @param incoming Character requesting a behaviour, if already created.
+        /// @return True after releasing a remote body to make space for a mission actor.
+        bool YieldPartner(black::CharacterPool& pool, const black::Character* incoming = nullptr);
         /// @param world Ready level.
         /// @param slot Network slot.
         /// @param player Validated sender.
@@ -170,6 +177,7 @@ namespace multiplayer::campaign
         std::array<Control, 16> controls = {};                      ///< Indexed by native brain slot.
         std::array<Identity, 16> retired = {};                      ///< Suppress resurrection by packets already in flight.
         std::size_t nextRetired = 0;                                ///< Next death entry.
+        std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
         std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
         bool following = false;                                     ///< Host has supplied a complete snapshot for this unit.
         API& network;                                               ///< Title-thread session.
