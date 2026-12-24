@@ -1,3 +1,4 @@
+#include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
@@ -179,8 +180,12 @@ namespace multiplayer::session
 
     Session::Value* Session::Find(std::uint32_t channel) noexcept
     {
+        if (!channel)
+            return nullptr;
+        if (channel == AreaSequence::Channel(0) || channel == AreaSequence::Channel(1))
+            return &values[ModChannels + (channel & 1)];
         Value* empty = nullptr;
-        for (auto& value : values)
+        for (auto& value : std::span(values).first(ModChannels))
         {
             if (value.ID == channel)
                 return &value;

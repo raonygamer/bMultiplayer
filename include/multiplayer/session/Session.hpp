@@ -103,24 +103,25 @@ namespace multiplayer::session
         /// @return Existing channel or first vacant entry.
         Value* Find(std::uint32_t channel) noexcept;
 
-        std::array<Offer, 32> offers = {};            ///< Deduplicated LAN responses.
-        std::array<Advertisement, 32> sources = {};   ///< Discovery metadata in offer order.
-        std::size_t offerCount = 0;                   ///< Occupied entries.
-        std::string_view identity;                    ///< Revision used by Hello.
-        platform::Socket socket;                      ///< Open only in an active room.
-        platform::Endpoint server;                    ///< Sole accepted guest-side endpoint.
-        Room room;                                    ///< Local role and presence mask.
-        std::uint32_t incarnation = 0;                ///< Local session ID.
-        std::uint32_t sequence = 0;                   ///< Outgoing packet serial.
-        std::uint32_t rosterSerial = 0;               ///< Latest membership revision.
-        std::uint32_t transfer = 0;                   ///< Next baseline ID.
-        std::uint64_t now = 0;                        ///< Current tick.
-        std::uint64_t nextSend = 0;                   ///< State deadline.
-        std::uint64_t nextControl = 0;                ///< Roster or handshake deadline.
-        std::array<char, 64> nickname = {};           ///< Local nickname.
-        std::array<Participant, Capacity> peers = {}; ///< Indexed by room slot.
-        std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
-        std::array<Value, 16> values = {};            ///< Registered host state.
-        protocol::Buffer outgoing;                    ///< Scratch packet reused for each send.
+        std::array<Offer, 32> offers = {};              ///< Deduplicated LAN responses.
+        std::array<Advertisement, 32> sources = {};     ///< Discovery metadata in offer order.
+        std::size_t offerCount = 0;                     ///< Occupied entries.
+        std::string_view identity;                      ///< Revision used by Hello.
+        platform::Socket socket;                        ///< Open only in an active room.
+        platform::Endpoint server;                      ///< Sole accepted guest-side endpoint.
+        Room room;                                      ///< Local role and presence mask.
+        std::uint32_t incarnation = 0;                  ///< Local session ID.
+        std::uint32_t sequence = 0;                     ///< Outgoing packet serial.
+        std::uint32_t rosterSerial = 0;                 ///< Latest membership revision.
+        std::uint32_t transfer = 0;                     ///< Next baseline ID.
+        std::uint64_t now = 0;                          ///< Current tick.
+        std::uint64_t nextSend = 0;                     ///< State deadline.
+        std::uint64_t nextControl = 0;                  ///< Roster or handshake deadline.
+        std::array<char, 64> nickname = {};             ///< Local nickname.
+        std::array<Participant, Capacity> peers = {};   ///< Indexed by room slot.
+        std::array<Replication, Capacity> traffic;      ///< Per-destination receipts and queues.
+        static constexpr std::size_t ModChannels = 16;  ///< Host values available to other mods.
+        std::array<Value, ModChannels + 2> values = {}; ///< Mod values and the two unit histories.
+        protocol::Buffer outgoing;                      ///< Scratch packet reused for each send.
     };
 }

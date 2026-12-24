@@ -12,23 +12,6 @@ namespace multiplayer::campaign
 
     namespace
     {
-        /// @param area One-shot area of the current unit.
-        /// @return True for a local change of viewpoint or lighting.
-        bool ChangesScene(const AreaTrigger& area)
-        {
-            const auto& object = area.Object;
-            for (unsigned i = 0; object.Links && i < object.LinkCount; ++i)
-            {
-                if (const auto link = object.Links[i])
-                {
-                    const auto methods = link->Methods.Get();
-                    if (methods == SceneAction::Type31.Get() || methods == SceneAction::Type32.Get())
-                        return true;
-                }
-            }
-            return false;
-        }
-
         /// The title's sweep reads the start from the local character even when another actor is supplied.
         struct Movement
         {
@@ -89,7 +72,7 @@ namespace multiplayer::campaign
                     }
                     continue;
                 }
-                if (!ChangesScene(*area) && AreaTrigger::Test(area, point, GPointer<Character>::Of(&world.Local)))
+                if (AreaHistory::Shared(*area) && AreaTrigger::Test(area, point, GPointer<Character>::Of(&world.Local)))
                 {
                     area->Armed = 0;
                     if (world.Transition || world.LoadState != UnitSlot::Ready)
@@ -105,6 +88,13 @@ namespace multiplayer::campaign
         const auto* local = network.GetPlayer(room.Local);
         if (!local || !local->Ready || local->Joining || local->Level != world.Level || world.Transition || world.LoadState != UnitSlot::Ready || !world.Definition)
             return;
+        if (room.Mode == Role::Guest)
+        {
+            if (const auto* owner = network.GetPlayer(0); owner && owner->Ready && owner->Level == local->Level)
+                history.CatchUp(objects, world, *owner);
+            if (world.Transition || world.LoadState != UnitSlot::Ready)
+                return;
+        }
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             auto& walker = walkers[slot];

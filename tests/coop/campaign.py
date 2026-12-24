@@ -16,7 +16,7 @@ from party import Party
 from progression import leave, results
 from scenery import scenery
 from squad import squad
-from travel import LEVELS, checkpoint, scripts, travel
+from travel import LEVELS, checkpoint, late, scripts, travel
 
 
 def ready(host, guest):
@@ -89,7 +89,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "checkpoint", "scripts", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
+                                               "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
     if not __debug__:
@@ -148,6 +148,9 @@ def main():
             elif args.scenario == "checkpoint":
                 ready(host, guest)
                 checkpoint(host, guest)
+            elif args.scenario == "late":
+                ready(host, guest)
+                late(party, host, guest, ready)
             elif args.scenario == "scripts":
                 ready(host, guest)
                 scripts(host, guest)

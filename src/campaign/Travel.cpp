@@ -53,6 +53,7 @@ namespace multiplayer::campaign
     }
 
     Travel::Travel(API& service) :
+        history(service),
         network(service)
     {
     }
@@ -61,7 +62,7 @@ namespace multiplayer::campaign
     {
         if (!MissionObjects::Current || !MissionObjects::Update || !AreaTrigger::Methods || !AreaTrigger::Unit ||
             !AreaTrigger::Crosses || !AreaTrigger::Test || !SceneAction::Type31 || !SceneAction::Type32 ||
-            !World::ActivateNext || !World::Advance || !Game::ResumeStreaming)
+            !World::ActivateNext || !World::Advance || !Game::ResumeStreaming || !history.Install(hooks))
             return false;
         hooks.HookFunction(MissionObjects::Update, [this](auto& original, GPointer<MissionObjects> objects, float seconds, GPointer<void> actor)
         {
@@ -171,6 +172,7 @@ namespace multiplayer::campaign
             host = id;
             load = local.Load;
             walkers = {};
+            history.Reset();
         }
         if (!local.Ready)
             return;

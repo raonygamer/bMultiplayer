@@ -3,6 +3,7 @@
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Volume.hpp>
+#include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
 #include <multiplayer/ui/Marker.hpp>
@@ -335,6 +336,39 @@ namespace
         REQUIRE(receiver.Receive(Stream::World, event, 9000) == event.size());
     }
 
+    /// Catch-up can lose any number of intermediate values without replaying an old link twice.
+    void TestAreaSequence()
+    {
+        AreaSequence owner = {};
+        owner.Load = 7;
+        owner.Level = 3;
+        owner.Unit = 4;
+        owner.Table = 0xAABC1234;
+        owner.Indices = { 2, 0, 1 };
+        auto guest = owner;
+        guest.Indices = {};
+        const auto current = owner.Encode(3);
+        REQUIRE(guest.Pending(current, 3, 0).size() == 3);
+        REQUIRE(guest.Pending(current, 3, 1).empty());
+        guest.Indices[0] = 2;
+        const auto missing = guest.Pending(current, 3, 1);
+        REQUIRE(missing.size() == 2 && missing[0] == 0 && missing[1] == 1);
+        REQUIRE(guest.Pending(owner.Encode(1), 3, 1).empty());
+        REQUIRE(guest.Pending(current, 2, 1).empty());
+        REQUIRE(owner.Encode(AreaSequence::Limit + 1).empty());
+        ++guest.Load;
+        REQUIRE(guest.Pending(current, 3, 1).empty());
+        --guest.Load;
+        ++guest.Table;
+        REQUIRE(guest.Pending(current, 3, 1).empty());
+        --guest.Table;
+        owner.Indices[2] = 2;
+        REQUIRE(guest.Pending(current, 3, 1).empty());
+        owner.Indices[2] = 3;
+        REQUIRE(guest.Pending(current, 3, 1).empty());
+        REQUIRE(AreaSequence::Channel(4) != AreaSequence::Channel(5));
+    }
+
     /// Exercises packet loss, reordering, duplicate suppression and backpressure.
     void TestDelivery()
     {
@@ -489,6 +523,11 @@ namespace
         REQUIRE(path->First + 1 == path->End);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
         REQUIRE(host->Publish(9, rules) && !first->Publish(9, rules));
+        for (unsigned i = 1; i <= 16; ++i)
+            REQUIRE(host->Publish(i, rules));
+        REQUIRE(!host->Publish(17, rules));
+        REQUIRE(host->Publish(AreaSequence::Channel(1), rules));
+        REQUIRE(host->Publish(AreaSequence::Channel(2), rules));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
@@ -502,6 +541,8 @@ namespace
         for (int i = 0; i < 12; ++i)
             advance();
         REQUIRE(std::ranges::equal(first->GetValue(9), rules));
+        REQUIRE(std::ranges::equal(second->GetValue(AreaSequence::Channel(1)), rules));
+        REQUIRE(std::ranges::equal(first->GetValue(AreaSequence::Channel(2)), rules));
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));
@@ -569,6 +610,7 @@ int main()
     TestAge();
     TestDelivery();
     TestPausedShots();
+    TestAreaSequence();
     TestVolume();
     TestWorldWindow();
     TestDiscovery();

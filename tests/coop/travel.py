@@ -72,6 +72,7 @@ def checkpoint(host, guest):
 
 def scripts(host, guest, current=True):
     """Two independent scripted areas shared by both players."""
+    fired = []
     for source, other in ((guest, host), (host, guest)):
         areas = triggers(source, True)
         item = next(a for a in areas.values() if a["current"] == current and a["armed"] and not a["operation"]
@@ -81,7 +82,50 @@ def scripts(host, guest, current=True):
         source.move(centre(item))
         for client in (source, other):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"trigger {key:x} from {source.name}", 6)
+        fired.append(key)
         print(f"{source.name} fired script {key:x} on both copies", flush=True)
+    return fired
+
+
+def late(party, host, guest, ready):
+    """Join after two spent areas, then join while a teammate is waiting at a boundary."""
+    players = (host, guest)
+    start = [client.probe()["position"][:3] for client in players]
+    keys = scripts(host, guest)
+    for client, position in zip(players, start):
+        client.move(position)
+    time.sleep(.75)
+    ally = party.add("Late")
+    ally.join()
+    ready(host, ally)
+
+    def spent(client):
+        areas = triggers(client, True)
+        return all(key in areas and not areas[key]["armed"] for key in keys)
+
+    ally.wait(lambda: spent(ally), "replay both one-shot scripts after leaving their volumes", 6)
+    assert spent(host) and spent(guest)
+    print("A late arrival caught up on both scripts after the squad left", flush=True)
+    ally.close()
+    host.wait(lambda: host.probe()["members"] == 3, "release the first late slot")
+    activate(host, guest, 1)
+    wait_at_door(host, guest, 1)
+    enter(guest, 2, 2)
+    for client in players:
+        client.wait(lambda: settled(client, 2), "reach unit two", 15)
+    activate(host, guest, 2)
+    wait_at_door(host, guest, 2)
+    ally = party.add("Arrival")
+    ally.join()
+    ready(host, ally)
+    for client in (*players, ally):
+        client.wait(lambda: settled(client, 2) and client.probe()["members"] == 7,
+                    "regroup at the blocked boundary", 10)
+    assert pose(host)["waiting"] == 3
+    enter(guest, 2, 3)
+    for client in (*players, ally):
+        client.wait(lambda: settled(client, 3), "bring the late arrival along", 15)
+    print("All three arrived in unit three after joining at the boundary", flush=True)
 
 
 def travel(host, guest, level):

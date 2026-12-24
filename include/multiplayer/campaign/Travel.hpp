@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/API.hpp>
+#include <multiplayer/campaign/AreaHistory.hpp>
 
 #include <foundry/HookGroup.hpp>
 #include <foundry/black/AreaTrigger.hpp>
@@ -70,6 +71,7 @@ namespace multiplayer::campaign
         /// @param world World transitioning to its next unit.
         void Advance(black::World& world);
 
+        AreaHistory history;                         ///< Shared one-shot scripts in both resident units.
         API& network;                                ///< Session and participant paths.
         std::array<Walker, Capacity> walkers = {};   ///< Per-slot movement cursors.
         black::GPointer<std::array<float, 4>> point; ///< Reused aligned title argument.
