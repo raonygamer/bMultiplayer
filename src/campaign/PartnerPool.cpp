@@ -142,7 +142,7 @@ namespace multiplayer::campaign
         manager.ScheduleCount = count;
     }
 
-    bool PartnerPool::Owns(GPointer<AIBrain> brain) const noexcept
+    bool PartnerPool::Owns(foundry::GPointer<black::AIBrain> brain) const noexcept
     {
         const auto offset = brain.GetAddress() - controllers.GetAddress();
         return controllers && offset < sizeof(AIBrain) * Extra && offset % sizeof(AIBrain) == 0;

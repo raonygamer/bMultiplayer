@@ -42,6 +42,8 @@ namespace multiplayer::campaign
         /// @return Whether the aligned argument now contains a valid unit vector.
         bool Direction(const black::Vector4& vector);
 
+        /// Retains the victim's identity across a lethal blast or collision.
+        /// @tparam Hit Callable for the original damage path.
         /// @param body Victim before environmental damage.
         /// @param hit Apply the original blast, collision or crush.
         /// @param origin Centre of an explosion, when known.

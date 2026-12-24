@@ -18,7 +18,7 @@ namespace multiplayer::campaign
     }
 
     template <typename Remove>
-    void Projectiles::Retire(GPointer<ProjectilePool> pool, GPointer<Projectile> projectile, bool rocket, unsigned detonate, unsigned effect, Remove remove)
+    void Projectiles::Retire(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket, unsigned detonate, unsigned effect, Remove remove)
     {
         auto* entry = Find(pool, projectile, rocket);
         if (entry && entry->Path.Active() && !Resolve(entry->Path, *projectile, rocket, detonate, effect))

@@ -100,7 +100,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool PartnerPool::Owns(GPointer<CharacterCollider> collider) const noexcept
+    bool PartnerPool::Owns(foundry::GPointer<black::CharacterCollider> collider) const noexcept
     {
         const auto offset = collider.GetAddress() - colliders.GetAddress();
         return colliders && offset < sizeof(CharacterCollider) * Extra && offset % sizeof(CharacterCollider) == 0;

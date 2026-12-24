@@ -55,7 +55,7 @@ namespace multiplayer::campaign
     }
 
     template <typename Hit>
-    void Damage::Impact(GPointer<Character> body, Hit hit, const Vector4* origin, float power, unsigned side)
+    void Damage::Impact(foundry::GPointer<black::Character> body, Hit hit, const black::Vector4* origin, float power, unsigned side)
     {
         if (body && actors.IsRemote(*body))
             return;
