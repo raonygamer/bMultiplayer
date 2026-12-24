@@ -10,17 +10,21 @@
 namespace multiplayer::protocol
 {
     static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-    inline constexpr std::size_t DatagramSize = 1170;       ///< Maximum wire datagram.
+    inline constexpr std::size_t BatchLimit = 1170;         ///< Original BKCO limit for reliable batches.
     inline constexpr std::size_t HeaderSize = 20;           ///< Routing envelope.
     inline constexpr std::size_t StateSize = 179;           ///< Player and acknowledgements after the header.
     inline constexpr std::size_t ChunkSize = 1100;          ///< Full mission fragment.
     inline constexpr std::size_t MissionLimit = 256 * 1024; ///< Maximum baseline.
     inline constexpr std::size_t NPCSize = 76;              ///< Single actor record.
-    inline constexpr std::size_t MaxValue = 256;            ///< Bytes per mod channel.
-    inline constexpr std::uint32_t Magic = 0x4F434B42;      ///< BKCO on the wire.
-    inline constexpr std::uint16_t Version = 19;            ///< Includes equipped weapon.
-    using Buffer = std::array<std::uint8_t, DatagramSize>;  ///< Reusable wire storage.
-    using Output = std::span<std::uint8_t>;                 ///< Writable packet region.
+    inline constexpr std::size_t NPCCount = 16;             ///< All native AI slots, even when there is no room for partners.
+    /// IPv4/UDP plus the full 1244-byte snapshot fits a 1280-byte path.
+    inline constexpr std::size_t DatagramSize = HeaderSize + 8 + NPCSize * NPCCount;
+    static_assert(DatagramSize >= BatchLimit && DatagramSize + 28 <= 1280);
+    inline constexpr std::size_t MaxValue = 256;           ///< Bytes per mod channel.
+    inline constexpr std::uint32_t Magic = 0x4F434B42;     ///< BKCO on the wire.
+    inline constexpr std::uint16_t Version = 19;           ///< Includes equipped weapon.
+    using Buffer = std::array<std::uint8_t, DatagramSize>; ///< Reusable wire storage.
+    using Output = std::span<std::uint8_t>;                ///< Writable packet region.
 
     /// Wire message identifiers.
     enum class Kind : std::uint8_t

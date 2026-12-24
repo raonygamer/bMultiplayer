@@ -3,6 +3,7 @@
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
+#include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/HookGroup.hpp>
 #include <foundry/black/Game.hpp>
@@ -45,7 +46,8 @@ namespace multiplayer::campaign
         bool IsValid() const noexcept;
     };
 
-    static_assert(offsetof(Pose, Hit) == 72 && sizeof(Pose) == 76);
+    static_assert(offsetof(Pose, Hit) == 72 && sizeof(Pose) == protocol::NPCSize);
+    static_assert(std::tuple_size_v<decltype(black::AIManager::Brains)> == protocol::NPCCount);
 
     /// Owns session partners and applies the host's character samples on the title thread.
     class Actors
@@ -171,10 +173,10 @@ namespace multiplayer::campaign
         /// @param pose Latest host instructions.
         void Act(black::AIBrain& brain, Control& control, const Pose& pose);
 
-        std::array<Wound, 16> wounds = {};                          ///< Last animation per host actor.
+        std::array<Wound, protocol::NPCCount> wounds = {};          ///< Last animation per host actor.
         foundry::GPointer<black::AnimationRequest> reaction;        ///< Title scratch for a hit request.
-        std::array<Control, 16> controls = {};                      ///< Indexed by native brain slot.
-        std::array<Identity, 16> retired = {};                      ///< Suppress resurrection by packets already in flight.
+        std::array<Control, protocol::NPCCount> controls = {};      ///< Indexed by native brain slot.
+        std::array<Identity, protocol::NPCCount> retired = {};      ///< Suppress resurrection by packets already in flight.
         std::size_t nextRetired = 0;                                ///< Next death entry.
         std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
         std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
@@ -182,7 +184,7 @@ namespace multiplayer::campaign
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.
-        std::array<Pose, 15> poses{};                               ///< Most recent complete set.
+        std::array<Pose, protocol::NPCCount> poses{};               ///< Most recent complete set.
         std::size_t count = 0;                                      ///< Populated entries.
         std::uint64_t lastReceived = 0;                             ///< Staleness deadline origin.
         std::uint64_t nextSend = 0;                                 ///< AI sample cadence.

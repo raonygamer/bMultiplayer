@@ -48,11 +48,14 @@ namespace multiplayer::session
     std::size_t Records::Pack(Output output, std::uint64_t now) const noexcept
     {
         std::size_t size = 8;
+        const auto available = std::min(output.size(), BatchLimit - HeaderSize);
+        if (available < size)
+            return 0;
         output[4] = 0;
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& entry = entries[(first + i) % entries.size()];
-            if (entry.Size > output.size() - size)
+            if (entry.Size > available - size)
                 break;
             Write(output, size, Read<std::uint32_t>(entry.Data, 0));
             entry.Copy(output.subspan(size + 4), now);

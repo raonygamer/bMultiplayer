@@ -385,13 +385,15 @@ namespace
         }
         REQUIRE(!sender.Send(Stream::Shots, shot, 0));
         auto& queue = sender.Outgoing[0];
+        REQUIRE(!queue.Pack({}) && !queue.Pack(Output(packet).first(7)));
         const auto count = queue.Pack(packet);
+        REQUIRE(count + HeaderSize <= BatchLimit && count + 64 + HeaderSize > BatchLimit);
         Buffer retry = {};
         REQUIRE(queue.Pack(retry) == count && retry == packet);
         REQUIRE(!receiver.Incoming[0].Push(Bytes(packet).subspan(72, 64), false));
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
-        REQUIRE(receiver.GetReceipts().Shots == 18);
+        REQUIRE(receiver.GetReceipts().Shots == 17);
         sender.Acknowledge(receiver.GetReceipts());
         receiver.Accept(Kind::Shots, Bytes(packet).first(queue.Pack(packet)));
         REQUIRE(receiver.GetReceipts().Shots == 32);
@@ -532,8 +534,10 @@ namespace
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
         REQUIRE(!first->Send(0, Stream::Mission, mission));
-        std::array<std::uint8_t, NPCSize> npc = {};
+        std::array<std::uint8_t, NPCSize * NPCCount> npc = {};
         npc[3] = 9;
+        npc[npc.size() - NPCSize] = 77;
+        REQUIRE(!host->Send(2, Stream::NPC, std::array<std::uint8_t, NPCSize*(NPCCount + 1)>{}));
         REQUIRE(host->Send(2, Stream::NPC, npc));
         std::array<std::uint8_t, 42> event = {};
         event[4] = 2;
@@ -546,7 +550,8 @@ namespace
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));
-        REQUIRE(second->Receive(0, Stream::NPC, output) == npc.size() && output[3] == 9);
+        REQUIRE(second->Receive(0, Stream::NPC, output) == npc.size());
+        REQUIRE(std::ranges::equal(npc, Bytes(output).first(npc.size())));
         REQUIRE(first->Receive(0, Stream::Mission, output) == mission.size());
         std::vector<std::uint8_t> copy(mission.size());
         REQUIRE(first->Receive(0, Stream::Mission, copy) == mission.size() && copy == mission);

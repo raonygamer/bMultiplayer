@@ -3,6 +3,8 @@
 import math
 import time
 
+from combat import enemies
+
 
 LEVELS = {0: 1, 1: 5, 3: 5, 4: 7, 5: 7, 6: 7, 7: 3, 8: 7}
 
@@ -105,7 +107,12 @@ def late(party, host, guest, ready):
 
     ally.wait(lambda: spent(ally), "replay both one-shot scripts after leaving their volumes", 6)
     assert spent(host) and spent(guest)
-    print("A late arrival caught up on both scripts after the squad left", flush=True)
+    def population():
+        active = enemies(host).keys()
+        return len(active) if active and active == enemies(guest).keys() == enemies(ally).keys() else 0
+
+    count = ally.wait(population, "match the entire host population on both guests", 12)
+    print(f"A late arrival caught up on both scripts and {count} enemies after the squad left", flush=True)
     ally.close()
     host.wait(lambda: host.probe()["members"] == 3, "release the first late slot")
     activate(host, guest, 1)

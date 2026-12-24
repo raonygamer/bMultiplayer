@@ -10,11 +10,11 @@ namespace multiplayer::campaign
 {
     void Actors::Send()
     {
-        std::array<Pose, 15> snapshot{};
+        auto& snapshot = poses;
         std::size_t size = 0;
         for (const auto& brain : black::AIManager::Get()->Brains)
         {
-            if (!brain.IsRunning() || brain.Remove || size == snapshot.size())
+            if (!brain.IsRunning() || brain.Remove || IsPartner(brain.Body->Object.Key))
                 continue;
             const auto& actor = *brain.Body;
             auto& sample = snapshot[size];
