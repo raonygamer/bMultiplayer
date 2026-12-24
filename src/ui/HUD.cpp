@@ -1,6 +1,7 @@
 #include <multiplayer/ui/HUD.hpp>
 
 #include <multiplayer/ui/Lobby.hpp>
+#include <multiplayer/ui/Marker.hpp>
 
 #include <foundry/black/Display.hpp>
 #include <foundry/ui/scene/Painter.hpp>
@@ -45,7 +46,10 @@ namespace multiplayer::ui
         /// @param camera Current world camera with BLACK's projected texture coordinates.
         /// @param player Teammate in this unit.
         /// @param name Sanitized callsign.
-        void Mark(Painter& painter, const black::RenderCamera& camera, const Player& player, std::string_view name)
+        /// @param slot Remote participant.
+        /// @param marker Projected placement before resolving overlaps.
+        /// @return Whether the projection was finite.
+        bool Project(Painter& painter, const black::RenderCamera& camera, const Player& player, std::string_view name, std::uint8_t slot, Marker& marker)
         {
             auto point = player.Feet;
             // Keep clearance in screen space so a nearby name stays attached to the character.
@@ -58,36 +62,43 @@ namespace multiplayer::ui
 
             const auto [u, v, depth] = clip;
             if (!std::isfinite(u) || !std::isfinite(v) || !std::isfinite(depth))
-                return;
+                return false;
             const float w = painter.GetWidth(), h = painter.GetHeight();
-            const float inset = std::min(w * .45f, painter.Measure(name, 16) * .5f + 25.f);
+            const float half = painter.Measure(name, 16) * .5f;
+            const float inset = std::min(w * .45f, half + 25.f);
             const bool behind = depth <= .05f;
-            const bool left = u < .5f * depth;
-            float x = left ? inset : w - inset;
-            float y = .5f * h;
-            if (!behind)
+            const int side = u < .5f * depth ? -1 : 1;
+            const int edge = behind || u < 0 || u > depth ? side : 0;
+            const float limit = side < 0 ? inset : w - inset;
+            const float x = behind ? limit : std::clamp(w * u / depth, inset, w - inset);
+            const float gap = player.Down ? 16.f : 25.f;
+            const float y = behind ? .5f * h : h * v / depth - gap;
+            marker = { x, y, half, edge, slot, player.Down != 0 };
+            return true;
+        }
+
+        /// @param painter Game canvas.
+        /// @param marker Resolved teammate placement.
+        /// @param name Sanitized callsign.
+        void DrawMarker(Painter& painter, const Marker& marker, std::string_view name)
+        {
+            const float x = marker.X, y = marker.Y;
+            const auto colour = marker.Down ? Red : Brass;
+            if (marker.Edge)
             {
-                x = std::clamp(w * u / depth, inset, w - inset);
-                const float gap = player.Down ? 0.f : 9.f;
-                y = std::clamp(h * v / depth - gap, 55.f, h - 65.f);
+                const float edge = marker.Edge < 0 ? 18.f : painter.GetWidth() - 18.f;
+                painter.Triangle({ edge + marker.Edge * 8, y }, { edge, y - 6 }, { edge, y + 6 }, colour);
             }
-            const auto colour = player.Down ? Red : Brass;
-            if (behind || u < 0 || u > depth)
+            else if (marker.Down)
             {
-                const float sign = left ? -1.f : 1.f;
-                const float edge = left ? 18.f : w - 18.f;
-                painter.Triangle({ edge + sign * 8, y - 10 }, { edge, y - 16 }, { edge, y - 4 }, colour);
-            }
-            else if (player.Down)
-            {
-                painter.Rectangle({ x - 8, y - 2, 16, 4 }, Red);
-                painter.Rectangle({ x - 2, y - 8, 4, 16 }, Red);
+                painter.Rectangle({ x - 8, y + 13, 16, 4 }, Red);
+                painter.Rectangle({ x - 2, y + 7, 4, 16 }, Red);
             }
             else
             {
-                painter.Triangle({ x - 6, y - 4 }, { x + 6, y - 4 }, { x, y + 2 }, colour);
+                painter.Triangle({ x - 6, y + 12 }, { x + 6, y + 12 }, { x, y + 18 }, colour);
             }
-            painter.Text(name, { x, y - 25 }, 16, colour, TextAlign::Centre, true);
+            painter.Text(name, { x, y - 9 }, 16, colour, TextAlign::Centre, true);
         }
     }
 
@@ -113,6 +124,8 @@ namespace multiplayer::ui
         if (local->Joining)
             return Prompt(painter, "SYNCHRONIZING MISSION");
 
+        std::array<Marker, Capacity - 1> markers = {};
+        std::size_t count = 0;
         std::uint8_t nearby = Unassigned;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
@@ -127,9 +140,13 @@ namespace multiplayer::ui
             }
             if (campaign::Rescue::InReach(*peer, *local))
                 nearby = slot;
-            else if (slot != life.Watching())
-                Mark(painter, *display->Camera.Render, *peer, names[slot]);
+            else if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names[slot], slot, markers[count]))
+                ++count;
         }
+        auto visible = std::span(markers).first(count);
+        Marker::Arrange(visible, painter.GetWidth(), painter.GetHeight());
+        for (const auto& marker : visible)
+            DrawMarker(painter, marker, names[marker.Slot]);
         const bool held = nearby != Unassigned && (local->Stance & 2);
         helping.Step(held ? participants[nearby] : 0, static_cast<std::uint64_t>(time.Time * 1000));
         if (local->Down)

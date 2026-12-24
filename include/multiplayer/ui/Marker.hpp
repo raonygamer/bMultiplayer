@@ -1,0 +1,60 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::ui
+{
+    /// Caption of one teammate on the game canvas.
+    struct Marker
+    {
+        float X;           ///< Horizontal centre of the callsign.
+        float Y;           ///< Preferred vertical centre, then the resolved position.
+        float Half;        ///< Half the measured text width.
+        int Edge;          ///< Left, in view or right as -1, 0 or 1.
+        std::uint8_t Slot; ///< Participant owning the marker.
+        bool Down;         ///< Draw a rescue symbol instead of the normal pointer.
+
+        /// Keep overlapping names apart and leave the native corner gauges and input hints clear.
+        /// @param markers Up to seven visible partners.
+        /// @param width Current canvas width.
+        /// @param height Current canvas height.
+        static void Arrange(std::span<Marker> markers, float width, float height) noexcept
+        {
+            if (markers.empty() || markers.size() >= Capacity)
+                return;
+            std::ranges::sort(markers, [](const Marker& a, const Marker& b)
+            {
+                return a.Y < b.Y || (a.Y == b.Y && a.Slot < b.Slot);
+            });
+            const auto overlaps = [](const Marker& a, const Marker& b)
+            {
+                return std::abs(a.X - b.X) < a.Half + b.Half + 10;
+            };
+            const float gap = std::min(25.f, height * .052f);
+            // Reserve space from the bottom first. All seven can land on one edge.
+            std::array<float, Capacity - 1> bottom = {};
+            for (auto end = markers.size(); end; --end)
+            {
+                const auto i = end - 1;
+                const auto& mark = markers[i];
+                bottom[i] = height * (mark.X - mark.Half < width * .17f ? .54f : .83f);
+                for (auto j = end; j < markers.size(); ++j)
+                    if (overlaps(mark, markers[j]))
+                        bottom[i] = std::min(bottom[i], bottom[j] - gap);
+            }
+            for (std::size_t i = 0; i < markers.size(); ++i)
+            {
+                auto& mark = markers[i];
+                const bool corner = mark.X - mark.Half < width * .24f || mark.X + mark.Half > width * .76f;
+                float top = height * (corner ? .22f : .08f);
+                for (std::size_t j = 0; j < i; ++j)
+                    if (overlaps(mark, markers[j]))
+                        top = std::max(top, markers[j].Y + gap);
+                mark.Y = std::max(top, std::min(mark.Y, bottom[i]));
+            }
+        }
+    };
+}

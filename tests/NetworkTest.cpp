@@ -5,6 +5,7 @@
 #include <multiplayer/campaign/Volume.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/Marker.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -32,6 +33,27 @@ namespace
     }
 
 #define REQUIRE(test) Check((test), __LINE__)
+
+    /// Seven names on one edge must fit between the corner gauge and the control legend.
+    void TestMarkers()
+    {
+        std::array<ui::Marker, Capacity - 1> group = {};
+        for (std::uint8_t slot = 0; slot < group.size(); ++slot)
+            group[slot] = { 70, 240, 45, -1, slot, false };
+        ui::Marker::Arrange(group, 854, 480);
+        REQUIRE(group.front().Y >= 105 && group.back().Y <= 260);
+        for (std::size_t i = 1; i < group.size(); ++i)
+        {
+            REQUIRE(group[i].Slot == i);
+            REQUIRE(group[i].Y - group[i - 1].Y >= 24);
+        }
+        group[0] = { 70, 20, 45, -1, 0, false };
+        group[1] = { 784, 20, 45, 1, 1, false };
+        group[2] = { 430, 200, 45, 0, 2, true };
+        ui::Marker::Arrange(std::span(group).first(3), 854, 480);
+        REQUIRE(group[0].Y == group[1].Y && group[0].Y >= 105);
+        REQUIRE(group[2].X == 430 && group[2].Y == 200);
+    }
 
     /// Tests vertical separation, stale input and a new player using a vacated slot.
     void TestRescue()
@@ -538,6 +560,7 @@ int main()
     REQUIRE(!shots.Drive(Magazine::Encode(60), true, rounds));
     REQUIRE(shots.Drive(Magazine::Encode(127), true, rounds) && rounds == 60);
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
+    TestMarkers();
     TestRescue();
     TestMission();
     TestShot();
