@@ -34,7 +34,8 @@ namespace multiplayer::campaign
         }
     }
 
-    Rally::Rally(API& party) :
+    Rally::Rally(API& party, Travel& movement) :
+        travel(movement),
         network(party)
     {
     }
@@ -83,17 +84,26 @@ namespace multiplayer::campaign
 
     bool Rally::Place(World& world, const Player& helper)
     {
+        const auto start = Landing(world, helper);
+        if (!start)
+            return false;
+        Move(world, helper, *start);
+        return true;
+    }
+
+    std::optional<Vector4> Rally::Landing(World& world, const Player& helper)
+    {
         if (!Character::Place || world.Transition || helper.Unit != world.Unit || helper.Level != world.Level ||
             !std::ranges::all_of(helper.Feet, [](float value)
         {
             return std::abs(value) < 32768.f;
         }))
-            return false;
+            return {};
         if (!arguments)
         {
             const auto allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
             if (!allocation)
-                return false;
+                return {};
             arguments = GPointer<Arguments>((allocation.GetAddress() + 15) & ~15u);
             *arguments = {};
         }
@@ -121,7 +131,7 @@ namespace multiplayer::campaign
         const auto offset = room.Local > 1 ? room.Local - 1 : 0;
         const float heading = std::atan2(helper.View[2][0], helper.View[2][2]);
         if (!std::isfinite(heading))
-            return false;
+            return {};
         constexpr std::array Steps = { 0, 4, 7, 5, 6, 1, 3, 2 };
         for (auto step : Steps)
         {
@@ -134,14 +144,18 @@ namespace multiplayer::campaign
             found = Clear(world, helper.Feet, target);
         }
         if (!found)
-            return false;
+            return {};
+        return Vector4{ target[0], target[1], target[2], heading };
+    }
 
+    void Rally::Move(World& world, const Player& helper, const Vector4& start)
+    {
         auto& body = world.Local;
-        arguments->Start = { target[0], target[1], target[2], heading };
+        arguments->Start = start;
         Character::Place(GPointer<Character>::Of(&body), GPointer<Vector4>::Of(&arguments->Start));
         body.PreviousPosition = body.Position;
-        foundry::Logger::Info("multiplayer: regrouped at {:.1f} {:.1f} {:.1f} in unit {}", target[0], target[1], target[2], world.Unit);
-        return true;
+        travel.Placed(world, helper);
+        foundry::Logger::Info("multiplayer: regrouped at {:.1f} {:.1f} {:.1f} in unit {}", start[0], start[1], start[2], world.Unit);
     }
 
     void Rally::Update(const Player& local, World& world, std::uint64_t now)
@@ -171,8 +185,10 @@ namespace multiplayer::campaign
             trail[points++ % trail.size()] = host->Feet;
         if (local.Joining || local.Down || !local.Playing || world.Transition || now < retry || !world.Local.Brain || world.Local.Brain.GetAddress() != GPointer<LookController>::Of(&world.Local.Controls).GetAddress())
             return;
-        retry = now + 750;
-        if (Place(world, *host) || ++attempts == 5)
+        retry = now + (attempts < 5 ? 500 : 2000);
+        if (attempts < 5)
+            ++attempts;
+        if (Place(world, *host))
             pending = false;
     }
 }

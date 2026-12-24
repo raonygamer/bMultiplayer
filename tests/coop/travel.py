@@ -1,0 +1,111 @@
+"""Follow native area scripts and unit transitions using their actual level transforms."""
+
+import math
+import time
+
+
+LEVELS = {0: 1, 1: 5, 3: 5, 4: 7, 5: 7, 6: 7, 7: 3, 8: 7}
+
+
+def centre(area):
+    """Invert the script's world-to-box transform at its origin."""
+    matrix = area["inverse"]
+    return [-sum(matrix[3][j] * matrix[i][j] for j in range(3)) for i in range(3)]
+
+
+def triggers(client, scripts=False):
+    return {row["id"]: row for row in client.probe("areas", scripts=scripts)["areas"]}
+
+
+def enter(client, operation, unit):
+    """Move into an actual one-shot volume, leaving all decisions to the dispatcher."""
+    areas = triggers(client)
+    matches = [row for row in areas.values() if row["operation"] == operation and row["unit"] == unit]
+    assert matches, (client.name, operation, unit, [(v["operation"], v["unit"]) for v in areas.values()])
+    item = next((row for row in matches if row["armed"]), matches[0])
+    client.move(centre(item))
+
+
+def pose(client):
+    state = client.probe()
+    return next(row for row in state.get("players", []) if row["slot"] == state["slot"])
+
+
+def settled(client, unit):
+    state = client.probe()
+    return (state.get("unit") == unit and not state["transition"] and not state["stalled"]
+            and state["state"] == 0 and state["control"] and len(state["players"]) >= 2
+            and all(player["ready"] and not player["joining"] and player["unit"] == unit
+                    and not player["down"] for player in state["players"]))
+
+
+def activate(leader, other, unit):
+    if not pose(leader)["next"]:
+        enter(leader, 1, unit)
+    for client in (leader, other):
+        client.wait(lambda: pose(client)["next"] and not client.probe()["transition"],
+                    f"activate unit {unit + 1}", 12)
+
+
+def wait_at_door(leader, other, unit):
+    """Cross with one participant and prove the previous unit remains resident."""
+    enter(leader, 2, unit + 1)
+    leader.wait(lambda: pose(leader)["waiting"] == unit + 1, "wait for the squad", 6)
+    time.sleep(.4)
+    assert settled(leader, unit) and settled(other, unit)
+
+
+def checkpoint(host, guest):
+    """The guest reaches the next door, stalls, then recovers a downed host."""
+    activate(guest, host, 1)
+    wait_at_door(guest, host, 1)
+    enter(guest, 1, 2)
+    guest.wait(lambda: guest.probe()["stalled"], "wait for the spare unit")
+    host.probe("down")
+    for client in (guest, host):
+        client.wait(lambda: settled(client, 2), "release the stall and regroup in unit two", 12)
+    host.logged("multiplayer: revived by checkpoint")
+    distance = math.dist(host.probe()["position"][:3], guest.probe()["position"][:3])
+    assert .75 < distance < 6, distance
+    print(f"Recovered the host {distance:.2f} m from the guest after a streaming stall", flush=True)
+
+
+def scripts(host, guest, current=True):
+    """Two independent scripted areas shared by both players."""
+    for source, other in ((guest, host), (host, guest)):
+        areas = triggers(source, True)
+        item = next(a for a in areas.values() if a["current"] == current and a["armed"] and not a["operation"]
+                    and len(a.get("links", [])) >= 2)
+        key = item["id"]
+        assert triggers(other, True)[key]["armed"]
+        source.move(centre(item))
+        for client in (source, other):
+            client.wait(lambda: not triggers(client, True)[key]["armed"], f"trigger {key:x} from {source.name}", 6)
+        print(f"{source.name} fired script {key:x} on both copies", flush=True)
+
+
+def travel(host, guest, level):
+    """Cross every boundary without using a direct unit switch."""
+    loads = [pose(c)["load"] for c in (host, guest)]
+    for unit in range(1, LEVELS[level]):
+        leader, other = (host, guest) if unit % 2 else (guest, host)
+        activate(leader, other, unit)
+        if unit + 1 == LEVELS[level] and not any(
+                a["operation"] == 2 and a["unit"] == unit + 1 for a in triggers(leader).values()):
+            # Some final areas stay resident beside the previous one. Verify
+            # the second list and its native collision buffer on both copies.
+            for client in (leader, other):
+                assert any(not area["current"] for area in triggers(client, True).values())
+                assert not any(item["operation"] == 2 and item["unit"] == unit + 1
+                               for item in triggers(client).values())
+                assert any(slot["unit"] == unit + 1 and slot["active"] for slot in client.probe()["units"])
+            if level == 3:
+                scripts(host, guest, current=False)
+            print(f"Level {level} final unit {unit + 1} stays active alongside {unit}", flush=True)
+            return
+        wait_at_door(leader, other, unit)
+        enter(other, 2, unit + 1)
+        for client in (leader, other):
+            client.wait(lambda: settled(client, unit + 1), f"reach unit {unit + 1}", 18)
+        assert [pose(c)["load"] for c in (host, guest)] == loads
+        print(f"Level {level} unit {unit + 1} reached with {leader.name} leading", flush=True)

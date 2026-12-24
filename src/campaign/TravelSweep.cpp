@@ -1,0 +1,153 @@
+#include <multiplayer/campaign/Travel.hpp>
+#include <multiplayer/campaign/Volume.hpp>
+
+#include <foundry/GAllocator.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    using namespace black;
+
+    namespace
+    {
+        /// @param area One-shot area of the current unit.
+        /// @return True for a local change of viewpoint or lighting.
+        bool ChangesScene(const AreaTrigger& area)
+        {
+            const auto& object = area.Object;
+            for (unsigned i = 0; object.Links && i < object.LinkCount; ++i)
+            {
+                if (const auto link = object.Links[i])
+                {
+                    const auto methods = link->Methods.Get();
+                    if (methods == SceneAction::Type31.Get() || methods == SceneAction::Type32.Get())
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        /// The title's sweep reads the start from the local character even when another actor is supplied.
+        struct Movement
+        {
+            /// @param player Local character.
+            /// @param start Start of the partner's step.
+            Movement(Character& player, const Vector& start) :
+                Body(player),
+                Previous(player.PreviousPosition)
+            {
+                std::ranges::copy(start, Body.PreviousPosition.begin());
+            }
+
+            /// Restore the local sweep even if a script requests a mission change.
+            ~Movement()
+            {
+                Body.PreviousPosition = Previous;
+            }
+
+            Character& Body;               ///< Borrowed for one sweep on the title thread.
+            std::array<float, 4> Previous; ///< Native start position including the fourth component.
+        };
+    }
+
+    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end)
+    {
+        Movement movement(world.Local, start);
+        *point = { end[0], end[1], end[2], world.Local.Position[3] };
+        for (std::size_t list = 0; list < objects.Triggers.size(); ++list)
+        {
+            const auto areas = objects.Triggers[list];
+            const auto& spare = world.Slots[1 - world.GetSlot()];
+            // A mission's final area can stay active beside the penultimate
+            // unit for the entire finale, with no further advance volume.
+            const bool finalArea = spare.Active && spare.State == UnitSlot::Ready && spare.Resident == world.Definition->UnitCount &&
+                                   world.Unit + 1 == spare.Resident && spare.Triggers.Get() == areas.Get();
+            const bool current = finalArea || areas.Get() == world.Slots[world.GetSlot()].Triggers.Get();
+            for (unsigned index = 0; areas && index < objects.TriggerCounts[list]; ++index)
+            {
+                const auto area = areas[index];
+                if (!area || area->Object.Methods.Get() != AreaTrigger::Methods.Get() || area->Mode != 0)
+                    continue;
+                const bool advance = area->Operation == AreaTrigger::Action::Advance;
+                if (!advance && (!current || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
+                    continue;
+
+                const Volume box(area->Inverse, area->Half);
+                if (advance && walker.Reached.Target && walker.Reached.Key == area->Object.ID() && box.Returned(end, walker.Reached.Direction))
+                    walker.Reached = {};
+                if (!box.Near(start, end))
+                    continue;
+                if (advance)
+                {
+                    if (walker.Reached.Target <= world.Unit && AreaTrigger::Crosses(area, point))
+                    {
+                        const int next = AreaTrigger::Unit(area);
+                        if (next == world.Unit + 1)
+                            walker.Reached = { area->Object.ID(), next, box.Direction(start, end) };
+                    }
+                    continue;
+                }
+                if (!ChangesScene(*area) && AreaTrigger::Test(area, point, GPointer<Character>::Of(&world.Local)))
+                {
+                    area->Armed = 0;
+                    if (world.Transition || world.LoadState != UnitSlot::Ready)
+                        return;
+                }
+            }
+        }
+    }
+
+    void Travel::Walk(MissionObjects& objects, World& world)
+    {
+        const auto room = network.GetRoom();
+        const auto* local = network.GetPlayer(room.Local);
+        if (!local || !local->Ready || local->Joining || local->Level != world.Level || world.Transition || world.LoadState != UnitSlot::Ready || !world.Definition)
+            return;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            auto& walker = walkers[slot];
+            const auto* partner = network.GetPlayer(slot);
+            if (slot == room.Local || !partner || !partner->Ready || partner->Joining || partner->Down ||
+                partner->Level != world.Level || partner->Unit != world.Unit)
+            {
+                walker = {};
+                continue;
+            }
+            const auto* path = network.GetPath(slot);
+            if (!path || path->First == path->End)
+                continue;
+            const auto id = network.GetParticipant(slot);
+            bool landing = walker.Participant != id || walker.Load != partner->Load;
+            if (landing)
+                walker = { id, partner->Load, path->End - 1, {} };
+            if (walker.Next < path->First)
+                walker = { id, partner->Load, path->First, {} };
+            if (walker.Next >= path->End)
+                continue;
+            if (!point)
+            {
+                const auto block = foundry::GAllocator::Allocate(31);
+                if (!block)
+                    return;
+                point = GPointer<std::array<float, 4>>((block.GetAddress() + 15) & ~15u);
+            }
+            while (walker.Next < path->End)
+            {
+                const auto step = walker.Next++;
+                const auto& end = path->Points[step % path->Points.size()];
+                const auto& start = landing || step == path->First ? end : path->Points[(step - 1) % path->Points.size()];
+                landing = false;
+                if (!std::ranges::all_of(end, [](float value)
+                {
+                    return std::abs(value) < 32768.f;
+                }))
+                    continue;
+                Sweep(objects, world, walker, Volume::Continuous(start, end) ? start : end, end);
+                if (world.Transition || world.LoadState != UnitSlot::Ready)
+                    return;
+            }
+        }
+    }
+}

@@ -65,18 +65,10 @@ namespace multiplayer::campaign
             if (local.Level == host->Level && local.Difficulty == host->Difficulty && (!followed || *followed == host->Load))
             {
                 followed = host->Load;
-                if (host->Unit == local.Unit)
+                // Travel owns adjacent buffers, including recovery when the host
+                // is down and a guest reaches the next checkpoint first.
+                if (host->Unit == local.Unit || host->Unit == local.Unit + 1 || local.Unit == host->Unit + 1)
                     return;
-                if (host->Unit == local.Unit + 1 && black::World::Advance)
-                {
-                    auto& spare = world->Slots[1 - world->GetSlot()];
-                    if (spare.Resident == host->Unit && spare.IsSettled())
-                    {
-                        black::World::Advance(black::GPointer<black::World>::Of(world), host->Unit);
-                        nextLoad = now + 1000;
-                    }
-                    return;
-                }
             }
         }
         foundry::Logger::Info("multiplayer: joining level {} unit {} difficulty {} load {}", host->Level, host->Unit, host->Difficulty, host->Load);

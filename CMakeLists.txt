@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.8 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.9 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -14,6 +14,7 @@ add_library(CampaignNetwork STATIC
     src/campaign/Launch.cpp
     src/campaign/Rescue.cpp
     src/campaign/Shot.cpp
+    src/campaign/Volume.cpp
     src/protocol/Mission.cpp
     src/protocol/Packet.cpp
     src/session/Replication.cpp
@@ -44,6 +45,8 @@ add_library(bMultiplayer SHARED
     src/campaign/Projectiles.cpp
     src/campaign/Rally.cpp
     src/campaign/Scenery.cpp
+    src/campaign/Travel.cpp
+    src/campaign/TravelSweep.cpp
     src/campaign/WorldEvents.cpp
     src/ui/HUD.cpp
     src/ui/Lobby.cpp)

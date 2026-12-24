@@ -5,6 +5,8 @@
 #include <foundry/Features.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/AI.hpp>
+#include <foundry/black/AreaTrigger.hpp>
+#include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -44,6 +46,37 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        result["transition"] = world->Transition;
+        result["stalled"] = game->Stalled;
+        result["stall_request"] = game->StallRequest;
+        for (const auto& buffer : world->Slots)
+            result["units"].push_back({ { "unit", buffer.Resident }, { "state", buffer.State }, { "active", buffer.Active } });
+        if (action == "areas")
+        {
+            result["areas"] = JSON::array();
+            auto* objects = MissionObjects::Get();
+            if (!objects || world->Transition || !AreaTrigger::Methods || !AreaTrigger::Unit)
+                return result;
+            for (std::size_t list = 0; list < objects->Triggers.size(); ++list)
+            {
+                const auto areas = objects->Triggers[list];
+                for (std::size_t i = 0; areas && i < objects->TriggerCounts[list]; ++i)
+                {
+                    const auto area = areas[i];
+                    if (!area || area->Object.Methods.Get() != AreaTrigger::Methods.Get() || area->Mode != 0)
+                        continue;
+                    const bool stream = area->Operation != AreaTrigger::Action::Fire;
+                    if (!stream && !request.Arguments.value("scripts", false))
+                        continue;
+                    JSON item = { { "id", area->Object.ID() }, { "current", areas.Get() == world->Slots[world->GetSlot()].Triggers.Get() }, { "operation", static_cast<unsigned>(area->Operation) }, { "armed", area->Armed }, { "unit", stream ? AreaTrigger::Unit(area) : 0 }, { "inverse", area->Inverse }, { "half", area->Half } };
+                    for (unsigned j = 0; area->Object.Links && j < area->Object.LinkCount; ++j)
+                        if (const auto link = area->Object.Links[j])
+                            item["links"].push_back(link->ID());
+                    result["areas"].push_back(std::move(item));
+                }
+            }
+            return result;
+        }
         if (action == "props" || action == "break")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
@@ -165,7 +198,7 @@ namespace multiplayer::tests
             result["filter"] = (*SceneEffects::Current)->ScreenEffect;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
             if (const auto* peer = service.GetPlayer(slot))
-                result["players"].push_back({ { "slot", slot }, { "ready", peer->Ready }, { "joining", peer->Joining }, { "down", peer->Down }, { "playing", peer->Playing }, { "stance", peer->Stance }, { "load", peer->Load }, { "unit", peer->Unit }, { "feet", peer->Feet } });
+                result["players"].push_back({ { "slot", slot }, { "ready", peer->Ready }, { "joining", peer->Joining }, { "down", peer->Down }, { "playing", peer->Playing }, { "stance", peer->Stance }, { "load", peer->Load }, { "unit", peer->Unit }, { "next", peer->NextActive }, { "waiting", peer->Waiting }, { "feet", peer->Feet } });
         return result;
     })
     {

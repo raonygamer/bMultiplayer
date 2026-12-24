@@ -1,9 +1,11 @@
 #pragma once
 
-#include <multiplayer/API.hpp>
+#include <multiplayer/campaign/Travel.hpp>
 
 #include <foundry/black/Collision.hpp>
 #include <foundry/black/Game.hpp>
+
+#include <optional>
 
 namespace multiplayer::campaign
 {
@@ -12,7 +14,8 @@ namespace multiplayer::campaign
     {
     public:
         /// @param party Current session.
-        explicit Rally(API& party);
+        /// @param movement Streaming state when the player changes side.
+        Rally(API& party, Travel& movement);
 
         /// @param local Latest player state.
         /// @param world Ready mission.
@@ -23,6 +26,16 @@ namespace multiplayer::campaign
         /// @param helper Player to rejoin in this unit.
         /// @return True after placing the local character.
         bool Place(black::World& world, const Player& helper);
+
+        /// @param world Active collision scene.
+        /// @param helper Partner whose position is the reference.
+        /// @return Safe feet and heading, empty while the destination is blocked or streaming.
+        std::optional<black::Vector4> Landing(black::World& world, const Player& helper);
+
+        /// @param world Loaded world after restoring control.
+        /// @param helper Teammate being joined.
+        /// @param start Position returned by Landing during the same update.
+        void Move(black::World& world, const Player& helper, const black::Vector4& start);
 
         /// Forgets pending placement and the old level's trail.
         void Reset() noexcept;
@@ -47,6 +60,7 @@ namespace multiplayer::campaign
         /// @return True for an unoccupied position reachable from the player.
         bool Clear(black::World& world, const Vector& reference, Vector& target);
 
+        Travel& travel;                         ///< Current boundary.
         API& network;                           ///< Borrowed party state.
         foundry::GPointer<Arguments> arguments; ///< One aligned block for the title lifetime.
         std::array<Vector, 12> trail = {};      ///< Recent walkable positions of the host.

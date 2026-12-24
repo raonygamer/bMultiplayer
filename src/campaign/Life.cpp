@@ -37,9 +37,9 @@ namespace multiplayer::campaign
         }
     }
 
-    Life::Life(API& service) :
+    Life::Life(API& service, Travel& travel) :
         network(service),
-        rally(service)
+        rally(service, travel)
     {
     }
 
@@ -113,13 +113,16 @@ namespace multiplayer::campaign
         return HasSupport(world->Level);
     }
 
-    void Life::Revive(World& world, Game& game, const Player& helper, std::string_view reason)
+    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint)
     {
         auto& body = world.Local;
         const auto own = GPointer<LookController>::Of(&body.Controls);
         const auto fall = GPointer<DeathController>::Of(&body.Fall);
         if (body.Brain.GetAddress() != own.GetAddress() && body.Brain.GetAddress() != fall.GetAddress())
-            return;
+            return false;
+        const auto start = rally.Landing(world, helper);
+        if (checkpoint && !start)
+            return false;
         if (body.Brain.GetAddress() == fall.GetAddress() && fall->Methods && fall->Methods->Leave)
             fall->Methods->Leave(fall);
         body.Brain = own.As<AIBrain>();
@@ -135,8 +138,10 @@ namespace multiplayer::campaign
         spectator.Stop();
         down = false;
         rescue = {};
-        rally.Place(world, helper);
-        foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", reason, body.Health);
+        if (start)
+            rally.Move(world, helper, *start);
+        foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", checkpoint ? "checkpoint" : "teammate", body.Health);
+        return true;
     }
 
     void Life::Reset()
@@ -203,6 +208,7 @@ namespace multiplayer::campaign
         if (!down)
         {
             downAt = now;
+            landingAt = 0;
             down = true;
             unit = local.Unit;
             completed = Completed(*world);
@@ -218,6 +224,7 @@ namespace multiplayer::campaign
         if (game->Sequence == 1)
             game->Sequence = 0;
         const bool checkpoint = Completed(*world) > completed || local.Unit > unit;
+        bool blocked = false;
         const Player* helper = nullptr;
         std::uint32_t rescuer = 0;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
@@ -225,16 +232,22 @@ namespace multiplayer::campaign
             const auto* peer = network.GetPlayer(slot);
             if (slot == room.Local || !peer || peer->Down || !peer->Ready || peer->Level != local.Level || peer->Joining)
                 continue;
-            if ((checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition)
-                return Revive(*world, *game, *peer, "checkpoint");
+            if ((checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
+            {
+                if (Revive(*world, *game, *peer, true))
+                    return;
+                blocked = true;
+            }
             if (!helper && (peer->Stance & 2) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer))
             {
                 helper = peer;
                 rescuer = network.GetParticipant(slot);
             }
         }
-        if (rescue.Step(rescuer, now) && helper)
-            return Revive(*world, *game, *helper, "teammate");
+        if (blocked)
+            landingAt = now + 250;
+        if (rescue.Step(rescuer, now) && helper && Revive(*world, *game, *helper, false))
+            return;
         if (now - downAt >= Rescue::Duration)
         {
             ClearDeathEffect();

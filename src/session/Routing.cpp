@@ -142,6 +142,16 @@ namespace multiplayer::session
                 replication.Mission.Reset();
                 replication.ActorBytes = 0;
             }
+            auto& path = peer.Steps;
+            if (!sample.Ready || sample.Joining || sample.Down || peer.Pose.Load != sample.Load || peer.Pose.Level != sample.Level ||
+                peer.Pose.Unit != sample.Unit || now - peer.Sampled > Stale)
+                path.First = path.End;
+            if (sample.Ready && !sample.Joining && !sample.Down)
+            {
+                path.Points[path.End++ % path.Points.size()] = sample.Feet;
+                if (path.End - path.First > path.Points.size())
+                    ++path.First;
+            }
             peer.Sample = true;
             peer.Serial = header.Sequence;
             peer.Sampled = now;

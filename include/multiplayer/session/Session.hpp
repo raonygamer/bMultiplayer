@@ -26,6 +26,8 @@ namespace multiplayer::session
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetPlayer
         const Player* GetPlayer(std::uint8_t slot) const noexcept override;
+        /// @copydoc API::GetPath
+        const Path* GetPath(std::uint8_t slot) const noexcept override;
         /// @copydoc API::Publish
         bool Publish(std::uint32_t channel, Bytes data) noexcept override;
         /// @copydoc API::GetValue
@@ -43,6 +45,8 @@ namespace multiplayer::session
         void Tick(std::uint64_t time, const Player& sample);
 
     private:
+        static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
+
         /// One occupied room slot.
         struct Participant
         {
@@ -51,6 +55,7 @@ namespace multiplayer::session
             std::uint32_t Serial = 0;        ///< Most recent player state.
             std::uint64_t Heard = 0;         ///< Last accepted traffic.
             std::uint64_t Sampled = 0;       ///< Arrival of last pose.
+            Path Steps = {};                 ///< Positions still available to consumers.
             Player Pose = {};                ///< Latest participant sample.
             bool Sample = false;             ///< A state has arrived.
         };

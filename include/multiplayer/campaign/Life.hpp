@@ -14,7 +14,8 @@ namespace multiplayer::campaign
     {
     public:
         /// @param service Current party.
-        explicit Life(API& service);
+        /// @param travel Movement and regrouping at unit boundaries.
+        Life(API& service, Travel& travel);
 
         /// @param hooks Lifetime of the campaign hooks.
         /// @return Whether the native controller functions are present.
@@ -47,8 +48,9 @@ namespace multiplayer::campaign
         /// @param world Active mission.
         /// @param game Active state.
         /// @param helper Teammate to rejoin.
-        /// @param reason Reason for restoring control.
-        void Revive(black::World& world, black::Game& game, const Player& helper, std::string_view reason);
+        /// @param checkpoint Require a valid landing before leaving the fall controller.
+        /// @return Whether the player could be revived here.
+        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint);
 
         /// Clears state on leaving a mission or disconnecting.
         void Reset();
@@ -58,6 +60,7 @@ namespace multiplayer::campaign
         Rescue rescue;                          ///< Progress of the current rescue.
         std::array<std::uint32_t, 2> name = {}; ///< Script identity before the death callback clears it.
         Rally rally;                            ///< Positions for initial joins and recovery.
+        std::uint64_t landingAt = 0;            ///< Earliest retry after a blocked checkpoint.
         std::uint64_t downAt = 0;               ///< Start of the fall in milliseconds.
         float health = 0;                       ///< Highest observed health in this mission.
         unsigned completed = 0;                 ///< Completed objective count on death.

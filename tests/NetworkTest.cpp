@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
+#include <multiplayer/campaign/Volume.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
 
@@ -212,6 +213,30 @@ namespace
         REQUIRE(Read<std::uint16_t>(packet, 56) == 65535);
     }
 
+    /// A thin gate rotated in world space, with a turn in the path after it.
+    void TestVolume()
+    {
+        std::array<std::array<float, 4>, 4> transform = {};
+        transform[0][2] = -1;
+        transform[1][1] = 1;
+        transform[2][0] = 1;
+        transform[3][0] = 12;
+        const Vector extent = { .25f, 2, 1 };
+        const campaign::Volume gate(transform, extent);
+        const Vector before = { 0, 0, -13 };
+        const Vector after = { 0, 0, -11 };
+        REQUIRE(gate.Continuous(before, after));
+        REQUIRE(gate.Near(before, after));
+        REQUIRE(!gate.Near(before, before));
+        REQUIRE(gate.Direction(before, after) == 1);
+        REQUIRE(gate.Direction(after, before) == -1);
+        REQUIRE(gate.Returned(before, 1) && !gate.Returned(after, 1));
+        REQUIRE(gate.Returned(after, -1) && !gate.Returned(before, 0));
+        REQUIRE(!gate.Returned({ 5, 0, -13 }, 1));
+        REQUIRE(!gate.Returned({ 0, 0, -20 }, 1));
+        REQUIRE(!gate.Continuous(after, { 0, 0, -7 }));
+    }
+
     /// A late joiner's scenery replay may fill only part of the world window.
     void TestWorldWindow()
     {
@@ -367,6 +392,23 @@ namespace
         REQUIRE(first->GetParticipant(1) != 0 && second->GetParticipant(1) == first->GetParticipant(1));
         REQUIRE(host->GetParticipant(3) == 0 && !host->GetParticipant(Unassigned));
         REQUIRE(first->GetPlayer(2) && std::string_view(first->GetPlayer(2)->Name.data()) == "Second");
+        REQUIRE(!host->GetPath(0) && !first->GetPath(1) && !host->GetPath(3));
+        for (unsigned i = 1; i <= 68; ++i)
+        {
+            pose.Feet[0] = static_cast<float>(i);
+            advance();
+        }
+        const auto* path = host->GetPath(1);
+        REQUIRE(path && path->End - path->First == path->Points.size());
+        REQUIRE(path->Points[path->First % path->Points.size()][0] == 5);
+        REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 68);
+        pose.Down = 1;
+        advance();
+        REQUIRE(path->First == path->End);
+        pose.Down = 0;
+        pose.Feet[0] = 0;
+        advance();
+        REQUIRE(path->First + 1 == path->End);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
         REQUIRE(host->Publish(9, rules) && !first->Publish(9, rules));
         std::vector<std::uint8_t> mission(3301, 46);
@@ -419,6 +461,7 @@ int main()
     TestLaunch();
     TestAge();
     TestDelivery();
+    TestVolume();
     TestWorldWindow();
     TestDiscovery();
     TestAdmission();

@@ -103,7 +103,7 @@ namespace multiplayer::ui
         const auto room = network.GetRoom();
         const auto* local = network.GetPlayer(room.Local);
         const auto* display = black::Display::Get();
-        if (!local || !local->Ready || !display || !display->Camera.Render || (!local->Playing && !local->Down))
+        if (!local || !local->Ready || !display || !display->Camera.Render || (!local->Playing && !local->Down && !local->Waiting))
         {
             helping = {};
             return;

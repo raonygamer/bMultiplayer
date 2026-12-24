@@ -8,7 +8,8 @@ namespace multiplayer::campaign
         network(service),
         events(service),
         damage(service, characters, events),
-        life(service),
+        travel(service),
+        life(service, travel),
         outcome(service, events, life),
         projectiles(service, events, characters),
         scenery(service, events),
@@ -18,17 +19,19 @@ namespace multiplayer::campaign
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        return scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+        return travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
     }
 
     void WorldEvents::Prepare(Player& local)
     {
         objectives.Prepare(local);
         scenery.Prepare(local);
+        travel.Prepare(local);
     }
 
     void WorldEvents::Update(const Player& local, std::uint64_t now)
     {
+        travel.Update(local, now);
         life.Update(local, now);
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = Game::Get();

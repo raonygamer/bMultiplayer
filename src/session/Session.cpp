@@ -11,8 +11,6 @@ namespace multiplayer::session
 
     namespace
     {
-        constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
-
         /// @param text Dotted decimal IPv4 address.
         /// @param target Destination bytes.
         /// @return Whether exactly four octets were given.
@@ -168,6 +166,11 @@ namespace multiplayer::session
         if (slot >= Capacity || !peers[slot].Sample || now - peers[slot].Sampled > Stale)
             return nullptr;
         return &peers[slot].Pose;
+    }
+
+    const Path* Session::GetPath(std::uint8_t slot) const noexcept
+    {
+        return slot != room.Local && GetPlayer(slot) ? &peers[slot].Steps : nullptr;
     }
 
     Session::Value* Session::Find(std::uint32_t channel) noexcept

@@ -103,9 +103,9 @@ namespace multiplayer
                     hud = nullptr;
                 const auto* game = black::Game::Get();
                 const bool visible = room.Local < Capacity && local.Ready && (room.Members != (1u << room.Local) || local.Down) &&
-                                     game && game->IsInMission() && !game->Next && !game->Paused && !game->Stalled &&
+                                     game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
-                                     (local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
+                                     (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
                 if (!hud && visible)
                     hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife());
                 else if (hud && !visible)

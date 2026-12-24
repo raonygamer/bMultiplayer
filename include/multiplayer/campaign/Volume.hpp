@@ -1,0 +1,45 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+namespace multiplayer::campaign
+{
+    /// Geometry shared by script sweeps and a pending streaming boundary.
+    class Volume
+    {
+    public:
+        /// @param inverse World-to-area transform, translation in the final row.
+        /// @param half Positive half sizes in the area's own axes.
+        Volume(const std::array<std::array<float, 4>, 4>& inverse, const Vector& half) noexcept;
+
+        /// @param start Previous feet.
+        /// @param end Current feet.
+        /// @return True when the segment could touch the area. BLACK does the exact sweep.
+        bool Near(const Vector& start, const Vector& end) const noexcept;
+
+        /// @param start Previous feet.
+        /// @param end Current feet.
+        /// @return Sign of motion across the thin axis, zero for an ambiguous direction.
+        int Direction(const Vector& start, const Vector& end) const noexcept;
+
+        /// @param feet Current position.
+        /// @param direction Original crossing direction.
+        /// @return True after backing out through the same doorway.
+        bool Returned(const Vector& feet, int direction) const noexcept;
+
+        /// @param start Last accepted sample.
+        /// @param end Latest feet.
+        /// @return False for jumps, which are tested only at the destination.
+        static bool Continuous(const Vector& start, const Vector& end) noexcept;
+
+    private:
+        /// @param point World position.
+        /// @param axis Box axis.
+        /// @return Coordinate relative to the centre of the box.
+        float Local(const Vector& point, unsigned axis) const noexcept;
+
+        const std::array<std::array<float, 4>, 4>& transform; ///< Borrowed script transform.
+        const Vector& size;                                   ///< Borrowed half lengths in metres.
+        unsigned thin = 0;                                    ///< Axis perpendicular to the door.
+    };
+}

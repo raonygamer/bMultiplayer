@@ -18,7 +18,7 @@
 /// Campaign networking shared with native bFoundry mods.
 namespace multiplayer
 {
-    inline constexpr std::uint32_t ABIVersion = 4;      ///< Revision of this SDK.
+    inline constexpr std::uint32_t ABIVersion = 5;      ///< Revision of this SDK.
     inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
     inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Campaign UDP service.
@@ -82,6 +82,16 @@ namespace multiplayer
         float Pitch = 0;                 ///< Elevation in degrees.
     };
 
+    /// Recent positions of a remote player, including samples received in a single tick.
+    /// @note For a sequence in [First, End), use Points[sequence % Points.size()]. First
+    ///       advances past gaps, respawns and changes of streaming unit.
+    struct Path
+    {
+        std::array<Vector, 64> Points = {}; ///< Circular buffer in metres.
+        std::uint64_t First = 0;            ///< First usable position.
+        std::uint64_t End = 0;              ///< Sequence number to assign next.
+    };
+
     /// Channel for native campaign replication.
     enum class Stream : std::uint8_t
     {
@@ -113,6 +123,10 @@ namespace multiplayer
         /// @param slot Participant to inspect.
         /// @return Latest sample, null if absent or stale. Valid until the next tick or Stop.
         virtual const Player* GetPlayer(std::uint8_t slot) const noexcept = 0;
+
+        /// @param slot Remote participant.
+        /// @return Readable steps until the next tick, null for local, absent or stale participants.
+        virtual const Path* GetPath(std::uint8_t slot) const noexcept = 0;
 
         /// @param slot Lobby position.
         /// @return Age of the last position sample in milliseconds, or UINT64_MAX without one.

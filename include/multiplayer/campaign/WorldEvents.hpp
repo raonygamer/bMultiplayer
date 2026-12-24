@@ -40,6 +40,7 @@ namespace multiplayer::campaign
         API& network;            ///< Reliable event transport.
         Events events;           ///< Campaign event channel.
         Damage damage;           ///< Host decisions for AI casualties.
+        Travel travel;           ///< Party movement across streamed areas.
         Life life;               ///< Team recovery.
         Outcome outcome;         ///< Mission outcome and retry.
         Projectiles projectiles; ///< Native grenades and rockets.

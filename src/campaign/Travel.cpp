@@ -1,0 +1,245 @@
+#include <multiplayer/campaign/Travel.hpp>
+#include <multiplayer/campaign/Volume.hpp>
+
+#include <foundry/Logger.hpp>
+
+namespace multiplayer::campaign
+{
+    using namespace black;
+
+    namespace
+    {
+        /// @param position Native character position.
+        /// @return Three world coordinates.
+        Vector Feet(const std::array<float, 4>& position)
+        {
+            return { position[0], position[1], position[2] };
+        }
+
+        /// @param key Script key of a pending area or zero at first contact.
+        /// @param address Register value at the advance call, or zero when recovering by key.
+        /// @return A live advance volume. Other callers leave unrelated values in ESI.
+        AreaTrigger* Boundary(std::uint64_t key, std::uint32_t address = 0)
+        {
+            const auto* objects = MissionObjects::Get();
+            if (!objects || (!address && !key))
+                return nullptr;
+            for (std::size_t list = 0; list < objects->Triggers.size(); ++list)
+            {
+                const auto areas = objects->Triggers[list];
+                for (unsigned index = 0; areas && index < objects->TriggerCounts[list]; ++index)
+                {
+                    const auto area = areas[index];
+                    if (!area || (address && address != area.GetAddress()) || (key && key != area->Object.ID()))
+                        continue;
+                    if (area->Object.Methods.Get() == AreaTrigger::Methods.Get() && area->Operation == AreaTrigger::Action::Advance && !area->Mode)
+                        return area.Get();
+                }
+            }
+            return nullptr;
+        }
+
+        /// @param world Loaded mission.
+        /// @return Next unit when resident and ready for activation.
+        UnitSlot* Next(World& world)
+        {
+            if (!world.Definition || world.Unit >= world.Definition->UnitCount)
+                return nullptr;
+            auto& spare = world.Slots[1 - world.GetSlot()];
+            if (spare.Resident != world.Unit + 1 || spare.State != UnitSlot::Ready || !spare.IsSettled())
+                return nullptr;
+            return &spare;
+        }
+    }
+
+    Travel::Travel(API& service) :
+        network(service)
+    {
+    }
+
+    bool Travel::Install(foundry::HookGroup& hooks)
+    {
+        if (!MissionObjects::Current || !MissionObjects::Update || !AreaTrigger::Methods || !AreaTrigger::Unit ||
+            !AreaTrigger::Crosses || !AreaTrigger::Test || !SceneAction::Type31 || !SceneAction::Type32 ||
+            !World::ActivateNext || !World::Advance || !Game::ResumeStreaming)
+            return false;
+        hooks.HookFunction(MissionObjects::Update, [this](auto& original, GPointer<MissionObjects> objects, float seconds, GPointer<void> actor)
+        {
+            original(objects, seconds, actor);
+            if (host && network.GetRoom().Members != 1 && objects && objects.Get() == MissionObjects::Get())
+                if (auto* world = World::Get())
+                    Walk(*objects, *world);
+        });
+        hooks.HookFunction(World::Advance, [this](auto& original, GPointer<World> world, int unit)
+        {
+            if (host && !advancing && world && Hold(*world, unit, original.GetFrame().GetRegister(bjit::guest::Register::ESI)))
+                return;
+            original(world, unit);
+        });
+        hooks.HookFunction(World::ActivateNext, [this](auto& original, GPointer<World> world, int current)
+        {
+            if (world && pending.Target == current && world->Unit + 1 == current)
+            {
+                // The player reached the next door with both buffers still in use.
+                auto* game = Game::Get();
+                if (game && !game->Stalled && !game->StallRequest)
+                {
+                    stalled = true;
+                    game->StallRequest = 1;
+                }
+                return false;
+            }
+            return original(world, current);
+        });
+        return true;
+    }
+
+    bool Travel::Waiting(const World& world) const
+    {
+        const auto room = network.GetRoom();
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* peer = network.GetPlayer(slot);
+            if (slot == room.Local || !peer || !peer->Ready || peer->Down || peer->Level != world.Level || peer->Unit > world.Unit)
+                continue;
+            // A guest can reach the gate first. Keep the old unit until the
+            // host commits, including when more than two players are present.
+            if (slot == 0 || peer->Joining || peer->Unit < world.Unit)
+                return true;
+            const auto& walker = walkers[slot];
+            if (peer->Waiting != world.Unit + 1 && (walker.Participant != network.GetParticipant(slot) ||
+                                                    walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1))
+                return true;
+        }
+        return false;
+    }
+
+    bool Travel::Hold(World& world, int unit, std::uint32_t caller)
+    {
+        if (!world.Definition || unit != world.Unit + 1 || unit > world.Definition->UnitCount || !Waiting(world))
+            return false;
+        auto* area = Boundary(0, caller);
+        if (!area)
+            return false;
+        const Volume box(area->Inverse, area->Half);
+        pending = { area->Object.ID(), unit, box.Direction(Feet(world.Local.PreviousPosition), Feet(world.Local.Position)) };
+        foundry::Logger::Info("multiplayer: waiting for the squad at unit {}", unit);
+        return true;
+    }
+
+    void Travel::Release(World* world, bool rearm)
+    {
+        if (rearm && world)
+            if (auto* area = Boundary(pending.Key))
+                area->Armed = 1;
+        pending = {};
+        missing = 0;
+        if (!stalled)
+            return;
+        stalled = false;
+        auto* game = Game::Get();
+        if (!game || !game->IsInMission())
+            return;
+        if (game->Stalled)
+            Game::ResumeStreaming();
+        else if (game->StallRequest == 1)
+            game->StallRequest = 0;
+    }
+
+    void Travel::Advance(World& world)
+    {
+        Release(&world, false);
+        advancing = true;
+        World::Advance(GPointer<World>::Of(&world), world.Unit + 1);
+        advancing = false;
+    }
+
+    void Travel::Prepare(Player& local)
+    {
+        const auto id = network.GetParticipant(0);
+        if (id != host || local.Load != load || (!local.Ready && pending.Target))
+        {
+            if (pending.Target)
+            {
+                auto* world = local.Ready && local.Load == load ? World::Get() : nullptr;
+                auto* spare = world && world->LoadState == UnitSlot::Ready ? Next(*world) : nullptr;
+                if (!id && spare && spare->Active && !world->Transition && pending.Target == world->Unit + 1)
+                    Advance(*world);
+                else
+                    Release(world, spare != nullptr);
+            }
+            host = id;
+            load = local.Load;
+            walkers = {};
+        }
+        if (!local.Ready)
+            return;
+        const auto* world = World::Get();
+        if (world && world->Unit == local.Unit)
+            local.Waiting = pending.Target || world->Transition == 1 || world->Transition == 3 ? local.Unit + 1 : 0;
+    }
+
+    void Travel::Placed(World& world, const Player& helper)
+    {
+        if (helper.Waiting == world.Unit + 1 && helper.NextActive && Next(world))
+        {
+            // A placement on the far side did not walk through the volume.
+            pending = { 0, helper.Waiting, 0 };
+        }
+        else if (pending.Target)
+            Release(&world, true);
+    }
+
+    void Travel::Update(const Player& local, std::uint64_t now)
+    {
+        auto* game = Game::Get();
+        auto* world = local.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
+        if (!world || world->LoadState != UnitSlot::Ready || !world->Definition || (game->MissionState.Flags & 3) ||
+            game->MissionState.Phase.Get() == &game->Failed || game->MissionState.Phase.Get() == &game->Ending)
+        {
+            if (pending.Target)
+                Release(nullptr, false);
+            return;
+        }
+        if (pending.Target && (pending.Target != world->Unit + 1 || local.Down))
+            Release(world, true);
+        if (world->Transition || local.Unit != world->Unit || local.Joining)
+            return;
+        if (pending.Key)
+        {
+            auto* area = Boundary(pending.Key);
+            if (!area || Volume(area->Inverse, area->Half).Returned(Feet(world->Local.Position), pending.Direction))
+                Release(world, true);
+        }
+        const auto room = network.GetRoom();
+        bool activate = false;
+        bool follow = false;
+        bool present = false;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* peer = network.GetPlayer(slot);
+            if (!peer || slot == room.Local || !peer->Ready || peer->Level != local.Level || peer->Joining)
+                continue;
+            present = true;
+            if (peer->Unit == local.Unit && peer->NextActive)
+                activate = true;
+            if (peer->Unit > local.Unit && peer->Unit <= world->Definition->UnitCount && (slot == 0 || local.Down))
+                follow = true;
+        }
+        auto* next = Next(*world);
+        if (next && !next->Active && (activate || follow || pending.Target))
+        {
+            World::ActivateNext(GPointer<World>::Of(world), world->Unit);
+            return;
+        }
+        if (!pending.Target && !follow)
+            return;
+        if (present)
+            missing = 0;
+        else if (!missing)
+            missing = now;
+        if (!next || !next->Active || (!follow && (Waiting(*world) || (!present && now - missing < 3000 && room.Local < Capacity))))
+            return;
+        Advance(*world);
+    }
+}
