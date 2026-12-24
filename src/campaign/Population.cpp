@@ -330,7 +330,7 @@ namespace multiplayer::campaign
                 if (received && !suspended)
                     ApplyLoadout(*body, pose, equipment.Find(pose.Key, pose.Hit.Generation()), now);
             }
-            Move(*body, pose.Feet, pose.Angles[0], world.Timer.Delta);
+            Move(*body, pose.Feet, pose.Angles[0], world.Timer.Delta * 18.f);
         }
     }
 }

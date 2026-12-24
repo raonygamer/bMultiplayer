@@ -215,9 +215,9 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "squad-voices", "gestures", "explosives", "blast-loss", "debris"):
+            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris"):
                 level = 0
-            elif args.scenario == "grenades":
+            elif args.scenario in ("grenades", "gestures"):
                 level = 4
             elif args.scenario == "pressure":
                 level = 1

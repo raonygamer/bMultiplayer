@@ -2,12 +2,15 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/debug/MissionTools.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -169,6 +172,39 @@ namespace multiplayer::campaign
             if (!active || !brain || !brain->IsRunning() || brain->Remove || brain->Body->LifeState != Character::Alive || !Drive(*brain))
                 original(brain);
         });
+        // The last point with all six directions in SH_AR_S_MOV and
+        // TM_AR_S_MOV is 2.8 m/s. Above it the game crossfades to a sprint
+        // straight ahead. Advance only the gait clip at the actual stride rate.
+        constexpr foundry::game::CodeSite Stride[] = { { { 0x0018027A }, "52 E8 ? ? ? ? 83 C4 08 57 8B C6 88 9E B7 00 00 00 E8 ? ? ? ?" } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner gait", Stride))
+        {
+            directional = true;
+            hooks.HookInstruction(Stride[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!active)
+                    return;
+                using bjit::guest::Register;
+                const GPointer<black::AnimationController> rig(cpu.GetRegister(Register::ESI));
+                if (!rig || !rig->Owner)
+                    return;
+                const auto slot = PartnerSlot(rig->Owner->Object.Key);
+                if (slot >= Capacity || partners[slot].Body != rig->Owner || !rig->Owner->Brain)
+                    return;
+                const float blend = rig->Owner->Brain->Rate;
+                const float actual = partners[slot].Movement.GetFrame().Speed;
+                if (!(blend > .1f && actual > blend))
+                    return;
+                const auto& name = rig->Name;
+                const std::string_view clip(name, std::find(name, name + sizeof(name), '\0'));
+                if (clip.ends_with("_S_MOV"))
+                {
+                    // The pushed delta belongs to the animation sampler. EDI
+                    // remains the normal simulation delta for all other work.
+                    const GPointer<float> elapsed(cpu.GetRegister(Register::ESP));
+                    *elapsed *= actual / blend;
+                }
+            });
+        }
         if (AIBrain::Animate)
             hooks.HookFunction(AIBrain::Animate, [this](auto& original, GPointer<GPointer<Character>> owner)
             {
@@ -181,7 +217,9 @@ namespace multiplayer::campaign
                 const auto measured = body->MeasuredSpeed;
                 body->MeasuredSpeed = brain->Rate;
                 brain->Speed = brain->Rate;
-                brain->Locomotion = brain->Rate > .1f;
+                // Stay in the ready branch at rest. Otherwise a partner
+                // periodically shifts weight and looks away like an idle AI.
+                brain->Locomotion = IsPartner(body->Object.Key) || brain->Rate > .1f;
                 original(owner);
                 brain->Speed = speed;
                 brain->Locomotion = gait;
@@ -290,7 +328,7 @@ namespace multiplayer::campaign
         foundry::Logger::Info("multiplayer: partner {} actor {} type {} at {:.1f} {:.1f} {:.1f}", slot, brain->Index, *type, player.Feet[0], player.Feet[1], player.Feet[2]);
     }
 
-    void Actors::Move(Character& body, Vector feet, float yaw, float delta)
+    void Actors::Move(Character& body, Vector feet, float yaw, float weight)
     {
         if (!target)
         {
@@ -310,7 +348,7 @@ namespace multiplayer::campaign
             Character::Place(actor, target);
             return;
         }
-        const float step = std::clamp(delta * 18.f, 0.f, 1.f);
+        const float step = std::clamp(weight, 0.f, 1.f);
         for (unsigned i = 0; i < 3; ++i)
             (*target)[i] = std::lerp(body.Position[i], feet[i], step);
         Character::SetPosition(actor, target);
@@ -350,12 +388,19 @@ namespace multiplayer::campaign
         }
         if (!body)
             return;
+        state.Movement.Update(*player, now - network.GetSampleAge(slot), now, network.GetParticipant(slot));
         if (reserve.Owns(body->Brain))
             Drive(*body->Brain);
+        if (state.Weapon != player->Weapon)
+            state.Arms = {};
         Equip(state, player->Weapon, now);
+        ArmSample sample;
+        if (network.Receive(slot, Stream::Arms, { reinterpret_cast<std::uint8_t*>(&sample), sizeof(sample) }) == sizeof(sample))
+            state.Arms.Push(*player, sample, now);
         if (auto gun = body->Carried.Weapon)
             gun->Suppressed = (player->Stance & Player::Suppressed) != 0;
-        Move(*body, player->Feet, player->Yaw, world.Timer.Delta);
+        const auto& frame = state.Movement.GetFrame();
+        Move(*body, frame.Feet, frame.Yaw, 1.f);
     }
 
     void Actors::Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now)
@@ -371,6 +416,7 @@ namespace multiplayer::campaign
         state.Model = nullptr;
         state.Sidearm = false;
         state.Weapon = weapon;
+        state.Reach = {};
         state.NextModel = now + 1000;
         auto* table = black::WeaponDatabase::Get();
         const auto* entry = table && weapon ? table->Definition(weapon - 1) : nullptr;
@@ -391,8 +437,11 @@ namespace multiplayer::campaign
         Character::SetWeaponModel(state.Body, name);
         state.Model = attachments->Weapon;
         state.Sidearm = IsSidearm(name);
-        if (state.Model && state.Sidearm)
+        if (state.Model)
+        {
             PrepareGrip(PartnerSlot(state.Body->Object.Key));
+            parts[weapon].Prepare(name, state.Model);
+        }
         // BLACK reads the held instance again when it updates an attached
         // effect. Swap in place like 0x1E88B9, retaining the inventory slot.
         const auto held = state.Body->Carried.Weapon;
@@ -441,13 +490,13 @@ namespace multiplayer::campaign
             const auto* player = network.GetPlayer(slot);
             if (!player || !Bounded(player->Movement))
                 return true;
-            const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
-            brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
+            const auto& frame = partners[slot].Movement.GetFrame();
+            brain.Angles = { frame.Yaw, frame.Yaw, frame.Yaw, -std::clamp(frame.Pitch, -90.f, 90.f) };
             brain.Crouch = player->Stance & Player::Crouched;
             if (player->Playing && network.GetSampleAge(slot) <= InputLifetime)
             {
-                brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
-                brain.Rate = std::min(player->Speed, 6.5f);
+                brain.Direction = { frame.Direction[0], 0, frame.Direction[2], 0 };
+                brain.Rate = directional ? frame.GaitSpeed() : frame.Speed;
             }
         }
         else
@@ -504,9 +553,13 @@ namespace multiplayer::campaign
             wounds = {};
             nextGeneration = 0;
             requested.reset();
+            for (auto& part : parts)
+                part.Reset();
             load = local.Load;
         }
         active = true;
+        if (sample && room.Local < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))
+            SendArms(local, world->Local, room);
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
             if (slot != room.Local && (partners[slot].Body || (room.Members & (1 << slot))))
                 Track(*world, slot, network.GetPlayer(slot), now);

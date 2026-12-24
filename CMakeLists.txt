@@ -58,6 +58,7 @@ add_library(bMultiplayer SHARED
     src/campaign/PartnerPhysics.cpp
     src/campaign/PartnerPool.cpp
     src/campaign/PartnerView.cpp
+    src/campaign/WeaponParts.cpp
     src/campaign/Inventory.cpp
     src/campaign/ItemExchange.cpp
     src/campaign/ItemSession.cpp

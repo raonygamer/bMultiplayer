@@ -18,6 +18,7 @@
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
+#include <foundry/black/PickupModel.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
@@ -86,6 +87,48 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "weapon_pose")
+        {
+            const auto rig = body.Rig;
+            const auto weapon = body.Carried.Weapon;
+            if (!rig || !weapon || !weapon->Primary || !weapon->Primary->Data || !rig->Palette || !rig->Palette->Current)
+                return { { "available", false } };
+            result["time"] = world->Timer.Time;
+            result["step"] = world->Timer.Delta;
+            result["state"] = weapon->State;
+            result["gun"] = weapon->ID;
+            result["action"] = body.FireRequest;
+            result["aiming"] = weapon->Aiming;
+            result["rounds"] = weapon->Primary->Rounds;
+            result["wait"] = weapon->Wait;
+            result["interval"] = weapon->Primary->Data->ShotInterval;
+            const auto player = rig.As<AnimationController>();
+            result["name"] = std::string(player->Name, std::find(player->Name, player->Name + sizeof(player->Name), '\0'));
+            result["cursor"] = rig->Palette->Sampled;
+            result["frames"] = rig->Palette->Frames;
+            const auto& view = body.WeaponView;
+            result["offset"] = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
+            const auto axes = [](const MuzzleTransform& frame) -> JSON
+            {
+                return { frame.Right, frame.Up, frame.Forward, frame.Position };
+            };
+            if (rig->Muzzle)
+            {
+                result["muzzle"] = axes(rig->Muzzle->Local);
+                result["world"] = axes(rig->Muzzle->World);
+            }
+            const auto& pose = *rig->Palette;
+            result["count"] = pose.Count;
+            if (pose.Count >= 10 && pose.Count < 64)
+            {
+                result["joints"] = JSON::array();
+                for (auto i = 0; i < pose.Count; ++i)
+                    result["joints"].push_back(axes(pose.Current[i]));
+                if (rig->Bones && rig->Bones->Joints)
+                    result["indices"] = std::vector<int>(rig->Bones->Joints.Get(), rig->Bones->Joints.Get() + 25);
+            }
+            return result;
+        }
         if (action == "inventory")
         {
             const auto& held = body.Carried;
@@ -380,6 +423,25 @@ namespace multiplayer::tests
                             sample["drawn"] = ResourceKey::Decode(draw.Weapon);
                             sample["grip"] = draw.Distance;
                             sample["posed"] = draw.Modified;
+                            if (draw.Detached)
+                                sample["magazine"] = draw.Magazine.Position;
+                            if (request.Arguments.value("joints", false))
+                            {
+                                sample["joints"] = JSON::array();
+                                for (const auto& bone : draw.Bones)
+                                    sample["joints"].push_back({ bone.Right, bone.Up, bone.Forward, bone.Position });
+                                sample["socket"] = { draw.Socket.Right, draw.Socket.Up, draw.Socket.Forward, draw.Socket.Position };
+                                sample["basis"] = { actor.Basis[0].Direction, actor.Basis[1].Direction, actor.Basis[2].Direction };
+                                sample["direction"] = brain.Direction;
+                                sample["angles"] = brain.Angles;
+                                sample["rate"] = brain.Rate;
+                                sample["clock"] = world->Timer.Time;
+                                if (actor.Rig)
+                                {
+                                    const auto& clip = actor.Rig.As<AnimationController>()->Name;
+                                    sample["clip"] = std::string(clip, std::find(clip, clip + sizeof(clip), '\0'));
+                                }
+                            }
                         }
                         if (weapon->Primary)
                             sample["rounds"] = weapon->Primary->Rounds;
@@ -517,6 +579,25 @@ namespace multiplayer::tests
                     draw.Weapon = body->Carried.Weapon->Definition->Name;
                     draw.Distance = std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
                     draw.Modified = !pose.GetBuffer();
+                    draw.Detached = false;
+                    const auto model = body->Attachments ? body->Attachments->Weapon.As<const black::PickupModel>() : nullptr;
+                    if (model && model->Meshes && model->Count)
+                        for (const auto& accessory : body->Accessories)
+                        {
+                            if (!accessory || !accessory->Frame || !accessory->Weapon)
+                                continue;
+                            const auto mesh = accessory->Weapon.As<const black::PickupModel>();
+                            if (mesh->Meshes && mesh->Count && mesh->Meshes->Data == model->Meshes->Data && mesh->Meshes->Draws != model->Meshes->Draws)
+                            {
+                                draw.Magazine = accessory->Frame->World;
+                                draw.Detached = true;
+                            }
+                        }
+                    for (unsigned i = 0; i < draw.Bones.size(); ++i)
+                        if (valid(i))
+                            draw.Bones[i] = pose.Current[joints[i]];
+                    if (body->Rig->Weapon)
+                        draw.Socket = body->Rig->Weapon->World;
                 }
             }
             original(body, flags);

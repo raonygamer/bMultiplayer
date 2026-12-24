@@ -26,9 +26,12 @@ namespace multiplayer::campaign
             if (network.GetSampleAge(slot) > InputLifetime)
                 return 0;
             const auto action = player->Stance & Player::Action;
-            if (action == state.Action && action != Player::Firing)
+            if (action == state.Action)
                 return 0;
             state.Action = static_cast<std::uint8_t>(action);
+            ArmPose hands;
+            if ((action == Player::Firing || action == Player::Reloading) && state.Arms.Read(lastUpdate, hands))
+                return 0;
             switch (action)
             {
             case Player::Firing:

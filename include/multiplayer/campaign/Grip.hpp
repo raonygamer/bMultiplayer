@@ -4,6 +4,22 @@
 
 namespace multiplayer::campaign
 {
+    /// Motion of the off-screen hand as it moves between the belt and the gun.
+    class SupportPath
+    {
+    public:
+        /// @param target Desired wrist in soldier space, after grip corrections.
+        /// @param changing Whether the hand is free to reach for a magazine.
+        /// @param now Current presentation tick in milliseconds.
+        /// @return Reach target with abrupt off-screen jumps removed.
+        Vector Follow(Vector target, bool changing, std::uint64_t now) noexcept;
+
+    private:
+        Vector hand{};          ///< Last target accepted in this stance.
+        std::uint64_t last = 0; ///< Last observed pose time.
+        bool reaching = false;  ///< Finish the return even if the action just ended.
+    };
+
     /// The shortest rotation between two bone directions.
     struct Swing
     {

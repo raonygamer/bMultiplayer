@@ -449,30 +449,64 @@ def gestures(host, guest):
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
 
     def partner():
-        return next((a for a in host.probe("actors")["actors"] if a["partner"] == 1), None)
+        return next((a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1), None)
 
-    rounds = host.wait(partner, "create the guest's partner body", 8)["rounds"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    bearing = math.atan2(gx - hx, gz - hz)
+    host.look(bearing, -.18)
+    guest.look(math.remainder(bearing + math.pi * .5, math.tau))
+    assert guest.call("player", action="weapon", weapon="BG1_AK1", rounds=18)["ok"]
+    host.wait(lambda: (partner() or {}).get("drawn") == "BG1_AK1" and partner()["posed"],
+              "raise the guest's AK on both rigs", 12)
+    rounds = partner()["rounds"]
     magazine = guest.probe()["rounds"]
     assert rounds and magazine
+    assert guest.probe("rewards")["ammo"][7], "gestures needs a mission with grenades"
     with ThreadPoolExecutor(max_workers=1) as pool:
-        for key, expected in (("Mouse1", 11), ("r", 10), ("v", 20), ("g", 12)):
+        for key, expected in (("Mouse1", 11), ("r", 10), ("v", 20), ("g", 18)):
             guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
                        "return both weapons to idle", 8)
             time.sleep(.5)
-            before = partner()["requests"]
+            initial = partner()
+            before = initial["requests"]
             press = pool.submit(guest.key, key, .45 if key == "Mouse1" else .16)
             guest.wait(lambda: guest.probe()["animation"] == expected, f"start {key} locally", 4)
-            host.wait(lambda: partner()["gesture"] == expected and partner()["requests"] > before,
-                      f"observe native {key} request on partner", 4)
+            if key in ("Mouse1", "r"):
+                def acted():
+                    draw = partner()
+                    if not draw.get("posed"):
+                        return False
+                    if key == "r":
+                        return ("magazine" in draw and
+                                math.dist(draw["magazine"][:3], draw["socket"][3][:3]) > .10 and
+                                math.dist(draw["joints"][10][3][:3], initial["joints"][10][3][:3]) > .10)
+                    return (math.dist(draw["socket"][2][:3], initial["socket"][2][:3]) > .009 or
+                            math.dist(draw["joints"][14][3][:3], initial["joints"][14][3][:3]) > .009)
+                host.wait(acted, f"observe the actual weapon motion during {key}", 4)
+            else:
+                host.wait(lambda: partner()["gesture"] == expected and partner()["requests"] > before,
+                          f"observe native {key} request on partner", 4)
             press.result()
             guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
                        f"finish {key}", 8)
             sample = partner()
-            if key != "Mouse1":
+            # An extra AI fire/reload clip would move the soldier's
+            # chest independently of the first-person arms.
+            if key in ("Mouse1", "r"):
+                assert sample["requests"] == before, (key, before, sample["requests"])
+                host.wait(lambda: "magazine" not in partner(), "seat the magazine", 2)
+            else:
                 assert sample["requests"] - before == 1, (key, before, sample)
             assert sample["rounds"] == rounds
             remaining = guest.probe()["rounds"]
-            assert (remaining < magazine if key == "Mouse1" else remaining == magazine)
+            if key == "Mouse1":
+                assert remaining < magazine, (key, magazine, remaining)
+            elif key == "r":
+                assert remaining > magazine, (key, magazine, remaining)
+            else:
+                assert remaining == magazine, (key, magazine, remaining)
+            magazine = remaining
             print(f"Both rigs played {key}, remote magazine unchanged at {rounds}", flush=True)
 
 
@@ -538,16 +572,29 @@ def loadouts(host, guest):
         assert partner.get("held") == name and partner.get("claimed"), (name, partner)
 
         def grip():
-            draw = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
-            if draw.get("drawn") != name:
+            draw = next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1)
+            if draw.get("drawn") != name or not draw["posed"]:
                 return False
+            first = guest.probe("weapon_pose")
+            if not first.get("world") or first["action"]:
+                return False
+            # Both skeletons must be attached to the same barrel axes. The
+            # remote hand can lag a sample of the local breathing movement.
+            for axis in (1, 2):
+                if math.dist(first["world"][axis][:3], draw["socket"][axis][:3]) > .055:
+                    return False
+            bones = draw["joints"]
+            for shoulder in (8, 12):
+                arm = [bones[joint][3][:3] for joint in range(shoulder, shoulder + 3)]
+                if not (.315 < math.dist(*arm[:2]) < .34 and .24 < math.dist(*arm[1:]) < .265):
+                    return False
             if tag in ("PST", "GK1", "MGN"):
-                return draw["posed"] and .07 < draw["grip"] < .14
-            return not draw["posed"]
+                return .07 < draw["grip"] < .14
+            return .10 < draw["grip"] < .62
 
         host.wait(grip, f"draw {name} with the correct support hand", 4)
         models[observed] = name
-    print(f"Verified {len(models)} distinct third-person attachments", flush=True)
+    print(f"Verified {len(models)} distinct weapons, barrel alignment, grip and arm lengths", flush=True)
 
 
 def suppressors(host, guest, gameplay):

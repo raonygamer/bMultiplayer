@@ -145,6 +145,10 @@ namespace
         sample.Gun.Forward = sample.Gun.Up;
         REQUIRE(!track.Push(player, sample, 96));
         REQUIRE(!track.Read(245, pose));
+        pose.Magazine.Position[1] = -1.24f;
+        REQUIRE(sample.Encode(player, pose, 65588));
+        REQUIRE(track.Push(player, sample, 246));
+        REQUIRE(track.Read(263, pose) && std::abs(pose.Magazine.Position[1] + 1.24f) < .0001f);
         pose.Gun.Up[0] = std::numeric_limits<float>::quiet_NaN();
         REQUIRE(!sample.Encode(player, pose, 65596));
     }
@@ -153,6 +157,17 @@ namespace
     /// original segment lengths and let the hand move away for other actions.
     void TestGrip()
     {
+        campaign::SupportPath path;
+        const Vector start{ 0, 1, 0 }, target{ 0, 1, .48f };
+        REQUIRE(path.Follow(start, false, 200) == start);
+        const auto retreat = path.Follow(target, true, 233);
+        REQUIRE(retreat[2] > .1f && retreat[2] < .11f);
+        REQUIRE(path.Follow(target, true, 233) == retreat);
+        const auto returning = path.Follow(target, false, 266);
+        REQUIRE(returning[2] > .2f && returning[2] < .22f);
+        REQUIRE(path.Follow(start, false, 600) == start);
+        REQUIRE(path.Follow(target, false, 611) == target);
+
         constexpr Vector Shoulder{ .225f, .070f, -.199f };
         constexpr Vector Elbow{ .244f, -.137f, .055f };
         constexpr Vector Wrist{ .100f, -.044f, .242f };

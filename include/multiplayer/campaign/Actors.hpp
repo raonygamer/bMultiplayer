@@ -2,9 +2,13 @@
 
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
+#include <multiplayer/campaign/ArmPose.hpp>
+#include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PartnerPool.hpp>
+#include <multiplayer/campaign/PlayerTrack.hpp>
+#include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -113,6 +117,15 @@ namespace multiplayer::campaign
         /// @param life Spectator target for this session.
         void InstallView(foundry::HookGroup& hooks, const Life& life);
 
+        /// @param local Local player at this network tick.
+        /// @param body Current first-person character.
+        /// @param room Live membership.
+        void SendArms(const Player& local, const black::Character& body, const Room& room) const;
+        /// @param rig Current model animator before attachment evaluation.
+        /// @param slot Partner or offset NPC index.
+        /// @return True for a successfully mapped attachment and skin.
+        bool ApplyArms(black::WeaponRig& rig, std::size_t slot);
+
         /// @param weapon Held model key.
         /// @return Whether the model uses the two-handed pistol grip.
         static bool IsSidearm(std::uint64_t weapon) noexcept;
@@ -142,11 +155,12 @@ namespace multiplayer::campaign
         /// @param brain Actor to drive.
         /// @return Whether this actor's controller was replaced.
         bool Drive(black::AIBrain& brain);
+        bool directional = false; ///< Can drive the directional gait at an independent stride rate.
         /// @param body Character to move.
         /// @param feet Authoritative position.
         /// @param yaw Heading in degrees for large displacements.
-        /// @param delta Seconds since the last simulation update.
-        void Move(black::Character& body, Vector feet, float yaw, float delta);
+        /// @param weight Fraction of distance to advance. One for an already interpolated player.
+        void Move(black::Character& body, Vector feet, float yaw, float weight);
         /// Stops queued motion and attacks while keeping the last authoritative poses.
         void Suspend() noexcept;
         /// Hands the guest's characters back to the local AI after a disconnect.
@@ -173,6 +187,9 @@ namespace multiplayer::campaign
             foundry::GPointer<const void> Model;      ///< Last attachment set on this body.
             std::uint8_t Weapon = 0;                  ///< Last requested model.
             std::uint8_t Action = 0;                  ///< Last action presented to the character animator.
+            PlayerTrack Movement;                     ///< Time-aligned remote body and viewpoint.
+            ArmTrack Arms;                            ///< First-person pose timeline.
+            SupportPath Reach;                        ///< Last rendered path to and from the magazine.
             bool Sidearm = false;                     ///< Weapon model needs the two-handed pistol grip.
         };
 
@@ -192,16 +209,20 @@ namespace multiplayer::campaign
         /// @note The soldier skin's first joint maps to -1. The uploader at
         ///       0x16F474 reads it unconditionally, one matrix before Current.
         ///       Keep that unused entry addressable on both alternating frames.
-        struct Palette
+        struct alignas(16) Palette
         {
             black::MuzzleTransform Unused;                         ///< Entry -1 in the skin map.
             std::array<black::MuzzleTransform, Joints> Transforms; ///< Entries 0 through 24.
+            WeaponParts::Attachment Split;                         ///< Temporary extensions for a moving magazine.
         };
 
         static_assert(offsetof(Palette, Transforms) == sizeof(black::MuzzleTransform));
-        std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per pistol user on the title heap.
+        std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per soldier on the title heap.
 
-        std::bitset<256> requested = {}; ///< Weapon resources requested in this mission.
+        std::array<foundry::GPointer<black::MuzzleTransform>, Capacity + protocol::NPCCount> prepared{}; ///< Matching skin buffer for the updated weapon socket.
+        std::array<WeaponParts, 256> parts{};                                                            ///< Per-weapon stage geometry shared between soldiers.
+        std::array<Joint, Capacity> magazines{};                                                         ///< Animated magazine transforms at the current weapon sample.
+        std::bitset<256> requested = {};                                                                 ///< Weapon resources requested in this mission.
 
         /// Host animation state indexed by brain slot. Keys change on slot reuse.
         struct Wound

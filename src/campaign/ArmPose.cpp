@@ -198,7 +198,11 @@ namespace multiplayer::campaign
             const auto t = static_cast<float>(elapsed) / duration;
             pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
             pose.Support = Joint::Blend(previous.Support, current.Support, t);
-            pose.Magazine = Joint::Blend(previous.Magazine, current.Magazine, t);
+            // The same locator switches from a falling magazine to the
+            // replacement. Never interpolate the spent one back into the hand.
+            const auto travel = Add(current.Magazine.Position, previous.Magazine.Position, -1.f);
+            if (Dot(travel, travel) < .45f * .45f)
+                pose.Magazine = Joint::Blend(previous.Magazine, current.Magazine, t);
             pose.Raised = std::lerp(previous.Raised, current.Raised, t);
             pose.Released = std::lerp(previous.Released, current.Released, t);
         }

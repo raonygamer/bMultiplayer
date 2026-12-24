@@ -41,6 +41,29 @@ namespace multiplayer::campaign
         }
     }
 
+    Vector SupportPath::Follow(Vector target, bool changing, std::uint64_t now) noexcept
+    {
+        const auto elapsed = now - last;
+        const bool constrain = last && elapsed < 150 && (changing || reaching);
+        last = now;
+        reaching = changing;
+        if (constrain)
+        {
+            const auto travel = Subtract(target, hand);
+            const float length = Dot(travel, travel);
+            // Allow a full forearm stroke in 80 ms, including the last
+            // frame of insertion, without teleporting across the torso.
+            const float limit = static_cast<float>(elapsed) * .0032f;
+            if (length > limit * limit)
+            {
+                reaching = true;
+                target = Offset(hand, travel, limit / std::sqrt(length));
+            }
+        }
+        hand = target;
+        return hand;
+    }
+
     bool Swing::Fit(Vector from, Vector to) noexcept
     {
         const float product = std::sqrt(Dot(from, from) * Dot(to, to));

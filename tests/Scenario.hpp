@@ -32,9 +32,13 @@ namespace multiplayer::tests
         /// Hand separation and weapon at the original skinned draw.
         struct GripSample
         {
-            std::uint64_t Weapon = 0; ///< Resource identifier at submission.
-            float Distance = 0.f;     ///< Metres between the two wrists.
-            bool Modified = false;    ///< Draw reads a private set of transforms.
+            std::uint64_t Weapon = 0;                                                      ///< Resource identifier at submission.
+            float Distance = 0.f;                                                          ///< Metres between the two wrists.
+            std::array<black::MuzzleTransform, black::WeaponBones::SoldierJoints> Bones{}; ///< Captured for the optional pose checks.
+            black::MuzzleTransform Socket{};                                               ///< Actual queued model attachment.
+            black::MuzzleTransform Magazine{};                                             ///< A moving attachment sharing the gun's vertex buffer.
+            bool Detached = false;                                                         ///< The renderer has separate magazine and gun draws.
+            bool Modified = false;                                                         ///< Draw reads a private set of transforms.
         };
 
         std::array<GripSample, Capacity> grips{}; ///< Most recent partner draw.

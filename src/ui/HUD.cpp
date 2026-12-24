@@ -45,15 +45,19 @@ namespace multiplayer::ui
         /// @param painter Game canvas.
         /// @param camera Current world camera with BLACK's projected texture coordinates.
         /// @param player Teammate in this unit.
+        /// @param body Interpolated partner when present.
         /// @param name Sanitized callsign.
         /// @param slot Remote participant.
         /// @param marker Projected placement before resolving overlaps.
         /// @return Whether the projection was finite.
-        bool Project(Painter& painter, const black::RenderCamera& camera, const Player& player, std::string_view name, std::uint8_t slot, Marker& marker)
+        bool Project(Painter& painter, const black::RenderCamera& camera, const Player& player, const black::Character* body, std::string_view name, std::uint8_t slot, Marker& marker)
         {
             auto point = player.Feet;
-            // Keep clearance in screen space so a nearby name stays attached to the character.
-            const float height = player.Stance & Player::Crouched ? 1.24f : 1.68f;
+            if (body && !player.Down)
+                std::copy_n(body->Position.begin(), 3, point.begin());
+            // Include the helmet above the eye joint. Using a fixed height
+            // per stance prevents the label bobbing with every step.
+            const float height = player.Stance & Player::Crouched ? 1.39f : 1.92f;
             point[1] += player.Down ? .72f : height;
             Vector clip = camera.Projection[3].Direction;
             for (unsigned i = 0; i < 3; ++i)
@@ -166,7 +170,7 @@ namespace multiplayer::ui
             }
             hold = {};
             captions[slot] = names.Get(slot, !peer->Playing && !peer->Down && !peer->Waiting);
-            if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, captions[slot], slot, markers[count]))
+            if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, actors.Partner(slot), captions[slot], slot, markers[count]))
                 ++count;
         }
         auto visible = std::span(markers).first(count);
