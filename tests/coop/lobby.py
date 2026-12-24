@@ -114,8 +114,8 @@ def direct(guest):
     press(guest, "Return", *"127000000001", "Return", "Down", "Down", "Return")
 
 
-def lobby(party):
-    """Create, discover, leave and rejoin by address without session configuration."""
+def discover(party):
+    """Join a room through the title menu and the LAN server list."""
     host = create(party)
     guest = party.add("Guest", lobby=True)
     open_lobby(guest)
@@ -127,6 +127,32 @@ def lobby(party):
     press(guest, "Down", "Down", "Return")
     guest.wait(lambda: guest.probe()["members"] == 3, "connect by discovery", 6)
     time.sleep(3.5)
+    return host, guest
+
+
+def idle(party):
+    """Waiting for a partner must not launch the title's idle film."""
+    host, guest = discover(party)
+    deadline = time.monotonic() + 55
+    while time.monotonic() < deadline:
+        for client in (host, guest):
+            current = client.call("pages").get("current", "")
+            assert current.lower().startswith("blacktitlemenu"), (client.name, current)
+            assert client.probe()["members"] == 3
+        time.sleep(1)
+    press(guest, "Return")
+    host.wait(lambda: host.probe()["members"] == 1, "release the guest", 6)
+    time.sleep(2)
+    press(guest, "Escape")
+    guest.wait(lambda: any(f["name"] == "Attr" and f["playing"] for f in guest.call("films")),
+               "restore the idle film after leaving MULTIPLAYER", 65)
+    assert host.call("pages")["current"].lower().startswith("blacktitlemenu")
+    print("Room stayed open and the title demo resumed only after leaving", flush=True)
+
+
+def lobby(party):
+    """Create, discover, leave and rejoin by address without session configuration."""
+    host, guest = discover(party)
     press(guest, "Return")
     host.wait(lambda: host.probe()["members"] == 1, "release the slot", 5)
     assert guest.probe()["members"] == 0

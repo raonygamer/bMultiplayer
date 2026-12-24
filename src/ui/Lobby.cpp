@@ -205,6 +205,14 @@ namespace multiplayer::ui
         Refresh();
     }
 
+    void LobbyScene::Prepare(black::FrontEnd& frontEnd)
+    {
+        // Follow keeps the title movie alive, including its idle timer. The
+        // title menu enables the demo again when it prepares its own page.
+        frontEnd.AllowAttractMode = 0;
+        MenuPageScene::Prepare(frontEnd);
+    }
+
     bool LobbyScene::Open(Page target)
     {
         lobby.Error.clear();

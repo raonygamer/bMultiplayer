@@ -156,7 +156,8 @@ namespace multiplayer
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
         /// Publishes a replacement host value. Guests receive it again on join and periodically.
-        /// @param channel Nonzero application identifier. Channels 0x41524500 and 0x41524501 are reserved for unit scripts.
+        /// @param channel Nonzero application identifier. The campaign reserves 0x41524500 and
+        ///                0x41524501 for unit scripts, 0x574F4C46 for mission flow and 0x43525353 for crossings.
         /// @param data Up to 256 bytes, empty to withdraw.
         /// @return False outside the host or if capacity is exhausted.
         virtual bool Publish(std::uint32_t channel, Bytes data) noexcept = 0;

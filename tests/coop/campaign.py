@@ -11,7 +11,7 @@ from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host, silence
-from lobby import lobby, press, regroup, revision
+from lobby import idle, lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results, street
 from scenery import scenery
@@ -148,7 +148,7 @@ def main():
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "story", "demolition", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
     args = parser.parse_args()
@@ -163,6 +163,9 @@ def main():
                 if not args.other_game or not args.other_game.is_file():
                     parser.error("--scenario revision requires --other-game with the other release")
                 revision(party, args.other_game.resolve())
+                return
+            if args.scenario == "idle":
+                idle(party)
                 return
             if args.scenario == "lobby":
                 lobby(party)

@@ -62,6 +62,10 @@ namespace multiplayer::ui
         /// @param destination Requested destination.
         LobbyScene(Lobby& state, Page destination);
 
+        /// Keeps the room in control of the title movie during long waits.
+        /// @param frontEnd Page shared with BLACK's title menu.
+        void Prepare(black::FrontEnd& frontEnd) override;
+
     private:
         /// @param state Current settings.
         /// @param destination Destination.

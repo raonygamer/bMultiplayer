@@ -43,11 +43,11 @@ The second command also loads the local Gameplay+ multiplayer branch. Use `--sce
 
 Use `--scenario story --level N` to finish one mission through its own scripts. Valid level IDs are 0, 1, 3, 4, 5, 6, 7 and 8. Each run uses debugger movement and invulnerability, native unit boundaries and damage, then checks objective totals, results and both profile saves. Treneska runs the three defence waves. Spetriniv starts the last objective in the adjoining unit and checks the ending movie and credits. Use `--scenario demolition` to join Naszran Foundry with a third player after the team destroys the mission targets. The new arrival verifies the destruction, leads the exit and saves alongside the two original players.
 
-Use `--scenario revision --other-game /path/to/other-release.iso` to verify that a mismatched retail executable is visible on the LAN but cannot take a seat. This also checks direct join and loss of the host. Run one lobby or revision test at a time on the default port.
+Use `--scenario revision --other-game /path/to/other-release.iso` to verify that a mismatched retail executable is visible on the LAN but cannot take a seat. This also checks direct join and loss of the host. Use `--scenario idle` to wait past the title demo timer and verify its return after leaving the room. Run one lobby, idle or revision test at a time on the default port.
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.47`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.48`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 Use [PartnerSlot and IsPartner](include/multiplayer/Partner.hpp) with a character’s script key to distinguish squadmates from AI. A mission may reuse an enemy model for a partner. GetParticipant identifies the current occupant of the returned slot.
 
