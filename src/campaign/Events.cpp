@@ -8,7 +8,6 @@ namespace multiplayer::campaign
 {
     namespace
     {
-        constexpr std::uint32_t CrossingChannel = 0x43525353;      ///< CRSS, optional BKCO v19 extension.
         constexpr std::array<std::uint8_t, 1> CrossingFormat{ 1 }; ///< One-shot area ID and swept segment.
     }
 
@@ -32,11 +31,11 @@ namespace multiplayer::campaign
         if (room.Mode == Role::Host)
         {
             if (!crossings)
-                crossings = network.Publish(CrossingChannel, CrossingFormat);
+                crossings = network.Publish(protocol::CrossingChannel, CrossingFormat);
             return;
         }
         if (!crossings)
-            crossings = std::ranges::equal(network.GetValue(CrossingChannel), CrossingFormat);
+            crossings = std::ranges::equal(network.GetValue(protocol::CrossingChannel), CrossingFormat);
         if (const auto* host = network.GetPlayer(0))
         {
             attached = host->Ready && local.Ready && !local.Joining && host->Level == local.Level;

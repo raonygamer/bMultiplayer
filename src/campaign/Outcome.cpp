@@ -13,9 +13,7 @@ namespace multiplayer::campaign
 
     namespace
     {
-        /// Last terminal decision, keyed by mission and host generation.
-        constexpr std::uint32_t FlowChannel = 0x574F4C46; // FLOW
-        constexpr std::size_t ReportOffset = 22;          ///< Unused direction words in a flow record.
+        constexpr std::size_t ReportOffset = 22; ///< Unused direction words in a flow record.
         static_assert(ReportOffset + sizeof(protocol::MissionReport) <= Event::Short);
     }
 
@@ -98,7 +96,7 @@ namespace multiplayer::campaign
             {
                 std::array<std::uint8_t, 3 + sizeof(report)> state = { host->LoadLevel, host->Load, static_cast<std::uint8_t>(request) };
                 protocol::Write(state, 3, report);
-                network.Publish(FlowChannel, Bytes(state).first(report.Valid() ? state.size() : 3));
+                network.Publish(protocol::FlowChannel, Bytes(state).first(report.Valid() ? state.size() : 3));
             }
         }
         if (room.Members == 1 || request == Request::Quit)
@@ -185,7 +183,7 @@ namespace multiplayer::campaign
         if (game.Next || !game.IsInMission() || network.GetRoom().Mode != Role::Guest)
             return;
         const auto* host = network.GetPlayer(0);
-        const auto state = host && !host->Playing ? network.GetValue(FlowChannel) : Bytes{};
+        const auto state = host && !host->Playing ? network.GetValue(protocol::FlowChannel) : Bytes{};
         const bool reported = state.size() == 3 + sizeof(protocol::MissionReport);
         if ((state.size() == 3 || reported) && state[0] == local.Level && state[1] == host->Load)
         {

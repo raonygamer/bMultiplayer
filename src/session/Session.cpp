@@ -185,6 +185,10 @@ namespace multiplayer::session
             return nullptr;
         if (channel == AreaSequence::Channel(0) || channel == AreaSequence::Channel(1))
             return &values[ModChannels + (channel & 1)];
+        if (channel == FlowChannel)
+            return &values[ModChannels + 2];
+        if (channel == CrossingChannel)
+            return &values[ModChannels + 3];
         Value* empty = nullptr;
         for (auto& value : std::span(values).first(ModChannels))
         {

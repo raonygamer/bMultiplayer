@@ -45,13 +45,13 @@ Use `--scenario revision --other-game /path/to/other-release.iso` to verify that
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.45`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.46`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 Use [PartnerSlot and IsPartner](include/multiplayer/Partner.hpp) with a character’s script key to distinguish squadmates from AI. A mission may reuse an enemy model for a partner. GetParticipant identifies the current occupant of the returned slot.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 
-Publish and GetValue provide up to 16 distinct host-owned channels per session, each with up to 256 bytes. Choose a stable nonzero channel ID and version the payload. Two additional channels, `0x41524500` and `0x41524501`, are reserved for the current and adjacent units’ script histories. Empty values withdraw state. Guests cannot publish. Snapshots repeat for late joins and losses.
+Publish and GetValue provide up to 16 distinct host-owned channels per session, each with up to 256 bytes. Choose a stable nonzero channel ID and version the payload. The campaign reserves four additional IDs. `0x41524500` and `0x41524501` hold the two resident units’ script histories, `0x574F4C46` carries mission decisions and `0x43525353` advertises support for guest crossings. Empty values withdraw state. Guests cannot publish. Snapshots repeat for late joins and losses.
 
 Before a guest loads a mission, the runtime publishes [MissionJoining](include/multiplayer/Mission.hpp) on bFoundry's event bus. Use the host sample and GetValue to prepare any rules that affect resource loading. If the matching values have yet to arrive, set Defer and return. The loader keeps servicing the network and tries again for up to 1.5 seconds. When Final is true, use local defaults for missing values. The retail silver and bonus M16A2 flags already follow the host.
 

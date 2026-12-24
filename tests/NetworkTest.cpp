@@ -789,6 +789,8 @@ namespace
         REQUIRE(!host->Publish(17, rules));
         REQUIRE(host->Publish(AreaSequence::Channel(1), rules));
         REQUIRE(host->Publish(AreaSequence::Channel(2), rules));
+        REQUIRE(host->Publish(FlowChannel, rules));
+        REQUIRE(host->Publish(CrossingChannel, rules));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
@@ -806,6 +808,8 @@ namespace
         REQUIRE(std::ranges::equal(first->GetValue(9), rules));
         REQUIRE(std::ranges::equal(second->GetValue(AreaSequence::Channel(1)), rules));
         REQUIRE(std::ranges::equal(first->GetValue(AreaSequence::Channel(2)), rules));
+        REQUIRE(std::ranges::equal(first->GetValue(FlowChannel), rules));
+        REQUIRE(std::ranges::equal(second->GetValue(CrossingChannel), rules));
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));

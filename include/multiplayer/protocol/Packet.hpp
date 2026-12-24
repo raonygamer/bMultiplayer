@@ -20,11 +20,13 @@ namespace multiplayer::protocol
     /// IPv4/UDP plus the full 1244-byte snapshot fits a 1280-byte path.
     inline constexpr std::size_t DatagramSize = HeaderSize + 8 + NPCSize * NPCCount;
     static_assert(DatagramSize >= BatchLimit && DatagramSize + 28 <= 1280);
-    inline constexpr std::size_t MaxValue = 256;           ///< Bytes per mod channel.
-    inline constexpr std::uint32_t Magic = 0x4F434B42;     ///< BKCO on the wire.
-    inline constexpr std::uint16_t Version = 19;           ///< Includes equipped weapon.
-    using Buffer = std::array<std::uint8_t, DatagramSize>; ///< Reusable wire storage.
-    using Output = std::span<std::uint8_t>;                ///< Writable packet region.
+    inline constexpr std::size_t MaxValue = 256;                 ///< Bytes per mod channel.
+    inline constexpr std::uint32_t FlowChannel = 0x574F4C46;     ///< FLOW, last host decision keyed by mission and generation.
+    inline constexpr std::uint32_t CrossingChannel = 0x43525353; ///< CRSS, optional one-shot area crossing format.
+    inline constexpr std::uint32_t Magic = 0x4F434B42;           ///< BKCO on the wire.
+    inline constexpr std::uint16_t Version = 19;                 ///< Includes equipped weapon.
+    using Buffer = std::array<std::uint8_t, DatagramSize>;       ///< Reusable wire storage.
+    using Output = std::span<std::uint8_t>;                      ///< Writable packet region.
 
     /// Wire message identifiers.
     enum class Kind : std::uint8_t
