@@ -2,6 +2,7 @@
 #include <multiplayer/campaign/Flight.hpp>
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
@@ -201,6 +202,43 @@ namespace
         group[1] = { 426, 119, 60, 0, 1, false };
         ui::Marker::Arrange(std::span(group).first(2), 854, 480, Objective);
         REQUIRE(group[0].Y == 119 && group[1].Y + 11 < Objective.Top);
+    }
+
+    /// A brain can be reused or allocated in a different order across clients.
+    void TestLoadouts()
+    {
+        using campaign::Loadouts;
+        Player host;
+        host.Ready = 1;
+        host.Level = 2;
+        host.Unit = 1;
+        host.Load = 9;
+        Loadouts gear;
+        gear.Level = host.Level;
+        gear.Unit = host.Unit;
+        gear.Load = host.Load;
+        for (std::uint32_t i = 0; i < NPCCount; ++i)
+            gear.Characters[i] = { { i + 1, 99 }, 31, static_cast<std::uint8_t>(i), 1, 1 };
+        const auto data = gear.Encode(NPCCount);
+        REQUIRE(data.size() == sizeof(Loadouts) && gear.Encode(NPCCount + 1).empty());
+        const auto received = Loadouts::Decode(data, host);
+        const auto key = gear.Characters.back().Key;
+        const auto* last = received.Find(key, 31);
+        REQUIRE(last && last->Weapon == NPCCount - 1 && last->Suppressed && last->Reloading);
+        REQUIRE(!received.Find(key, 0) && !received.Find(PartnerKey(0), 31));
+        REQUIRE(!Loadouts::Decode(gear.Encode(1), host).Find(key, 31));
+        REQUIRE(!Loadouts::Decode(data.first(data.size() - 1), host).Find(key, 31));
+        REQUIRE(!Loadouts::Decode({}, host).Find(key, 31));
+        for (auto* field : { &gear.Level, &gear.Unit, &gear.Load, &gear.Revision, &gear.Characters[0].Generation, &gear.Characters[0].Suppressed, &gear.Characters[0].Reloading })
+        {
+            ++*field;
+            REQUIRE(!Loadouts::Decode(data, host).Find(key, 31));
+            --*field;
+        }
+        gear.Characters[0].Key = key;
+        REQUIRE(!Loadouts::Decode(data, host).Find(key, 31));
+        gear.Characters[0].Key = PartnerKey(1);
+        REQUIRE(!Loadouts::Decode(data, host).Find(key, 31));
     }
 
     /// Tests vertical separation, stale input and a new player using a vacated slot.
@@ -911,6 +949,7 @@ namespace
         REQUIRE(host->Publish(FlowChannel, rules));
         REQUIRE(host->Publish(CrossingChannel, rules));
         REQUIRE(host->Publish(GrenadeChannel, rules));
+        REQUIRE(host->Publish(LoadoutChannel, rules));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
@@ -931,6 +970,7 @@ namespace
         REQUIRE(std::ranges::equal(first->GetValue(FlowChannel), rules));
         REQUIRE(std::ranges::equal(second->GetValue(CrossingChannel), rules));
         REQUIRE(std::ranges::equal(second->GetValue(GrenadeChannel), rules));
+        REQUIRE(std::ranges::equal(first->GetValue(LoadoutChannel), rules));
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));
@@ -995,6 +1035,7 @@ int main()
     TestCadence();
     TestEntry();
     TestMarkers();
+    TestLoadouts();
     TestGrip();
     TestRescue();
     TestMission();

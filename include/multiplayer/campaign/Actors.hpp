@@ -2,6 +2,7 @@
 
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
+#include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PartnerPool.hpp>
 #include <multiplayer/protocol/Packet.hpp>
@@ -16,9 +17,6 @@
 namespace multiplayer::campaign
 {
     class Life;
-
-    /// Key of the script object that created a character.
-    using Identity = std::array<std::uint32_t, 2>;
 
     /// The most recent hit on this actor. Repeated snapshots do not restart the animation.
     struct Reaction
@@ -115,8 +113,11 @@ namespace multiplayer::campaign
         /// @param life Spectator target for this session.
         void InstallView(foundry::HookGroup& hooks, const Life& life);
 
-        /// @param slot Partner equipping a different weapon.
-        void PrepareGrip(std::uint8_t slot);
+        /// @param weapon Held model key.
+        /// @return Whether the model uses the two-handed pistol grip.
+        static bool IsSidearm(std::uint64_t weapon) noexcept;
+        /// @param slot Partner slot or mission brain index after the partner slots.
+        void PrepareGrip(std::size_t slot);
 
         /// @param pool Living list from the current mission.
         /// @param incoming Character requesting a behaviour, if already created.
@@ -154,7 +155,8 @@ namespace multiplayer::campaign
         /// @param now Monotonic receive time.
         void Reconcile(black::World& world, std::uint64_t now);
         /// Sends native AI poses once per network sample.
-        void Send();
+        /// @param local Host attempt, level and streaming unit.
+        void Send(const Player& local);
         /// @param world Current world.
         /// @param now Monotonic receive time.
         void Receive(black::World& world, std::uint64_t now);
@@ -197,7 +199,7 @@ namespace multiplayer::campaign
         };
 
         static_assert(offsetof(Palette, Transforms) == sizeof(black::MuzzleTransform));
-        std::array<foundry::GPointer<Palette>, Capacity> palettes = {}; ///< Two render poses per pistol user on the title heap.
+        std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per pistol user on the title heap.
 
         std::bitset<256> requested = {}; ///< Weapon resources requested in this mission.
 
@@ -233,7 +235,21 @@ namespace multiplayer::campaign
             bool Swinging = false;                    ///< The previous sample requested a swing.
             Magazine Shots = {};                      ///< Host firing progress for this incarnation.
             bool Pending = false;                     ///< Awaiting the local weapon's melee state.
+            std::uint64_t RetryWeapon = 0;            ///< Avoid retrying an unavailable model every frame.
+            bool Reloading = false;                   ///< Host is reloading outside the ordinary empty-magazine path.
+            bool Reloaded = false;                    ///< The local gun has accepted the request.
         };
+
+        /// @param brain Native AI slot.
+        /// @param pose Host lifetime if already known.
+        /// @return Current occupant's tracking state with the original kinematic flag retained.
+        Control& ControlFor(black::AIBrain& brain, const Pose* pose) noexcept;
+
+        /// @param body Guest's current native actor.
+        /// @param pose Host identity and generation in the latest pose.
+        /// @param equipment Latest host assignment for that life, if available.
+        /// @param now Monotonic time for failed model retries.
+        void ApplyLoadout(black::Character& body, const Pose& pose, const Loadout* equipment, std::uint64_t now);
 
         /// @param rig Character receiving an animation request.
         /// @param request Native hit information to include in the next pose.

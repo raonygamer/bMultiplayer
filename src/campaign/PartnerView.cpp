@@ -5,6 +5,8 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/Display.hpp>
+#include <foundry/black/ResourceKey.hpp>
+#include <foundry/black/Weapon.hpp>
 
 #include <algorithm>
 #include <utility>
@@ -95,9 +97,14 @@ namespace multiplayer::campaign
         };
     }
 
-    void Actors::PrepareGrip(std::uint8_t slot)
+    bool Actors::IsSidearm(std::uint64_t weapon) noexcept
     {
-        if (slot >= Capacity || palettes[slot])
+        return weapon == *black::ResourceKey::Encode("BG1_PST") || weapon == *black::ResourceKey::Encode("BG1_GK1") || weapon == *black::ResourceKey::Encode("BG1_MGN");
+    }
+
+    void Actors::PrepareGrip(std::size_t slot)
+    {
+        if (slot >= palettes.size() || palettes[slot])
             return;
         const auto block = foundry::GAllocator::Allocate(sizeof(Palette) * 2 + 15);
         if (block)
@@ -114,14 +121,27 @@ namespace multiplayer::campaign
             return;
         hooks.HookFunction(Character::Submit, [this, &life](auto& original, GPointer<Character> body, std::uint32_t flags)
         {
-            const auto slot = body ? PartnerSlot(body->Object.Key) : Unassigned;
-            if (slot >= Capacity)
+            if (!body)
                 return original(body, flags);
-            if (life.Watching() == slot || Inside(*body))
-                return;
-
-            const auto& partner = partners[slot];
-            if (partner.Body != body || !partner.Model || !partner.Sidearm || !palettes[slot] || body->LifeState != Character::Alive)
+            std::size_t slot = PartnerSlot(body->Object.Key);
+            if (slot < Capacity)
+            {
+                if (life.Watching() == slot || Inside(*body))
+                    return;
+                const auto& partner = partners[slot];
+                if (partner.Body != body || !partner.Model || !partner.Sidearm)
+                    return original(body, flags);
+            }
+            else
+            {
+                if (!active || body->Type == Character::Player || !body->Brain || body->Brain->Index >= protocol::NPCCount)
+                    return original(body, flags);
+                slot = Capacity + body->Brain->Index;
+                const auto held = body->Carried.Weapon;
+                if (!palettes[slot] || !body->Brain->IsRunning() || body->Brain->Body != body || !held || !held->Definition || !IsSidearm(held->Definition->Name))
+                    return original(body, flags);
+            }
+            if (!palettes[slot] || body->LifeState != Character::Alive)
                 return original(body, flags);
             const auto rig = body->Rig;
             if (!rig || !rig->Bones || !rig->Palette || rig->Palette->Count != Joints)

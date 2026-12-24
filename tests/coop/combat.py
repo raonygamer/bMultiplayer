@@ -531,15 +531,17 @@ def voices(host, guest, squad):
     def partner():
         return next(a for a in actors() if a["partner"] == 1)
 
-    def check(get, prior, name, count):
+    def check(get, prior, name):
+        # A native burst may start a loop and play a separate tail. Count rounds
+        # at the weapon and check actual accepted samples at the sound channel.
         def played():
             actor = get()
-            return actor if actor["audible"] - prior["audible"] >= count else None
+            return actor if actor["audible"] > prior["audible"] else None
 
-        result = host.wait(played, f"play {count} positional shots from {name}", 3)
+        result = host.wait(played, f"play a positional sample from {name}", 3)
         assert result["held"] == result["voice_weapon"] == name and result["claimed"], result
         assert result["sample"] and result["gain"] > 0, result
-        assert result["attempted"] - prior["attempted"] == result["audible"] - prior["audible"] == count, result
+        assert result["attempted"] - prior["attempted"] == result["audible"] - prior["audible"], result
 
     if not squad:
         hx, _, hz = host.probe()["position"][:3]
@@ -560,14 +562,17 @@ def voices(host, guest, squad):
             time.sleep(.45)
             before = guest.probe()["rounds"]
             prior = partner()
+            reports = host.probe("gunfire")["sounds"]
             guest.key("Mouse1", .32)
             time.sleep(.5)
             fired = before - guest.probe()["rounds"]
             assert fired > 0, (name, before, guest.probe()["rounds"])
-            check(partner, prior, name, fired)
+            check(partner, prior, name)
+            assert host.probe("gunfire")["sounds"] - reports == fired, name
             print(f"Partner {name} played {fired} round(s)", flush=True)
 
-    actor = next(a for a in actors() if a["partner"] == 15 and (a["type"] < 36) == squad and a.get("held"))
+    shared = {a["key"] for a in guest.probe("actors")["actors"] if a.get("held") and a["partner"] == 15}
+    actor = next(a for a in actors() if a["key"] in shared and (a["type"] < 36) == squad and a.get("held"))
     key = actor["key"]
 
     def npc():
@@ -579,9 +584,15 @@ def voices(host, guest, squad):
     for tag in WEAPONS:
         name = "BG1_" + tag
         assert host.probe("arm", target=key, weapon=name)["armed"], name
+
+        def equipped_npc():
+            return next((a for a in guest.probe("actors")["actors"] if a["key"] == key and a.get("held") == name), None)
+
+        remote = guest.wait(equipped_npc, f"mirror {name} on the guest", 6)
+        assert remote.get("model") and remote.get("claimed") and remote.get("voice_weapon") == name, remote
         time.sleep(.32)
         prior = npc()
         assert host.probe("report", target=key)["fired"], name
-        check(npc, prior, name, 1)
+        check(npc, prior, name)
         time.sleep(.55)
     print(f"Verified {len(WEAPONS)} {'squad' if squad else 'enemy'} weapon voices", flush=True)

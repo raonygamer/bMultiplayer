@@ -1,6 +1,8 @@
+#include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/debug/MissionTools.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 
 #include <algorithm>
@@ -8,8 +10,13 @@
 
 namespace multiplayer::campaign
 {
-    void Actors::Send()
+    void Actors::Send(const Player& local)
     {
+        Loadouts equipment;
+        equipment.Level = local.Level;
+        equipment.Unit = local.Unit;
+        equipment.Load = local.Load;
+        std::size_t armed = 0;
         auto& snapshot = poses;
         std::size_t size = 0;
         for (const auto& brain : black::AIManager::Get()->Brains)
@@ -39,9 +46,18 @@ namespace multiplayer::campaign
             }
             if (!sample.Life && sample.Health > 0 && brain.Index < wounds.size())
                 sample.Hit = Observe(brain.Index, sample.Key);
-            if (sample.IsValid())
-                ++size;
+            if (!sample.IsValid())
+                continue;
+            ++size;
+            const auto held = actor.Carried.Weapon;
+            if (sample.Life || sample.Health <= 0 || !held || !held->Definition || brain.Index >= controls.size())
+                continue;
+            equipment.Characters[armed++] = { sample.Key, sample.Hit.Generation(), held->ID, held->Suppressed != 0,
+                                              held->State == 4 || actor.FireRequest == black::AnimationRequest::Reload };
+            if (IsSidearm(held->Definition->Name))
+                PrepareGrip(Capacity + brain.Index);
         }
+        network.Publish(protocol::LoadoutChannel, equipment.Encode(armed));
         // A zero key makes an empty population distinct from a lost datagram.
         if (!size)
         {
@@ -113,6 +129,7 @@ namespace multiplayer::campaign
             // firing a delayed burst or replaying a previous attack.
             control.Shots = {};
             control.Pending = false;
+            control.Reloaded = control.Reloading = false;
             control.Known = false;
             control.Missing = 0;
         }
@@ -221,6 +238,42 @@ namespace multiplayer::campaign
         }
     }
 
+    void Actors::ApplyLoadout(black::Character& body, const Pose& pose, const Loadout* equipment, std::uint64_t now)
+    {
+        const auto brain = body.Brain;
+        if (body.Type == black::Character::Player || !brain || !brain->IsRunning() || brain->Remove || brain->Body.Get() != &body || brain->Index >= controls.size())
+            return;
+        auto& control = ControlFor(*brain, &pose);
+        auto held = body.Carried.Weapon;
+        control.Reloading = false;
+        if (held && equipment)
+        {
+            if (held->ID != equipment->Weapon && now >= control.RetryWeapon)
+            {
+                // Change the native instance between updates, before its next Think.
+                // Never count a different magazine as a burst from the old weapon.
+                if (foundry::GetRuntime().GetMissionTools().GetEnemies().Arm(brain->Index, equipment->Weapon))
+                {
+                    held = body.Carried.Weapon;
+                    control.Shots = {};
+                    control.Pending = control.Swinging = control.Reloaded = false;
+                }
+                else
+                    control.RetryWeapon = now + 1000;
+            }
+            if (held && held->ID == equipment->Weapon)
+            {
+                control.RetryWeapon = 0;
+                held->Suppressed = equipment->Suppressed;
+                control.Reloading = equipment->Reloading != 0;
+            }
+        }
+        if (!control.Reloading)
+            control.Reloaded = false;
+        if (held && held->Definition && IsSidearm(held->Definition->Name))
+            PrepareGrip(Capacity + brain->Index);
+    }
+
     void Actors::Receive(black::World& world, std::uint64_t now)
     {
         auto* host = network.GetPlayer(0);
@@ -264,6 +317,7 @@ namespace multiplayer::campaign
             Suspend();
         else if (received)
             suspended = false;
+        const auto equipment = received && !suspended ? Loadouts::Decode(network.GetValue(protocol::LoadoutChannel), *host) : Loadouts{};
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& pose = poses[i];
@@ -271,7 +325,11 @@ namespace multiplayer::campaign
             if (!body || pose.Life || body->LifeState != black::Character::Alive)
                 continue;
             if (pose.Health > 0)
+            {
                 body->Health = pose.Health;
+                if (received && !suspended)
+                    ApplyLoadout(*body, pose, equipment.Find(pose.Key, pose.Hit.Generation()), now);
+            }
             Move(*body, pose.Feet, pose.Angles[0], world.Timer.Delta);
         }
     }

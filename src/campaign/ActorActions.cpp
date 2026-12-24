@@ -79,7 +79,9 @@ namespace multiplayer::campaign
             if (const auto primary = weapon->Primary)
             {
                 brain.Fire = control.Shots.Drive(pose.Actions, pose.Fire != 0, primary->Rounds);
-                if (weapon->State != 4 && static_cast<std::int16_t>(primary->Rounds) <= 0)
+                if (weapon->State == 4)
+                    control.Reloaded = control.Reloading;
+                else if (static_cast<std::int16_t>(primary->Rounds) <= 0 || (control.Reloading && !control.Reloaded))
                     brain.Reload = 1;
             }
             if (weapon->State >= 0x1B && weapon->State <= 0x1D)

@@ -390,7 +390,7 @@ namespace multiplayer::campaign
         }
         Character::SetWeaponModel(state.Body, name);
         state.Model = attachments->Weapon;
-        state.Sidearm = name == *black::ResourceKey::Encode("BG1_PST") || name == *black::ResourceKey::Encode("BG1_GK1") || name == *black::ResourceKey::Encode("BG1_MGN");
+        state.Sidearm = IsSidearm(name);
         if (state.Model && state.Sidearm)
             PrepareGrip(PartnerSlot(state.Body->Object.Key));
         // BLACK reads the held instance again when it updates an attached
@@ -409,6 +409,20 @@ namespace multiplayer::campaign
             if (poses[i].Key == key)
                 return &poses[i];
         return nullptr;
+    }
+
+    Actors::Control& Actors::ControlFor(AIBrain& brain, const Pose* pose) noexcept
+    {
+        const auto key = brain.Body->Object.Key;
+        auto& control = controls[brain.Index];
+        if (control.Key != key || control.Body != brain.Body)
+            control = { key, brain.Body, 0, brain.Body->Kinematic };
+        if (pose && control.Generation != pose->Hit.Generation())
+        {
+            control = { key, brain.Body, 0, control.Kinematic };
+            control.Generation = pose->Hit.Generation();
+        }
+        return control;
     }
 
     bool Actors::Drive(AIBrain& brain)
@@ -438,15 +452,8 @@ namespace multiplayer::campaign
         }
         else
         {
-            auto& control = controls[brain.Index];
-            if (control.Key != key || control.Body != brain.Body)
-                control = { key, brain.Body, 0, body.Kinematic };
             const auto* pose = Lookup(key);
-            if (pose && control.Generation != pose->Hit.Generation())
-            {
-                control = { key, brain.Body, 0, control.Kinematic };
-                control.Generation = pose->Hit.Generation();
-            }
+            auto& control = ControlFor(brain, pose);
             if (pose)
             {
                 brain.Angles = pose->Angles;
@@ -507,7 +514,7 @@ namespace multiplayer::campaign
         if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
             reserve.Restore();
         if (sample && room.Mode == Role::Host && room.Members != 1)
-            Send();
+            Send(local);
         if (room.Mode == Role::Guest)
             Receive(*world, now);
         else
