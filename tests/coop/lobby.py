@@ -183,8 +183,17 @@ def lobby(party):
     assert guest.probe()["members"] == 0
     time.sleep(2)
     press(guest, "Down", "Down", "Return")
-    direct(guest)
-    guest.wait(lambda: guest.probe()["members"] == 3, "rejoin by address", 6)
+    time.sleep(2.5)
+    # A hover used to move the address cursor past the end of the port,
+    # then write the old address into PORT on cancel.
+    press(guest, "Return", *"12700000")
+    guest.point(450, 222)
+    press(guest, "Escape")
+    guest.point(660, 201)
+    press(guest, "Mouse1", *"127", "period", "0", "period", "0", "period", "2", "BackSpace", "1")
+    guest.point(675, 222)
+    press(guest, "Return", "Down", "Down", "Return")
+    guest.wait(lambda: guest.probe()["members"] == 3, "rejoin by address on the original port", 6)
     assert guest.probe()["slot"] == 1
     time.sleep(3)
     start_mission(host, guest)

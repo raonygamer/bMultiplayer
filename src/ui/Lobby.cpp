@@ -244,15 +244,6 @@ namespace multiplayer::ui
         return Open(mode == Role::Discover ? Page::Browse : Page::Room);
     }
 
-    std::string* LobbyScene::Field()
-    {
-        if (current == Page::Direct && GetFocus() == 0)
-            return &lobby.Address;
-        if ((current == Page::Host && GetFocus() == 0) || (current == Page::Direct && GetFocus() == 1))
-            return &lobby.Port;
-        return nullptr;
-    }
-
     void LobbyScene::Refresh()
     {
         const auto room = lobby.Network.GetRoom();
@@ -263,19 +254,17 @@ namespace multiplayer::ui
             break;
         case Page::Host:
         case Page::Direct: {
-            const auto field = [&](std::size_t row, std::string text)
+            // A pointer crossing another row must not redirect an edit or
+            // trigger a connection before the user confirms the draft.
+            const auto field = [&](std::size_t row, const std::string& value)
             {
-                if (!saved.empty() && GetFocus() == row)
-                {
-                    text.insert(cursor + 1, "]");
-                    text.insert(cursor, "[");
-                }
-                SetValue(row, std::move(text), true, true);
+                const bool editing = entry && entry->IsEditing(value);
+                SetValue(row, editing ? entry->GetLabel() : value, !entry || editing);
             };
             if (current == Page::Direct)
                 field(0, lobby.Address);
             field(current == Page::Host ? 0 : 1, lobby.Port);
-            SetValue(current == Page::Host ? 1 : 2, lobby.Error, true);
+            SetValue(current == Page::Host ? 1 : 2, lobby.Error, !entry);
             break;
         }
         case Page::Browse: {
@@ -339,32 +328,19 @@ namespace multiplayer::ui
             return row == 1 ? Open(Page::Browse) : row - 2 < servers.size() && Connect(Role::Guest, servers[row - 2].Address.data());
         case Page::Host:
         case Page::Direct:
-            if (auto* field = Field())
+            if (entry || row < (current == Page::Host ? 1u : 2u))
             {
-                if (saved.empty())
+                if (entry)
                 {
-                    saved = *field;
-                    cursor = 0;
-                    if (field == &lobby.Address)
-                    {
-                        std::string padded;
-                        for (std::size_t first = 0; first < field->size();)
-                        {
-                            auto part = field->substr(first, field->find('.', first) - first);
-                            if (!padded.empty())
-                                padded += '.';
-                            padded += std::string(3 - part.size(), '0') + part;
-                            first += part.size() + 1;
-                        }
-                        *field = padded;
-                    }
-                    SetWantsText(true);
+                    entry->Apply();
+                    entry.reset();
                 }
                 else
                 {
-                    saved.clear();
-                    SetWantsText(false);
+                    lobby.Error.clear();
+                    entry.emplace(current == Page::Direct && row == 0 ? lobby.Address : lobby.Port);
                 }
+                SetWantsText(entry.has_value());
                 Refresh();
                 return true;
             }
@@ -387,27 +363,17 @@ namespace multiplayer::ui
 
     bool LobbyScene::HandleInput(black::FrontEnd&, MenuInput input, std::optional<std::size_t>)
     {
-        auto* field = Field();
-        if (!field || saved.empty() || input == MenuInput::Confirm)
+        if (!entry || input == MenuInput::Confirm)
             return false;
         if (input == MenuInput::Back)
         {
-            *field = std::exchange(saved, {});
+            entry.reset();
             SetWantsText(false);
         }
         else if (input == MenuInput::Up || input == MenuInput::Down)
-        {
-            char& digit = (*field)[cursor];
-            digit = '0' + (digit - '0' + (input == MenuInput::Up ? 1 : 9)) % 10;
-        }
+            entry->Step(input == MenuInput::Up);
         else if (input == MenuInput::Left || input == MenuInput::Right)
-        {
-            do
-            {
-                cursor = (cursor + (input == MenuInput::Left ? field->size() - 1 : 1)) % field->size();
-            }
-            while ((*field)[cursor] == '.');
-        }
+            entry->Move(input == MenuInput::Right);
         else
             return true;
         Refresh();
@@ -417,32 +383,22 @@ namespace multiplayer::ui
     void LobbyScene::Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input)
     {
         MenuPageScene::Update(time, input);
-        if (saved.empty() && WantsText() && !input.Held(foundry::ui::scene::MenuAction::Confirm))
+        if (!entry && WantsText() && !input.Held(foundry::ui::scene::MenuAction::Confirm))
             SetWantsText(false);
-        if (!saved.empty())
+        if (entry && !input.GetText().empty())
         {
-            if (auto* field = Field())
-                for (auto c : input.GetText())
+            for (auto c : input.GetText())
+            {
+                // Keep keyboard Enter captured until release so it cannot reopen the field.
+                if (c == U'\r')
                 {
-                    // During text entry the keyboard delivers Enter as text.
-                    // Keep it captured until release to avoid reopening the field.
-                    if (c == U'\r')
-                    {
-                        saved.clear();
-                        Refresh();
-                        break;
-                    }
-                    if (c >= '0' && c <= '9')
-                    {
-                        (*field)[cursor] = static_cast<char>(c);
-                        do
-                        {
-                            cursor = (cursor + 1) % field->size();
-                        }
-                        while ((*field)[cursor] == '.');
-                        Refresh();
-                    }
+                    entry->Apply();
+                    entry.reset();
+                    break;
                 }
+                entry->Type(c);
+            }
+            Refresh();
         }
         if (current != Page::Browse && current != Page::Room)
             return;

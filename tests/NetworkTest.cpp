@@ -12,6 +12,7 @@
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
+#include <multiplayer/ui/EndpointEntry.hpp>
 #include <multiplayer/ui/Marker.hpp>
 
 #include <algorithm>
@@ -108,6 +109,54 @@ namespace
         REQUIRE(!grip.Solve(Shoulder, Elbow, { .1f, -.5f, 0 }, Firing, Right, Up, Forward));
         REQUIRE(!grip.Solve(Shoulder, Shoulder, Wrist, Firing, Right, Up, Forward));
         REQUIRE(!grip.Solve({}, {}, {}, {}, {}, {}, {}));
+    }
+
+    /// Controller and text input share a draft. Only confirmation may change a stored endpoint.
+    void TestEntry()
+    {
+        std::string address = "192.168.001.001";
+        std::string port = "45410";
+        {
+            ui::EndpointEntry edit(address);
+            REQUIRE(edit.IsEditing(address) && !edit.IsEditing(port));
+            for (char c : std::string_view("12700000"))
+                edit.Type(c);
+            REQUIRE(edit.GetLabel() == "127.000.00[-].001");
+        }
+        REQUIRE(address == "192.168.001.001" && port == "45410");
+        ui::EndpointEntry host(address);
+        for (char c : std::string_view("127.0.0.2\b1"))
+            host.Type(c);
+        host.Apply();
+        REQUIRE(address == "127.000.000.001");
+        ui::EndpointEntry compact(address);
+        for (char c : std::string_view("010002010099"))
+            compact.Type(c);
+        compact.Apply();
+        REQUIRE(address == "010.002.010.099");
+        ui::EndpointEntry pad(address);
+        pad.Move(false);
+        pad.Step(true);
+        pad.Move(true);
+        pad.Step(false);
+        pad.Move(true);
+        pad.Move(true);
+        pad.Move(true);
+        REQUIRE(pad.GetLabel() == "910.[0]02.010.090");
+        pad.Move(false);
+        pad.Step(true);
+        pad.Apply();
+        REQUIRE(address == "911.002.010.090");
+        ui::EndpointEntry number(port);
+        for (char c : std::string_view("8080"))
+            number.Type(c);
+        number.Apply();
+        REQUIRE(port == "08080");
+        ui::EndpointEntry corrected(port);
+        for (char c : std::string_view("45.419\b0"))
+            corrected.Type(c);
+        corrected.Apply();
+        REQUIRE(port == "45410");
     }
 
     /// Seven names on one edge must fit between the corner gauge and the control legend.
@@ -938,6 +987,7 @@ int main()
     REQUIRE(shots.Drive(Magazine::Encode(127), true, rounds) && rounds == 60);
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
     TestCadence();
+    TestEntry();
     TestMarkers();
     TestGrip();
     TestRescue();

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.51 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.52 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -60,6 +60,7 @@ add_library(bMultiplayer SHARED
     src/campaign/Travel.cpp
     src/campaign/TravelSweep.cpp
     src/campaign/WorldEvents.cpp
+    src/ui/EndpointEntry.cpp
     src/ui/HUD.cpp
     src/ui/Lobby.cpp)
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
@@ -100,7 +101,7 @@ endif()
 option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests" ${PROJECT_IS_TOP_LEVEL})
 if(BMULTIPLAYER_BUILD_TESTS)
     enable_testing()
-    add_executable(CampaignNetworkTests tests/NetworkTest.cpp)
+    add_executable(CampaignNetworkTests tests/NetworkTest.cpp src/ui/EndpointEntry.cpp)
     target_link_libraries(CampaignNetworkTests PRIVATE CampaignNetwork)
     add_test(NAME campaign-network COMMAND CampaignNetworkTests)
 endif()

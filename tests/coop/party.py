@@ -246,8 +246,9 @@ class Client:
         subprocess.run(["gamescopectl", "screenshot", str(path)], env=self.env, check=True, timeout=5)
         self.wait(lambda: path.exists() and path.stat().st_size > 100, "save capture", 4)
 
-    def key(self, name, hold=.14):
-        """Press a key or primary mouse button on this game's private X server only."""
+    @contextlib.contextmanager
+    def xinput(self):
+        """Only open this game's private X server for input."""
         assert self.display and self.display.startswith(":") and self.display != ":0"
         lib = ctypes.CDLL("libX11.so.6")
         xtest = ctypes.CDLL("libXtst.so.6")
@@ -256,6 +257,20 @@ class Client:
         if not d:
             raise RuntimeError(f"Private X display {self.display} did not open")
         try:
+            yield lib, xtest, d
+        finally:
+            lib.XCloseDisplay(d)
+
+    def point(self, x, y):
+        """Move the pointer on the 800 by 600 test display."""
+        with self.xinput() as (lib, xtest, d):
+            xtest.XTestFakeMotionEvent(d, -1, x, y, 0)
+            lib.XSync(d, 0)
+        time.sleep(.3)
+
+    def key(self, name, hold=.14):
+        """Press a key or primary mouse button on this game's private X server only."""
+        with self.xinput() as (lib, xtest, d):
             event = xtest.XTestFakeButtonEvent if name == "Mouse1" else xtest.XTestFakeKeyEvent
             code = 1 if name == "Mouse1" else lib.XKeysymToKeycode(d, lib.XStringToKeysym(name.encode()))
             if not code:
@@ -268,8 +283,6 @@ class Client:
                 event(d, code, 0, 0)
                 lib.XSync(d, 0)
             time.sleep(.12)
-        finally:
-            lib.XCloseDisplay(d)
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

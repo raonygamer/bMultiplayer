@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
+#include <multiplayer/ui/EndpointEntry.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/MenuPageScene.hpp>
@@ -32,7 +33,7 @@ namespace multiplayer::ui
         std::string Name;                                ///< Profile name read locally.
         std::string Return;                              ///< Movie to restore on Back.
         std::string Mission;                             ///< Original solo destination.
-        std::string Address = "192.168.1.1";             ///< Last manual address.
+        std::string Address = "192.168.001.001";         ///< Last manual address.
         std::string Port = std::to_string(DefaultPort);  ///< Listening or target port.
         std::string Error;                               ///< Most recent connection error.
 
@@ -95,15 +96,12 @@ namespace multiplayer::ui
         /// @param time Page clock.
         /// @param input Native input including typed decimal digits.
         void Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input) override;
-        /// @return Field at the selected row, or null for an ordinary button.
-        std::string* Field();
 
-        Lobby& lobby;               ///< Mod-owned state.
-        Page current;               ///< Page type.
-        std::size_t cursor = 0;     ///< Digit selected while editing.
-        std::string saved;          ///< Original field, restored on cancel.
-        Callsigns names;            ///< Roster labels matching the in-game HUD.
-        std::vector<Offer> servers; ///< Stable snapshot of the displayed server addresses.
-        float elapsed = 0;          ///< Seconds since the last roster update.
+        Lobby& lobby;                       ///< Mod-owned state.
+        Page current;                       ///< Page type.
+        std::optional<EndpointEntry> entry; ///< Active draft, if a number is selected for editing.
+        Callsigns names;                    ///< Roster labels matching the in-game HUD.
+        std::vector<Offer> servers;         ///< Stable snapshot of the displayed server addresses.
+        float elapsed = 0;                  ///< Seconds since the last roster update.
     };
 }
