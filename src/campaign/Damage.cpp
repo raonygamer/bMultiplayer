@@ -5,6 +5,7 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/black/UnitProp.hpp>
 #include <foundry/black/Weapon.hpp>
 
 #include <algorithm>
@@ -54,7 +55,7 @@ namespace multiplayer::campaign
     }
 
     template <typename Hit>
-    void Damage::Impact(GPointer<Character> body, Hit hit, const Vector4* origin, float power, bool player)
+    void Damage::Impact(GPointer<Character> body, Hit hit, const Vector4* origin, float power, unsigned side)
     {
         if (body && actors.IsRemote(*body))
             return;
@@ -69,14 +70,26 @@ namespace multiplayer::campaign
         if (origin)
             for (unsigned i = 0; i < 3; ++i)
                 direction[i] = body->Position[i] - (*origin)[i];
+        // An object launched by the blast can hit before the victim receives
+        // the queued shock wave. BLACK records the collision immediately
+        // (0x1DFD25, 0x1D605F) and clears the victim's key before the blast.
+        constexpr std::uint8_t Collision = 2;
+        constexpr std::uint8_t Explosion = 4;
+        const bool allied = side == ProjectilePool::Ally && (!origin || origin == &body->Explosion.Origin);
+        const auto owner = allied ? projectiles.GetThrower(*body) : Unassigned;
+        const auto attacker = std::exchange(source, owner);
+        const auto flag = origin ? Explosion : Collision;
+        const auto category = std::exchange(kind, owner == Unassigned ? 0 : flag);
         const auto previous = std::exchange(pending, key);
         hit();
         const bool reported = std::exchange(pending, previous) != key;
         if (!reported && (body->LifeState != Character::Alive || body->Health <= 0))
         {
             auto* world = World::Get();
-            Send(player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
+            Send(side == ProjectilePool::Player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
         }
+        kind = category;
+        source = attacker;
     }
 
     bool Damage::Install(foundry::HookGroup& hooks)
@@ -109,30 +122,24 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Character::Blast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, GPointer<const Vector4> origin, unsigned fifth, unsigned side, unsigned last)
         {
-            const auto owner = body && side == ProjectilePool::Ally && origin.Get() == &body->Explosion.Origin ? projectiles.GetThrower(*body) : Unassigned;
-            const auto previous = std::exchange(source, owner);
-            // Side 1 protects allies but omits the player explosion flag at 0x1DF98D.
-            const auto category = std::exchange(kind, owner != Unassigned ? 4 : 0);
             Impact(body, [&]
             {
                 original(body, first, second, power, origin, fifth, side, last);
-            }, origin.Get(), power, side == ProjectilePool::Player);
-            kind = category;
-            source = previous;
+            }, origin.Get(), power, side);
         });
         hooks.HookFunction(Character::Impact, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float impulse, GPointer<void> object)
         {
             Impact(body, [&]
             {
                 original(body, first, second, impulse, object);
-            }, nullptr, impulse, false);
+            }, nullptr, impulse, object ? object.As<UnitProp>()->ImpactSide : 0);
         });
         hooks.HookFunction(Character::Crush, [this](auto& original, GPointer<Character> body, GPointer<void> object, float impulse)
         {
             Impact(body, [&]
             {
                 original(body, object, impulse);
-            }, nullptr, impulse, false);
+            }, nullptr, impulse, object ? object.As<Character>()->ImpactSide : 0);
         });
         hooks.HookFunction(Character::Die, [this](auto& original, std::uint32_t noise, GPointer<void> manager, GPointer<Character> victim, std::uint32_t part, GPointer<const Vector4> direction, float damage, GPointer<Character> shooter)
         {

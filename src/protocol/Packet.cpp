@@ -85,8 +85,12 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 7)
+        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 8)
             return 0;
+        // Rocket impact is host-only. Three bits identify the shooter, two select
+        // effects, then a launch tag, contact point and direction.
+        if (data[8] == 8)
+            return !data[12] && !(data[11] & 0xE0) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
         // Crossing carries a key at byte 14 and two consecutive world-space points.
         if (data[8] == 7)
             return data[11] && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;

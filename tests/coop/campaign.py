@@ -148,7 +148,7 @@ def main():
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "campaign", "story", "demolition", "black-ops", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad", "squad-story"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
     args = parser.parse_args()
@@ -188,14 +188,14 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
+            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives", "blast-loss", "debris"):
                 level = 0
             elif args.scenario == "grenades":
                 level = 4
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -204,6 +204,8 @@ def main():
                     ready(host, guest)
                     if args.scenario == "link":
                         reconnect(host, guest, link)
+                    elif args.scenario == "blast-loss":
+                        explosives(host, guest, link)
                     elif args.scenario == "crossing":
                         street(host, guest, False, link)
                     elif args.scenario == "silence":
@@ -279,9 +281,9 @@ def main():
             elif args.scenario == "contact":
                 ready(host, guest)
                 contact(host, guest)
-            elif args.scenario == "explosives":
+            elif args.scenario in ("explosives", "debris"):
                 ready(host, guest)
-                explosives(host, guest)
+                explosives(host, guest, debris=args.scenario == "debris")
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)

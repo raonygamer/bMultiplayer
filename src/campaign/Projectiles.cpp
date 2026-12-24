@@ -45,8 +45,15 @@ namespace multiplayer::campaign
             original(pool, grenade);
             exploding = previous;
         });
+        reporting = hooks.HookFunction(Projectile::UpdateRocket, [this](auto& original, GPointer<Projectile> rocket, float delta)
+        {
+            if (Advance(rocket, delta))
+                original(rocket, delta);
+        });
         hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
         {
+            if (!Resolve(pool, rocket, detonate, effect))
+                return;
             const auto previous = std::exchange(exploding, Retire(pool, rocket, true));
             original(pool, rocket, detonate, effect);
             exploding = previous;
@@ -83,7 +90,7 @@ namespace multiplayer::campaign
 
     std::uint8_t Projectiles::GetThrower(const Character& victim) const noexcept
     {
-        if (victim.Type == Character::Player || !victim.Brain || victim.Brain->Index >= blasts.size() || !victim.Explosion.Active)
+        if (victim.Type == Character::Player || !victim.Brain || victim.Brain->Index >= blasts.size() || !victim.Explosion.Active || victim.Explosion.Side != ProjectilePool::Ally)
             return Unassigned;
         const auto& owner = blasts[victim.Brain->Index];
         if (!owner.Participant || owner.Participant != network.GetParticipant(owner.Slot) || network.GetRoom().Mode != Role::Host)
@@ -105,9 +112,16 @@ namespace multiplayer::campaign
         if (free != used.end())
         {
             const auto owners = rocket ? std::span<Owner>(rockets) : std::span<Owner>(grenades);
-            owners[free - used.begin()] = launching;
+            const auto index = free - used.begin();
+            owners[index] = launching;
+            if (rocket)
+            {
+                flights[index] = {};
+                if (reporting && replay && replay->ID() >> 32 == network.GetParticipant(replay->Actor()))
+                    flights[index] = RocketFlight(replay->Actor(), replay->ID());
+            }
         }
-        if (applying)
+        if (replay)
             return true;
         if (side != ProjectilePool::Player)
         {
@@ -127,6 +141,16 @@ namespace multiplayer::campaign
                 shot.Transform[i][3] = i == 3 ? 1.f : 0.f;
             shot.Velocity[3] = 0;
             Event event(Operation::Projectile);
+            if (rocket && reporting)
+            {
+                const auto* host = network.GetPlayer(0);
+                if (host && (host->Stance & Player::ImpactReports))
+                {
+                    const auto id = (std::uint64_t{ network.GetParticipant(room.Local) } << 32) | ++sequence;
+                    flights[free - used.begin()] = RocketFlight(room.Local, id);
+                    protocol::Write(event.Data, 10, id);
+                }
+            }
             protocol::Write(event.Data, Event::Short, shot);
             events.Post(event);
         }
@@ -139,6 +163,9 @@ namespace multiplayer::campaign
         const auto shot = protocol::Read<Launch>(event.Data, Event::Short);
         const auto pool = *ProjectilePool::Current;
         if (!pool || !shooter || shooter->Unit != local.Unit || shooter->Level != local.Level || !shot.Matches(*shooter, event.Actor()))
+            return false;
+        const auto used = shot.Type == Launch::Kind::Rocket ? std::span<const std::uint8_t>(pool->Rockets) : std::span<const std::uint8_t>(pool->Grenades);
+        if (std::ranges::find(used, 0) == used.end())
             return false;
         if (!arguments)
         {
@@ -154,7 +181,7 @@ namespace multiplayer::campaign
         const auto side = shot.Side == ProjectilePool::Player ? ProjectilePool::Ally : shot.Side;
         if (event.Actor() && shot.Side == ProjectilePool::Player && network.GetRoom().Mode == Role::Host)
             launching = { network.GetParticipant(event.Actor()), event.Actor(), shooter->Load };
-        applying = true;
+        replay = &event;
         switch (shot.Type)
         {
         case Launch::Kind::Launcher:
@@ -169,7 +196,7 @@ namespace multiplayer::campaign
             playerRocket = false;
             break;
         }
-        applying = false;
+        replay = nullptr;
         launching = {};
         return true;
     }

@@ -26,6 +26,7 @@ namespace multiplayer::campaign
     {
         objectives.Prepare(local);
         events.Prepare(local);
+        projectiles.Prepare(local);
         scenery.Prepare(local);
         travel.Prepare(local);
     }
@@ -68,6 +69,9 @@ namespace multiplayer::campaign
                 case Operation::Projectile:
                     if (projectiles.Apply(event, local) && room.Mode == Role::Host)
                         events.Post(event, true);
+                    break;
+                case Operation::RocketImpact:
+                    projectiles.Confirm(event);
                     break;
                 case Operation::Crossing:
                     travel.Revisit(event, *world);

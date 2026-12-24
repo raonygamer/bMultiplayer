@@ -4,6 +4,7 @@
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
+#include <multiplayer/campaign/RocketFlight.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/campaign/Volume.hpp>
@@ -402,6 +403,69 @@ namespace
         REQUIRE(!gate.Continuous(after, { 0, 0, -7 }));
     }
 
+    /// Local hit, late launch, native slot reuse, packet loss and reordered host verdicts.
+    void TestRockets()
+    {
+        using campaign::Event;
+        using campaign::RocketContact;
+        using campaign::RocketFlight;
+        using Step = RocketFlight::Step;
+        constexpr std::uint64_t Tag = 0x134722BA00000402;
+        constexpr RocketContact Local{ { 5, 0, -2 }, { 0, 1, 0 }, true, false };
+        constexpr RocketContact Host{ { 6, 1, -2 }, { -1, 0, 0 }, true, true };
+        constexpr std::array<float, 4> Velocity{ 30, 0, 0, 0 };
+        const auto event = RocketFlight(7, Tag).Report(Host);
+        REQUIRE(!event.Actor() && event.ID() == Tag);
+        RocketFlight early(7, Tag);
+        REQUIRE(early.Update({}, Velocity, .04f) == Step::Advance);
+        REQUIRE(!early.Stop(Local));
+        REQUIRE(early.Update({}, Velocity, .04f) == Step::Hold);
+        REQUIRE(!early.Stop(Host) && early.Result().Position == Local.Position);
+        REQUIRE(early.Confirm(event));
+        REQUIRE(early.Result().Position == Host.Position && early.Result().Direction == Host.Direction);
+        REQUIRE(early.Result().Alternate && early.Result().Detonate);
+        REQUIRE(early.Update({}, Velocity, .04f) == Step::Finish);
+        REQUIRE(!early.Confirm(event));
+        REQUIRE(!RocketFlight(1, Tag).Confirm(event));
+        REQUIRE(!RocketFlight(7, Tag + 1).Confirm(event));
+        REQUIRE(!RocketFlight(7, Tag + (1ull << 32)).Confirm(event));
+        REQUIRE(!RocketFlight().Active());
+
+        RocketFlight late(7, Tag);
+        REQUIRE(late.Confirm(event));
+        REQUIRE(late.Update({}, Velocity, .04f) == Step::Advance);
+        REQUIRE(late.Update({ 5, 0, 0, 1 }, Velocity, .04f) == Step::Finish);
+        REQUIRE(late.Stop(Local) && late.Result().Direction == Host.Direction);
+        RocketFlight lost(7, Tag);
+        REQUIRE(!lost.Stop(Local));
+        for (unsigned i = 0; i < 3; ++i)
+            REQUIRE(lost.Update({}, Velocity, .1f) == Step::Hold);
+        REQUIRE(lost.Update({}, Velocity, .1f) == Step::Finish);
+        REQUIRE(lost.Result().Position == Local.Position && !lost.Result().Alternate);
+
+        std::array<std::uint8_t, 4 + Event::Short> wire = {};
+        std::copy_n(event.Data.begin(), Event::Short, wire.begin() + 4);
+        REQUIRE(RecordSize(Kind::World, wire) == wire.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(wire).first(wire.size() - 1)));
+        for (unsigned i = 22; i < wire.size(); i += 4)
+        {
+            auto invalid = wire;
+            Write(invalid, i, 0x7FC00000u);
+            REQUIRE(!RecordSize(Kind::World, invalid));
+        }
+        wire[12] = 1;
+        REQUIRE(!RecordSize(Kind::World, wire));
+        wire[12] = 0;
+        wire[11] = 32;
+        REQUIRE(!RecordSize(Kind::World, wire));
+        wire[11] = 0;
+        Write(wire, 14, std::uint64_t{});
+        REQUIRE(!RecordSize(Kind::World, wire));
+        auto invalid = event;
+        Write(invalid.Data, 18, 33000.f);
+        REQUIRE(!RocketFlight(7, Tag).Confirm(invalid));
+    }
+
     /// A delayed death cannot kill the same spawn on a retry or score on another peer.
     void TestDestinations()
     {
@@ -424,7 +488,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing })
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing, Operation::RocketImpact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -879,6 +943,7 @@ int main()
     TestShot();
     TestWire();
     TestLaunch();
+    TestRockets();
     TestAge();
     TestDelivery();
     TestPausedShots();

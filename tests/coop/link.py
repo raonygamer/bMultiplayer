@@ -22,6 +22,7 @@ class Link:
         self.thread = threading.Thread(target=self.forward)
         self.error = None
         self.block = None
+        self.impacts = set()
         self.dropped = self.duplicates = self.filtered = 0
 
     def __enter__(self):
@@ -46,6 +47,14 @@ class Link:
                     _, target, data = heapq.heappop(pending)
                     # BKCO v19's kind is byte 6. Block a stream independently
                     # of the session's state and membership traffic.
+                    if target == self.guest and data[6] == 6:
+                        # The world stream batches 46-byte records, except for launches.
+                        offset = 28
+                        for _ in range(data[24]):
+                            kind = data[offset + 8]
+                            if kind == 8:
+                                self.impacts.add(data[offset + 14:offset + 22])
+                            offset += 138 if kind == 3 else 46
                     if self.block == "both":
                         self.filtered += 1
                         continue

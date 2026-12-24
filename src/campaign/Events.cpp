@@ -61,6 +61,8 @@ namespace multiplayer::campaign
             if (slot == room.Local || slot == event.Actor() || (slot && room.Mode != Role::Host))
                 continue;
             const auto* peer = network.GetPlayer(slot);
+            if (event.Type() == Operation::RocketImpact && (!peer || !(peer->Stance & Player::ImpactReports)))
+                continue;
             if (peer && peer->Ready && peer->Level == local->Level)
                 event.Address(slot, peer->Load);
             else
@@ -116,7 +118,7 @@ namespace multiplayer::campaign
                 continue;
             if (!source && event.Type() == Operation::Crossing)
                 continue;
-            if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow))
+            if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow || event.Type() == Operation::RocketImpact))
                 continue;
             return true;
         }

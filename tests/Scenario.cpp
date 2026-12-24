@@ -362,6 +362,7 @@ namespace multiplayer::tests
         result["animation"] = body.FireRequest;
         result["kills"] = kills;
         result["explosive_kills"] = blasts;
+        result["collision_kills"] = collisions;
         result["player"] = body.Object.ID();
         result["position"] = body.Position;
         result["hud"] = foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown();
@@ -399,6 +400,15 @@ namespace multiplayer::tests
             ++rockets;
             original(pool, side, matrix, velocity, trail);
         });
+        hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        {
+            if (rocket && detonate)
+            {
+                ++detonated;
+                impact = rocket->Position;
+            }
+            original(pool, rocket, detonate, effect);
+        });
         hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
         {
             ++detonated;
@@ -408,6 +418,8 @@ namespace multiplayer::tests
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
             ++kills;
+            if (score && (score->KillFlags & 2))
+                ++collisions;
             if (score && (score->KillFlags & 4))
                 ++blasts;
             original(score);

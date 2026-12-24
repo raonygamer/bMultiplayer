@@ -7,13 +7,14 @@ namespace multiplayer::campaign
     /// Reliable BKCO world operations.
     enum class Operation : std::uint8_t
     {
-        Death = 1,  ///< Host-confirmed death.
-        Prop,       ///< Destroyed scenery.
-        Projectile, ///< Launched grenade or rocket.
-        Melee,      ///< Guest strike.
-        Flow,       ///< Mission outcome.
-        Objective,  ///< Secondary objective collected.
-        Crossing,   ///< Guest step through a shared one-shot area.
+        Death = 1,    ///< Host-confirmed death.
+        Prop,         ///< Destroyed scenery.
+        Projectile,   ///< Launched grenade or rocket.
+        Melee,        ///< Guest strike.
+        Flow,         ///< Mission outcome.
+        Objective,    ///< Secondary objective collected.
+        Crossing,     ///< Guest step through a shared one-shot area.
+        RocketImpact, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.

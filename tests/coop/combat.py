@@ -57,7 +57,7 @@ def launch(shooter, observers, weapon, *, close=False):
     for c in clients:
         c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
         assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
-    if not weapon:
+    if not weapon or rocket:
         impact(clients, before, category)
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
 
@@ -102,35 +102,80 @@ def enemies(client):
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
 
 
-def explosives(host, guest):
+def explosives(host, guest, link=None, *, debris=False):
     """Only the firing player gets credit, even when the host reuses a guest rocket's slot."""
     guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),
                "load the opening patrol", 12)
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-    for shooter, expected in ((guest, (0, 1)), (host, (1, 0))):
+    heading = host.call("mission")["camera"]["heading"]
+    for index, shooter in enumerate((guest, guest if debris else host)):
+        if debris and index:
+            # Shoot the next enemy beside the first falling body. Its collision can
+            # take the kill before the second blast reaches the new target.
+            position = host.probe()["position"][:3]
+            x, y, z = guest.probe()["position"][:3]
+            host.move([x + .5, y, z + 1])
+            guest.move(position, heading)
+            time.sleep(.5)
         assert shooter.call("player", action="weapon", weapon="BG1_RPG", rounds=1)["ok"]
-        time.sleep(3.5)
-        if shooter is guest:
-            guest.look(host.call("mission")["camera"]["heading"])
+
+        def armed():
+            player = shooter.call("mission")["player"]
+            return (player["weapon"] == "BG1_RPG" and not player["switching"]
+                    and shooter.probe().get("weapon_state") == 0)
+
+        shooter.wait(armed, "finish equipping the rocket launcher", 8)
+        # A level shot can pass above a crouching enemy and hit the far wall.
+        # Aim at the torso while leaving the target's feet on the pavement.
+        shooter.look(heading, -.095)
         actors = enemies(host)
         target = max(actors, key=lambda key: actors[key]["position"][2])
         position = shooter.probe()["position"]
         direction = shooter.call("mission")["camera"]["forward"]
-        point = [position[i] + direction[i] * 8 for i in range(3)]
+        distance = 8 if debris else (7.5, 5)[index]
+        point = [position[0] + direction[0] * distance, position[1], position[2] + direction[2] * distance]
         assert host.call("enemy", action="move", slot=actors[target]["slot"], position=point,
                          heading=math.pi)["ok"]
-        time.sleep(.8)
-        assert target in enemies(host) and target in enemies(guest)
+        clients = (host, guest)
+        for client in clients:
+            client.wait(lambda: target in (live := enemies(client))
+                        and math.dist(point, live[target]["position"][:3]) < .15,
+                        "position the rocket target", 4)
+        time.sleep(.8)  # Let the teleported character's collision proxy settle on both peers.
         before = host.probe(), guest.probe()
-        shooter.key("Mouse1", .2)
+        ordnance = {client: client.probe("ordnance") for client in clients}
+        blocked = link and shooter is guest
+        if blocked:
+            link.block = "world"
+        shooter.key("Mouse1", .34)
+        for client in clients:
+            client.wait(lambda: client.probe("ordnance")["detonated"] > ordnance[client]["detonated"],
+                        f"detonate {shooter.name}'s rocket", 4)
+        if blocked:
+            assert link.filtered and len(link.impacts) == 1
+            assert not guest.probe().get("projectiles")
+            print("Guest retired the rocket with the host reply held back", flush=True)
+            link.block = None
+        else:
+            impact(clients, ordnance, "rockets")
+        location = shooter.probe("ordnance")["impact"][:3]
+        assert math.dist(location, point) < 1.5, (shooter.name, point, location)
         shooter.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                      "apply rocket damage on both machines", 5)
         time.sleep(.45)
+        if link:
+            assert len(link.impacts) == (1 if blocked else 2)
+            for client in clients:
+                assert client.probe("ordnance")["detonated"] == ordnance[client]["detonated"] + 1
         after = host.probe(), guest.probe()
-        for field in ("kills", "explosive_kills"):
-            counts = tuple(end[field] - start[field] for start, end in zip(before, after))
-            assert counts == expected, (shooter.name, field, counts)
-        print(f"{shooter.name} received the only credit for the rocket", flush=True)
+        def scores(field):
+            return tuple(end[field] - start[field] for start, end in zip(before, after))
+
+        expected = (0, 1) if shooter is guest else (1, 0)
+        assert scores("kills") == expected, (shooter.name, scores("kills"))
+        category = "collision_kills" if debris and scores("collision_kills")[1] else "explosive_kills"
+        assert scores(category) == expected, (shooter.name, category, scores(category))
+        print(f"{shooter.name} received the only credit for the rocket ({category})", flush=True)
 
 
 def pressure(host, guest):

@@ -73,6 +73,7 @@ namespace multiplayer
         static constexpr std::uint8_t Reloading = 16;                                    ///< Changing the magazine or feeding shells.
         static constexpr std::uint8_t Throwing = 32;                                     ///< Grenade animation.
         static constexpr std::uint8_t Striking = 64;                                     ///< Close attack animation.
+        static constexpr std::uint8_t ImpactReports = 128;                               ///< Accept host-confirmed rocket impacts.
         static constexpr std::uint8_t Action = Firing | Reloading | Throwing | Striking; ///< Mutually exclusive visual requests.
 
         std::array<char, 64> Name = {};  ///< Null terminated nickname.
@@ -80,7 +81,7 @@ namespace multiplayer
         std::uint8_t Level = 0;          ///< Disc level.
         std::uint8_t Load = 0;           ///< Mission generation, including retries.
         std::uint8_t LoadLevel = 0;      ///< Most recent level loaded.
-        std::uint8_t Stance = 0;         ///< Stance, interaction, suppressor and at most one Action bit.
+        std::uint8_t Stance = 0;         ///< Stance, interaction, suppressor, capabilities and at most one Action bit.
         std::uint8_t Unit = 0;           ///< Current streaming unit.
         std::uint8_t NextActive = 0;     ///< Adjacent buffer active.
         std::uint8_t Waiting = 0;        ///< Requested unit.

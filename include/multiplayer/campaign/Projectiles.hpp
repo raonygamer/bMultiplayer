@@ -3,6 +3,7 @@
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/RocketFlight.hpp>
 
 #include <foundry/black/ProjectilePool.hpp>
 
@@ -20,6 +21,12 @@ namespace multiplayer::campaign
         /// @param hooks Registration group owned by bFoundry.
         /// @return Whether the launch functions resolved.
         bool Install(foundry::HookGroup& hooks);
+
+        /// @param local Sample to advertise impact support and identify mission changes.
+        void Prepare(Player& local);
+
+        /// @param event Host result for a launch in this mission.
+        void Confirm(const Event& event);
 
         /// @param event Received projectile record.
         /// @param local Current campaign sample.
@@ -45,6 +52,23 @@ namespace multiplayer::campaign
         /// @return Ownership to transfer to the victims before BLACK reuses the projectile slot.
         Owner Retire(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket) noexcept;
 
+        /// @param pool Active projectile allocator.
+        /// @param rocket Native rocket pointer.
+        /// @return Network flight bound to this slot or null outside the active pool.
+        RocketFlight* Flight(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> rocket) noexcept;
+
+        /// @param rocket Rocket being updated.
+        /// @param delta Simulation time for this update.
+        /// @return Whether BLACK should run its normal trajectory code.
+        bool Advance(foundry::GPointer<black::Projectile> rocket, float delta);
+
+        /// @param pool Native rocket allocator.
+        /// @param rocket Rocket being retired.
+        /// @param detonate Native blast flag, corrected to match the host.
+        /// @param effect Native effect selector, corrected to match the host.
+        /// @return Whether to retire the object on this frame.
+        bool Resolve(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> rocket, unsigned& detonate, unsigned& effect);
+
         /// Transform and velocity must be 16-byte aligned for BLACK's movaps loads.
         struct Arguments
         {
@@ -67,10 +91,15 @@ namespace multiplayer::campaign
         foundry::GPointer<Arguments> arguments;                                                        ///< One reusable title allocation.
         std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Grenades)>> grenades = {}; ///< Attribution by native grenade slot.
         std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Rockets)>> rockets = {};   ///< Attribution by native rocket slot.
+        std::array<RocketFlight, std::tuple_size_v<decltype(rockets)>> flights;                        ///< Confirmations are correlated by tag, never a network slot index.
+        std::uint32_t sequence = 0;                                                                    ///< Monotonic local rocket number across native slot reuse.
+        std::uint32_t participant = 0;                                                                 ///< Owner of the current campaign.
+        std::uint8_t load = 0;                                                                         ///< Local mission generation.
+        bool reporting = false;                                                                        ///< Whether the title exposes the flight update.
         Owner launching;                                                                               ///< Current guest replay during the native allocation.
         Owner exploding;                                                                               ///< Current projectile while BLACK schedules delayed damage.
         std::array<Owner, std::tuple_size_v<decltype(black::AIManager::Brains)>> blasts = {};          ///< Source of each mission actor's queued blast.
-        bool applying = false;                                                                         ///< Prevent echoing a remote projectile.
+        const Event* replay = nullptr;                                                                 ///< Prevent echoing a remote projectile.
         bool playerRocket = false;                                                                     ///< Override only the AI trajectory of a guest's RPG.
     };
 }

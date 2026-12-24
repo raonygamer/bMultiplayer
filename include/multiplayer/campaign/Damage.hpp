@@ -46,9 +46,9 @@ namespace multiplayer::campaign
         /// @param hit Apply the original blast, collision or crush.
         /// @param origin Centre of an explosion, when known.
         /// @param power Native damage or impulse.
-        /// @param player Whether this was a local player's hit.
+        /// @param side The team that triggered the blast or moved the collider.
         template <typename Hit>
-        void Impact(foundry::GPointer<black::Character> body, Hit hit, const black::Vector4* origin, float power, bool player);
+        void Impact(foundry::GPointer<black::Character> body, Hit hit, const black::Vector4* origin, float power, unsigned side);
 
         /// @return Owner of a partner strike or bullet currently in the damage handler.
         std::uint8_t GetAttacker() const noexcept;
