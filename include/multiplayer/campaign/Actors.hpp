@@ -46,6 +46,9 @@ namespace multiplayer::campaign
         /// @param local Current player sample.
         /// @param now Monotonic time in milliseconds.
         void Update(const Player& local, std::uint64_t now);
+        /// Clears the previous incarnation before an out-of-order pose can recreate a casualty.
+        /// @param key Confirmed victim.
+        void Retire(Identity key) noexcept;
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
@@ -76,6 +79,11 @@ namespace multiplayer::campaign
         /// @param yaw Heading in degrees for large displacements.
         /// @param delta Seconds since the last simulation update.
         void Move(black::Character& body, Vector feet, float yaw, float delta);
+        /// Hands the guest's characters back to the local AI after a disconnect.
+        void Restore();
+        /// @param world Ready world with a fresh snapshot.
+        /// @param now Monotonic receive time.
+        void Reconcile(black::World& world, std::uint64_t now);
         /// Sends native AI poses once per network sample.
         void Send();
         /// @param world Current world.
@@ -93,6 +101,20 @@ namespace multiplayer::campaign
             std::uint8_t Weapon = 0;                  ///< Last model selected.
         };
 
+        /// State saved while a native brain follows the host.
+        struct Control
+        {
+            Identity Key = {};                        ///< Protects against reuse of a brain by another spawn.
+            foundry::GPointer<black::Character> Body; ///< Original character.
+            std::uint64_t Missing = 0;                ///< First confirmed absence from a complete snapshot.
+            std::uint8_t Kinematic = 0;               ///< Controller mode before admission.
+        };
+
+        std::array<Control, 16> controls = {};                      ///< Indexed by native brain slot.
+        std::array<Identity, 16> retired = {};                      ///< Suppress resurrection by packets already in flight.
+        std::size_t nextRetired = 0;                                ///< Next death entry.
+        std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
+        bool following = false;                                     ///< Host has supplied a complete snapshot for this unit.
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.

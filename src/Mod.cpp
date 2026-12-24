@@ -65,7 +65,7 @@ namespace multiplayer
             /// Services packets on the title thread, including in the front end.
             void Update()
             {
-                if (Network.GetRoom().Mode == Role::Offline)
+                if (Network.GetRoom().Mode == Role::Offline && !members)
                     return;
                 using namespace std::chrono;
                 const auto now = static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());

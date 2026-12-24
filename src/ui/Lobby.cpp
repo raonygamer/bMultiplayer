@@ -289,10 +289,21 @@ namespace multiplayer::ui
     void LobbyScene::Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input)
     {
         MenuPageScene::Update(time, input);
+        if (saved.empty() && WantsText() && !input.Held(foundry::ui::scene::MenuAction::Confirm))
+            SetWantsText(false);
         if (!saved.empty())
         {
             if (auto* field = Field())
                 for (auto c : input.GetText())
+                {
+                    // During text entry the keyboard delivers Enter as text.
+                    // Keep it captured until release to avoid reopening the field.
+                    if (c == U'\r')
+                    {
+                        saved.clear();
+                        Refresh();
+                        break;
+                    }
                     if (c >= '0' && c <= '9')
                     {
                         (*field)[cursor] = static_cast<char>(c);
@@ -303,6 +314,7 @@ namespace multiplayer::ui
                         while ((*field)[cursor] == '.');
                         Refresh();
                     }
+                }
         }
         if (current != Page::Browse && current != Page::Room)
             return;

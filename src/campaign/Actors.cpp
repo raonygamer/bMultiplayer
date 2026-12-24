@@ -101,7 +101,7 @@ namespace multiplayer::campaign
 
     bool Actors::IsFollowing() const noexcept
     {
-        return active && network.GetRoom().Mode == Role::Guest && network.GetPlayer(0);
+        return active && following && network.GetRoom().Mode == Role::Guest && network.GetPlayer(0);
     }
 
     bool Actors::Install(foundry::HookGroup& hooks)
@@ -109,6 +109,20 @@ namespace multiplayer::campaign
         if (!AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
             !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
             return false;
+        if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
+            return false;
+        hooks.HookFunction(CharacterPool::MakeRoom, [this](auto& original, GPointer<CharacterPool> pool)
+        {
+            if (!original(pool))
+                return false;
+            const auto* manager = active ? AIManager::Get() : nullptr;
+            return !manager || Free(*manager) != 0;
+        });
+        hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
+        {
+            if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
+                original(point);
+        });
         hooks.HookFunction(AIBrain::Think, [this](auto& original, GPointer<AIBrain> brain)
         {
             if (!active || !brain || !brain->IsRunning() || brain->Remove || brain->Body->LifeState != Character::Alive || !Drive(*brain))
@@ -241,6 +255,14 @@ namespace multiplayer::campaign
             state = {};
             return;
         }
+        if (!body)
+        {
+            if (auto* existing = Find(Name(slot)); existing && existing->LifeState == Character::Alive)
+            {
+                state.Body = GPointer<Character>::Of(existing);
+                body = existing;
+            }
+        }
         if (!body && now >= state.Retry)
         {
             state.Retry = now + 1000;
@@ -286,6 +308,11 @@ namespace multiplayer::campaign
         }
         else if (IsFollowing() && key != Identity{})
         {
+            if (brain.Index >= controls.size())
+                return false;
+            auto& control = controls[brain.Index];
+            if (control.Key != key || control.Body != brain.Body)
+                control = { key, brain.Body, 0, body.Kinematic };
             const auto* pose = Lookup(key);
             brain.Fire = pose && pose->Fire;
             brain.Melee = pose && (pose->Actions & 1);
@@ -312,6 +339,9 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
+            following = false;
+            controls = {};
+            retired = {};
             active = false;
             partners = {};
             count = 0;
@@ -319,22 +349,28 @@ namespace multiplayer::campaign
         }
         if (world->Transition)
             return;
+        if (room.Mode != Role::Guest && following)
+            Restore();
         if (!active || local.Load != load)
         {
             partners = {};
             count = 0;
+            following = false;
+            controls = {};
+            retired = {};
             load = local.Load;
         }
         active = true;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
             if (slot != room.Local && (partners[slot].Body || (room.Members & (1 << slot))))
                 Track(*world, slot, network.GetPlayer(slot), now);
+        active = room.Mode == Role::Host || room.Mode == Role::Guest;
         if (room.Mode == Role::Host && room.Members != 1 && now >= nextSend)
         {
             Send();
             nextSend = now + 33;
         }
-        if (IsFollowing())
+        if (room.Mode == Role::Guest)
             Receive(*world, now);
         else
             count = 0;

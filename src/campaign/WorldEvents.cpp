@@ -73,6 +73,7 @@ namespace multiplayer::campaign
         const auto key = Read<Identity>(record, 10);
         if (Actors::IsPartner(key) || !*Character::DeathManager)
             return;
+        actors.Retire(key);
         auto* body = Actors::Find(key);
         if (!body || body->LifeState != Character::Alive)
             return;
@@ -90,7 +91,10 @@ namespace multiplayer::campaign
             ray = GPointer<Vector4>((block.GetAddress() + 15) & ~15u);
         }
         *ray = vector;
-        const auto power = std::clamp(Read<float>(record, 38), 1.f, 10000.f);
+        const auto damage = Read<float>(record, 38);
+        if (!std::isfinite(damage))
+            return;
+        const auto power = std::clamp(damage, 1.f, 10000.f);
         const auto noise = record[21] < 12 ? record[21] : 0;
         const auto part = record[7] < 16 ? record[7] : 0;
         applying = true;
