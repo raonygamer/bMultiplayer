@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run native campaign scenarios using disposable copies of an existing player profile."""
+"""Run native campaign scenarios using disposable player profiles."""
 
 import argparse
 import math
@@ -11,12 +11,12 @@ from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host, silence
-from lobby import idle, lobby, press, regroup, revision
+from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results, street
 from scenery import scenery
-from squad import squad, squad_story, team_rescue
-from story import black_ops, campaign, story
+from squad import full_room, squad, squad_story, team_rescue
+from story import black_ops, campaign, first_run, story
 from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
@@ -149,8 +149,15 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "campaign", "story", "demolition", "black-ops", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad", "squad-story"), default="recovery")
+    scenarios = (
+        "recovery", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision",
+        "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike",
+        "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery",
+        "compound", "travel", "campaign", "first-run", "story", "demolition", "black-ops", "street",
+        "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
+        "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
+    )
+    parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
     args = parser.parse_args()
     if not __debug__:
@@ -165,8 +172,17 @@ def main():
                     parser.error("--scenario revision requires --other-game with the other release")
                 revision(party, args.other_game.resolve())
                 return
+            if args.scenario == "first-run":
+                first_run(party, ready)
+                return
             if args.scenario == "campaign":
                 campaign(party, ready)
+                return
+            if args.scenario == "full-room":
+                full_room(party, ready)
+                return
+            if args.scenario == "configured":
+                configured(party)
                 return
             if args.scenario == "idle":
                 idle(party)

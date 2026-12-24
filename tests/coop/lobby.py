@@ -77,16 +77,21 @@ def start_mission(host, guest):
     assert host.probe()["level"] == guest.probe()["level"]
 
 
-def create(party):
+def host_room(host, port=None):
     """Host a campaign using the native room editor."""
-    host = party.add("Host", host=True, lobby=True)
     open_lobby(host)
     press(host, "Return")
-    time.sleep(1.4)
+    time.sleep(1.6)
+    if port is not None:
+        press(host, "Return", *f"{port:05d}", "Return")
     press(host, "Down", "Return")
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
-    assert host.probe("lobby")["port"] == 45410
+    assert host.probe("lobby")["port"] == (port or 45410)
 
+
+def create(party):
+    host = party.add("Host", host=True, lobby=True)
+    host_room(host)
     return host
 
 
@@ -108,10 +113,13 @@ def revision(party, other):
     print("Different release identified on LAN and direct join, seat free, stale response expired", flush=True)
 
 
-def direct(guest):
+def direct(guest, port=None):
     """Enter the loopback address with the keyboard."""
-    time.sleep(1.6)
-    press(guest, "Return", *"127000000001", "Return", "Down", "Down", "Return")
+    time.sleep(1.8)
+    press(guest, "Return", *"127000000001", "Return", "Down")
+    if port is not None:
+        press(guest, "Return", *f"{port:05d}", "Return")
+    press(guest, "Down", "Return")
 
 
 def discover(party):
@@ -130,9 +138,8 @@ def discover(party):
     return host, guest
 
 
-def idle(party):
-    """Waiting for a partner must not launch the title's idle film."""
-    host, guest = discover(party)
+def wait_for_host(host, guest):
+    """Hold both players past the title's idle film timer."""
     deadline = time.monotonic() + 55
     while time.monotonic() < deadline:
         for client in (host, guest):
@@ -140,6 +147,24 @@ def idle(party):
             assert current.lower().startswith("blacktitlemenu"), (client.name, current)
             assert client.probe()["members"] == 3
         time.sleep(1)
+
+
+def configured(party):
+    """A session from disk goes straight to the room after selecting a profile."""
+    host = party.add("Host", host=True)
+    guest = party.add("Guest")
+    for client in (host, guest):
+        client.boot()
+        client.wait(lambda: client.probe()["members"] == 3, "meet in the configured room")
+    wait_for_host(host, guest)
+    start_mission(host, guest)
+    print("Configured players waited past the demo and loaded together", flush=True)
+
+
+def idle(party):
+    """An open room suppresses the idle film until the player leaves."""
+    host, guest = discover(party)
+    wait_for_host(host, guest)
     press(guest, "Return")
     host.wait(lambda: host.probe()["members"] == 1, "release the guest", 6)
     time.sleep(2)

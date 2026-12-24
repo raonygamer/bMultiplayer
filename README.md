@@ -22,7 +22,7 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
 ```
 
-Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
+Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
 
 ## Scope
 
@@ -40,7 +40,7 @@ Hand grenades, launcher rounds and rockets use each game’s native projectile p
 
 ## Live campaign tests
 
-Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. It copies an existing player profile, uses private displays and defaults to loopback. The opt-in `--scenario lobby` test exercises the real title, LAN browser, direct address editor, leave, rejoin and mission selection. Run it alone on an isolated network with port 45410 free. It binds the host to all interfaces and broadcasts like a player hosting from the menu. It needs a profile with a mission to continue.
+Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Tests use private displays, disposable storage and loopback by default. The native menu tests host on all IPv4 interfaces. Run these on an isolated network. The `lobby` test uses the title menu, LAN browser, address editor and mission selector. Use a profile with a mission to continue.
 
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
@@ -56,6 +56,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 
 | Campaign | What the test checks |
 | --- | --- |
+| `first-run` | Use two empty profiles, connect by address on a custom port, finish Veblensk and restart each copy to verify its own save. Allow about five minutes for the opening credits and the mission. |
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
 | `story` | Finish one mission. Treneska runs its three defence waves. Spetriniv starts the final objective in the adjoining unit and goes through the ending movie and credits. |
 | `travel` | Cross the native streaming doors with alternating leaders. Check both resident units at the finale. |
@@ -70,8 +71,9 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 
 | Room and recovery | What the test checks |
 | --- | --- |
-| `lobby`, `idle` | Navigate the native title and room menus. Wait past the demo timer, then check that the demo returns after leaving. |
+| `lobby`, `idle`, `configured` | Enter through the native title menu or a session file. Wait past the demo timer, then check that the host can launch and the demo returns after leaving. |
 | `revision` | Supply `--other-game /path/to/other-release.iso`. A different retail release stays visible on LAN, cannot take a seat and gets a reason on direct join. |
+| `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
 | `squad` | Start eight copies and a ninth waiting player. Check 16 enemies, 23 physics registrations, landing positions, departures and slot reuse. |
 | `squad-story` | Finish Foundry with eight players. Vary the last player at each door and verify all eight saves. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
@@ -83,7 +85,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `replacement` | Restart the host on the same port while a guest is down. |
 | `collection`, `crossing` | Collect intel or enter and leave the exit during an outage. Verify the recovered event and check the intel with a fresh profile. |
 
-Run only one of `campaign`, `lobby`, `idle` and `revision` at a time. All four use the default LAN port.
+Run only one of `campaign`, `lobby`, `idle` and `revision` at a time. All four use LAN discovery on UDP port 45410. The `first-run` and `full-room` tests host through the menu on an available port and connect over loopback.
 
 | Combat | What the test checks |
 | --- | --- |
@@ -96,7 +98,7 @@ Run only one of `campaign`, `lobby`, `idle` and `revision` at a time. All four u
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.50`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.51`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 Use [PartnerSlot and IsPartner](include/multiplayer/Partner.hpp) with a character’s script key to distinguish squadmates from AI. A mission may reuse an enemy model for a partner. GetParticipant identifies the current occupant of the returned slot.
 

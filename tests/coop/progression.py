@@ -55,11 +55,19 @@ def leave(host, guest, failed=False):
 
 def save(client):
     """Confirm results and leave the title's own save flow intact."""
-    for _ in range(16):
+    first = not any((client.root / "storage").rglob("Profile"))
+    prompts = ("memcardmessage", "VirtualKeyboard", "memcardslots")
+    for _ in range(28 if first else 16):
         current = page(client)
         if current.lower().startswith("blacktitlemenu") or current == "MissionModeSelect" or client.call("mission").get("mission"):
             return
-        if current.startswith(("Results", "Unlocks")):
+        if first and current in prompts:
+            # Take the default callsign and the first empty slot. Do not
+            # confirm memory card prompts on an existing profile.
+            time.sleep(1.7)
+            if page(client) == current:
+                press(client, "Return")
+        elif current.startswith(("Results", "Unlocks")):
             client.key("Return")
         time.sleep(.8)
     raise AssertionError(f"{client.name} did not finish saving on {page(client)}")

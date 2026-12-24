@@ -44,6 +44,11 @@ namespace multiplayer::ui
             if (!destination)
                 return;
             Mission = destination->Page;
+            // A session can already exist at profile selection or when the
+            // host backs out of the mission list. Keep the idle film from
+            // taking over while guests wait for the host's first load.
+            const auto role = Network.GetRoom().Mode;
+            returning = role == Role::Host || role == Role::Guest;
             original->Action = MenuCallback([this](black::FrontEnd& frontEnd)
             {
                 Network.Stop();
@@ -181,10 +186,14 @@ namespace multiplayer::ui
             add(destination == Page::Host ? "CREATE" : "CONNECT");
             break;
         case Page::Room:
+            // The host has four controls and eight seats. The read-only seats
+            // cannot take focus to scroll the last player into view.
+            design.RowPitch = 21.f;
             if (state.Network.GetRoom().Mode == Role::Host)
                 add("SELECT MISSION");
             add("LEAVE SERVER");
             add("STATUS");
+            add("PLAYERS");
             for (unsigned i = 0; i < Capacity; ++i)
                 add(i ? std::format("PLAYER {}", i + 1) : "HOST");
             break;
@@ -298,14 +307,15 @@ namespace multiplayer::ui
                 SetValue(base, std::string(Admission(room.Error)), false);
             else
                 SetValue(base, "WAITING FOR HOST", false);
-            SetValue(base - 1, std::format("{} / {}", std::popcount(room.Members), Capacity), true);
+            SetValue(base + 1, std::format("{} / {}", std::popcount(room.Members), Capacity), false);
             names.Update(lobby.Network);
             for (std::uint8_t i = 0; i < Capacity; ++i)
             {
                 const auto* peer = lobby.Network.GetPlayer(i);
-                SetValue(base + 1 + i, i == room.Local ? "YOU" : peer ? names.Get(i)
-                                                                      : "-",
-                         false);
+                if (i == room.Local)
+                    SetValue(base + 2 + i, "YOU", false);
+                else
+                    SetValue(base + 2 + i, peer ? names.Get(i) : "-", false);
             }
             break;
         }

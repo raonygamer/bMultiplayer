@@ -1,9 +1,10 @@
 """Run the campaign's actual primary objectives without forcing victory."""
 
+from concurrent.futures import ThreadPoolExecutor
 import time
 
 from combat import enemies
-from lobby import discover, press
+from lobby import direct, discover, host_room, open_lobby, press
 from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
 
@@ -47,46 +48,102 @@ def black_ops(host, guest):
     street(host, guest, False)
 
 
+def select_mission(host, index):
+    """Choose by campaign order regardless of the profile's last mission."""
+    host.wait(lambda: page(host) == "MissionModeSelect", "open the mission list")
+    time.sleep(2.6)
+    press(host, *(["Up"] * 7 + ["Down"] * index))
+    time.sleep(.7)
+    press(host, "Return")
+
+
+def launch_easy(host, level):
+    """Confirm the host's difficulty and skip the opening film."""
+    host.wait(lambda: page(host) == "Difficulty", "select difficulty")
+    time.sleep(2.5)
+    for _ in range(5):
+        if host.probe("lobby")["difficulty"] == "easy":
+            break
+        press(host, "Up")
+        time.sleep(.25)
+    assert host.probe("lobby")["difficulty"] == "easy"
+    press(host, "Return")
+
+    def started():
+        if page(host) == "FMVPlayer":
+            press(host, "Return")
+            time.sleep(.6)
+        return host.probe("rewards").get("level") == level
+
+    host.wait(started, f"start level {level} from the menu")
+    assert host.call("player", action="invulnerable", enabled=True)["ok"]
+    assert host.call("enemy", action="ignore", enabled=True)["ok"]
+
+
+def start_easy(host, guest, level, ready):
+    """Wait for a single guest load with matching mission, unit and difficulty."""
+    loads = guest.lines().count("multiplayer: restored ")
+    launch_easy(host, level)
+    guest.wait(lambda: guest.lines().count("multiplayer: restored ") > loads,
+               f"follow the host into level {level}", 55)
+    assert guest.call("player", action="invulnerable", enabled=True)["ok"]
+    ready(host, guest)
+    for slot, client in enumerate((host, guest)):
+        state = client.probe("rewards")
+        assert (state["level"], state["difficulty"], state["unit"]) == (level, 0, 1)
+        assert (state["members"], state["slot"]) == (3, slot)
+    return loads + 1
+
+
+def first_run(party, ready):
+    """Start with two empty disks and finish Veblensk before either operator exists."""
+    party.profiles = party.root / "empty"
+    party.profiles.mkdir()
+    host = party.add("Host", host=True, lobby=True)
+    guest = party.add("Guest", lobby=True)
+    # Both first-time players must watch the original opening credits.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(client.boot, 230) for client in (host, guest)]
+        for job in pending:
+            job.result()
+    for client in (host, guest):
+        assert page(client).lower() == "blacktitlemenu2"
+        assert not any((client.root / "storage").rglob("Profile"))
+    host_room(host, party.port)
+    open_lobby(guest)
+    press(guest, "Down", "Down", "Return")
+    direct(guest, party.port)
+    guest.wait(lambda: guest.probe()["members"] == 3, "join the new host", 8)
+    time.sleep(3)
+    print("Two new players met by direct address on a custom port", flush=True)
+    press(host, "Return")
+    start_easy(host, guest, 0, ready)
+    street(host, guest, False)
+    for client in (guest, host):
+        client.close()
+    for client in (host, guest):
+        party.profiles = client.root / "storage"
+        profiles = list(party.profiles.rglob("Profile"))
+        assert len(profiles) == 1 and profiles[0].stat().st_size
+        restored = party.add(client.name, lobby=True)
+        restored.boot()
+        assert page(restored).lower() == "blacktitlemenu"
+        time.sleep(2)
+        press(restored, "Return")
+        restored.wait(lambda: page(restored) == "MissionModeSelect", "continue on the new profile")
+        restored.close()
+        print(f"{client.name} continued from a separate first save", flush=True)
+
+
 def campaign(party, ready):
     """Complete all eight missions in one LAN room through the actual selector."""
     host, guest = discover(party)
     press(host, "Return")
-    host.wait(lambda: page(host) == "MissionModeSelect", "open the mission list")
     for mission, level in enumerate((0, 1, 5, 3, 4, 6, 7, 8)):
-        loads = guest.lines().count("multiplayer: restored ")
-        time.sleep(2.6)
-        press(host, *(["Up"] * 7 + ["Down"] * mission))
-        time.sleep(.7)
-        press(host, "Return")
-        host.wait(lambda: page(host) == "Difficulty", "select difficulty")
-        time.sleep(2.5)
-        for _ in range(5):
-            if host.probe("lobby")["difficulty"] == "easy":
-                break
-            press(host, "Up")
-            time.sleep(.25)
-        assert host.probe("lobby")["difficulty"] == "easy"
-        press(host, "Return")
-
-        def started():
-            if page(host) == "FMVPlayer":
-                press(host, "Return")
-                time.sleep(.6)
-            return host.probe("rewards").get("level") == level
-
-        host.wait(started, f"start level {level} from the menu")
-        assert host.call("player", action="invulnerable", enabled=True)["ok"]
-        assert host.call("enemy", action="ignore", enabled=True)["ok"]
-        guest.wait(lambda: guest.lines().count("multiplayer: restored ") > loads,
-                   f"follow the host into level {level}", 55)
-        assert guest.call("player", action="invulnerable", enabled=True)["ok"]
-        ready(host, guest)
-        for slot, client in enumerate((host, guest)):
-            state = client.probe("rewards")
-            assert (state["level"], state["difficulty"], state["unit"]) == (level, 0, 1)
-            assert (state["members"], state["slot"]) == (3, slot)
+        select_mission(host, mission)
+        loads = start_easy(host, guest, level, ready)
         story(host, guest, level)
-        assert guest.lines().count("multiplayer: restored ") == loads + 1
+        assert guest.lines().count("multiplayer: restored ") == loads
         print(f"Saved mission {mission + 1}/8 in the same room", flush=True)
 
 

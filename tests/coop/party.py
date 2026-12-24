@@ -208,7 +208,7 @@ class Client:
             raise RuntimeError(f"{self.name} failed to enter {level}/{unit} {result}\n{self.lines()[-1400:]}")
         self.wait(lambda: self.call("mission").get("scenario", {}).get("step") == "ready", "start mission", 75)
 
-    def boot(self):
+    def boot(self, limit=35):
         next_press = 0
 
         def ready():
@@ -222,7 +222,7 @@ class Client:
                 next_press = time.monotonic() + .74
             return False
 
-        self.wait(ready, "select profile", 35)
+        self.wait(ready, "select profile", limit)
 
     def join(self):
         self.boot()

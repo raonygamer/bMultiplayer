@@ -22,7 +22,7 @@ namespace multiplayer::ui
         /// @param life Local recovery and regroup requests.
         Lobby(API& service, campaign::Life& life);
 
-        /// Reopens the room after the campaign has finished saving or quitting.
+        /// Enters the room after selecting a profile, saving or quitting.
         void Update();
 
         API& Network;                                    ///< Borrowed until shutdown.
@@ -41,7 +41,7 @@ namespace multiplayer::ui
         /// @return Whether the multiplayer menu took over.
         bool Open(black::FrontEnd& front);
 
-        bool returning = false; ///< A mission was active in this room.
+        bool returning = false; ///< Open the active room as soon as the title menu is ready.
     };
 
     /// Native multiplayer menus using BLACK's page animations, selection and prompts.

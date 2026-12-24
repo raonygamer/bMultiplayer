@@ -6,7 +6,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from combat import enemies
-from story import foundry
+from lobby import host_room, press
+from progression import page
+from story import foundry, launch_easy, select_mission
 from travel import activate, enter, pose, scripts, settled, wait_at_door
 
 
@@ -101,6 +103,42 @@ def team_rescue(host, guest, ally):
     for a, b in itertools.combinations(positions, 2):
         assert math.dist(a, b) > .75, positions
     print("Helpers kept separate progress. Two teammates revived and separated on one hold.", flush=True)
+
+
+def full_room(party, ready):
+    """Launch from the host's room after all seven guests have selected a profile."""
+    host = party.add("Host", host=True, lobby=True)
+    host_room(host, party.port)
+    players = [host]
+    for slot in range(1, 8):
+        guest = party.add(f"Guest{slot}")
+        guest.boot()
+        guest.wait(lambda: guest.probe()["slot"] == slot, "take a seat before mission select", 8)
+        players.append(guest)
+    for client in players:
+        client.wait(lambda: client.probe()["members"] == 255, "fill the room", 6)
+        assert page(client).lower().startswith("blacktitlemenu")
+    press(host, "Return")
+    select_mission(host, 3)
+    launch_easy(host, 3)
+    for guest in players[1:]:
+        guest.join()
+    ready(host, players[1])
+    for client in players:
+        client.wait(lambda: settled(client, 1), "finish the simultaneous load", 18)
+        cast = client.probe("actors")["actors"]
+        assert {a["partner"] for a in cast if a["partner"] != 15} == set(range(8)) - {client.probe()["slot"]}
+    print("All eight started Foundry from the same room", flush=True)
+
+    pair = players[:2]
+    starts = [client.probe()["position"][:3] for client in pair]
+    scripts(*pair)
+    for client, start in zip(pair, starts):
+        client.move(start)
+    # The final wave can arrive well after the initial script. Check live
+    # roster capacity separately from the deadline for loading partners.
+    host.wait(lambda: host.probe("actors")["count"] == 23, "spawn the last wave", 110)
+    formation(players)
 
 
 def fill(party, host, ready):
