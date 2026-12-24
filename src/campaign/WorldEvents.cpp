@@ -11,18 +11,20 @@ namespace multiplayer::campaign
         life(service),
         outcome(service, events, life),
         projectiles(service, events, characters),
+        scenery(service, events),
         objectives(service, events)
     {
     }
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        return damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+        return scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
     }
 
     void WorldEvents::Prepare(Player& local)
     {
         objectives.Prepare(local);
+        scenery.Prepare(local);
     }
 
     void WorldEvents::Update(const Player& local, std::uint64_t now)
@@ -36,6 +38,7 @@ namespace multiplayer::campaign
         outcome.Update(local, *game);
         if (game->Next || room.Local >= Capacity || !objectives.Update(local, *world, now))
             return;
+        scenery.Update(local, *world);
         for (std::uint8_t source = 0; source < Capacity; ++source)
         {
             Event event;
@@ -43,6 +46,9 @@ namespace multiplayer::campaign
             {
                 switch (event.Type())
                 {
+                case Operation::Prop:
+                    scenery.Receive(event, *world);
+                    break;
                 case Operation::Death:
                     damage.Apply(event, *world);
                     break;

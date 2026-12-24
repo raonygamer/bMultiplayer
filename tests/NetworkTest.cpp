@@ -212,6 +212,26 @@ namespace
         REQUIRE(Read<std::uint16_t>(packet, 56) == 65535);
     }
 
+    /// A late joiner's scenery replay may fill only part of the world window.
+    void TestWorldWindow()
+    {
+        session::Replication sender;
+        std::array<std::uint8_t, 42> event = {};
+        event[4] = 2;
+        for (unsigned i = 0; i < 20; ++i)
+            REQUIRE(sender.Send(Stream::World, event, 0));
+        REQUIRE(!sender.Send(Stream::World, event, 0));
+        event[4] = 1;
+        for (unsigned i = 0; i < 12; ++i)
+            REQUIRE(sender.Send(Stream::World, event, 0));
+        REQUIRE(!sender.Send(Stream::World, event, 0));
+        auto& queue = sender.Outgoing[static_cast<unsigned>(Stream::World)];
+        queue.Acknowledge(13);
+        event[4] = 2;
+        REQUIRE(sender.Send(Stream::World, event, 0));
+        REQUIRE(!sender.Send(Stream::World, event, 0));
+    }
+
     /// Exercises packet loss, reordering, duplicate suppression and backpressure.
     void TestDelivery()
     {
@@ -399,6 +419,7 @@ int main()
     TestLaunch();
     TestAge();
     TestDelivery();
+    TestWorldWindow();
     TestDiscovery();
     TestAdmission();
     TestRoom();

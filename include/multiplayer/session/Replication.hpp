@@ -27,6 +27,12 @@ namespace multiplayer::session
         /// @return Required byte count, consuming only if the record fits.
         std::size_t Take(protocol::Output output, std::uint64_t now = 0) noexcept;
 
+        /// @return Number of additional records that can be accepted.
+        std::size_t Available() const noexcept
+        {
+            return entries.size() - count;
+        }
+
         /// @return Last accepted sequence.
         std::uint32_t GetSequence() const noexcept
         {

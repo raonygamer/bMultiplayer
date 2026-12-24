@@ -4,6 +4,7 @@
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
+#include <multiplayer/campaign/Scenery.hpp>
 
 namespace multiplayer::campaign
 {
@@ -42,6 +43,7 @@ namespace multiplayer::campaign
         Life life;               ///< Team recovery.
         Outcome outcome;         ///< Mission outcome and retry.
         Projectiles projectiles; ///< Native grenades and rockets.
+        Scenery scenery;         ///< Persistent changes to world geometry.
         Objectives objectives;   ///< Mission progress.
     };
 }

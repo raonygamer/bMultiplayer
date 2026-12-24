@@ -180,7 +180,12 @@ namespace multiplayer::session
         Write(record, 0, 0u);
         const auto wire = Bytes(record).first(4 + data.size());
         const auto type = stream == Stream::Shots ? Kind::Shots : Kind::World;
-        return RecordSize(type, wire) == wire.size() && Outgoing[static_cast<unsigned>(stream)].Push(wire, true, now);
+        auto& queue = Outgoing[static_cast<unsigned>(stream)];
+        // A scenery catch-up may span hundreds of records. Keep space for
+        // live combat, objectives and mission control while it drains.
+        if (type == Kind::World && wire.size() > 8 && wire[8] == 2 && queue.Available() <= 12)
+            return false;
+        return RecordSize(type, wire) == wire.size() && queue.Push(wire, true, now);
     }
 
     std::size_t Replication::Receive(Stream stream, Output output, std::uint64_t now) noexcept

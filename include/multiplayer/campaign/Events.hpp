@@ -45,6 +45,11 @@ namespace multiplayer::campaign
         /// @param relay Keeps the original actor on an accepted guest request.
         void Post(Event event, bool relay = false);
 
+        /// @param slot Recipient of a scenery update.
+        /// @param event Change to deliver.
+        /// @return True after the recipient's transmission queue accepts the event.
+        bool SendProp(std::uint8_t slot, Event event);
+
         /// @param source Connected peer.
         /// @param local Live campaign sample.
         /// @param event Destination for a validated event.

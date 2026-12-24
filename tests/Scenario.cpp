@@ -9,6 +9,9 @@
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 
+#include <bit>
+#include <cmath>
+
 namespace multiplayer::tests
 {
     using namespace black;
@@ -41,6 +44,54 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "props" || action == "break")
+        {
+            const auto target = request.Arguments.value("target", std::uint64_t{});
+            const auto selected = request.Arguments.value("part", 255u);
+            const auto limit = std::min(128u, request.Arguments.value("limit", 12u));
+            result["props"] = JSON::array();
+            const auto visit = [&](const UnitProp& item, unsigned part, int state, float health)
+            {
+                const auto id = item.Placement ? (static_cast<std::uint64_t>(item.Placement->Keys[3]) << 32) | item.Placement->Keys[2] : std::bit_cast<std::uint64_t>(item.Key);
+                if ((target && (id != target || (part != selected && selected != 256))) || (!target && request.Arguments.value("compound", false) && part == 255))
+                    return false;
+                const auto model = item.Model.As<PropModel>();
+                if (!id || !model || !model->Parts || !std::isfinite(health) || state >= model->StateCount)
+                    return false;
+                if (action == "break")
+                    return id == target && state >= 0 && (model->Parts[state].Flags & 3) != 0;
+                if (!target && (state < 0 || !(model->Parts[state].Flags & 3) || health < 1 || health > 10000 || result["props"].size() >= limit))
+                    return false;
+                result["props"].push_back({ { "id", id }, { "part", part }, { "health", health }, { "state", state }, { "next", state < 0 ? -1 : model->Parts[state].Next } });
+                return false;
+            };
+            if (world->Transition)
+                return result;
+            const auto& unit = world->Slots[world->GetSlot()];
+            for (int i = 0; unit.Compact && i < unit.CompactCount; ++i)
+            {
+                auto& prop = unit.Compact[i];
+                if (visit(prop.Object, 255, prop.State, prop.Health))
+                {
+                    CompactProp::Damage(GPointer<CompactProp>::Of(&prop), prop.Health + 1);
+                    return { { "broken", target } };
+                }
+            }
+            for (int i = 0; unit.Compound && i < unit.CompoundCount; ++i)
+            {
+                auto& prop = unit.Compound[i];
+                for (unsigned part = 0; prop.Parts && part < prop.Count; ++part)
+                {
+                    const auto& piece = prop.Parts[part];
+                    if (visit(prop.Object, part, piece.State, piece.Health))
+                    {
+                        CompoundProp::Damage(GPointer<CompoundProp>::Of(&prop), part, piece.Health + 1, 0);
+                        return { { "broken", target } };
+                    }
+                }
+            }
+            return result;
+        }
         if (action == "actors" || action == "strike")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});

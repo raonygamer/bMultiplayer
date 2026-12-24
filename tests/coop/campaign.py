@@ -9,6 +9,7 @@ import time
 
 from combat import launch, strikes
 from party import Party
+from scenery import scenery
 
 
 def ready(host, guest):
@@ -80,7 +81,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "launch", "strike"), default="recovery")
+    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "scenery", "compound"), default="recovery")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run with Python assertions enabled")
@@ -90,6 +91,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
         with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
             host = party.add("Host", host=True)
+            if args.scenario in ("scenery", "compound"):
+                scenery(party, host, args.scenario == "compound")
+                return
             host.enter(0 if args.scenario == "strike" else 3)
             guest = party.add("Guest")
             guest.join()

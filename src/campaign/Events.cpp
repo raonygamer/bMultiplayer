@@ -52,11 +52,31 @@ namespace multiplayer::campaign
                 continue;
             if (event.Type() == Operation::Objective || event.Type() == Operation::Flow)
                 Write(event.Data, 18, static_cast<std::uint16_t>(target->Load));
+            if (event.Type() == Operation::Projectile || event.Type() == Operation::Melee)
+            {
+                event.Data[9] = target->Load;
+                event.Data[21] = 1;
+            }
             if (event.Type() == Operation::Death)
                 event.Data[20] = (event.Data[20] & ~2u) | (event.Data[9] == slot ? 2u : 0u);
             if (!network.Send(slot, Stream::World, Bytes(event.Data).first(size)))
                 foundry::Logger::Warn("multiplayer: world queue rejected event {} for {}", event.Data[4], slot);
         }
+    }
+
+    bool Events::SendProp(std::uint8_t slot, Event event)
+    {
+        const auto room = network.GetRoom();
+        const auto* local = network.GetPlayer(room.Local);
+        const auto* target = network.GetPlayer(slot);
+        if (!local || !target || !local->Ready || !target->Ready || target->Level != local->Level || target->Joining)
+            return false;
+        event.Data[5] = local->Level;
+        event.Data[6] = local->Load;
+        event.Data[8] = room.Local;
+        event.Data[9] = target->Load;
+        event.Data[21] = 1;
+        return network.Send(slot, Stream::World, Bytes(event.Data).first(Event::Short));
     }
 
     bool Events::Take(std::uint8_t source, const Player& local, Event& event)
@@ -79,6 +99,8 @@ namespace multiplayer::campaign
                 (!flow && (!sender->Ready || sender->Level != local.Level)) ||
                 event.Data[5] != local.Level || event.Data[6] != sender->Load ||
                 event.Actor() >= Capacity || event.Actor() == room.Local || (source && source != event.Actor()))
+                continue;
+            if ((event.Type() == Operation::Prop || event.Type() == Operation::Projectile || event.Type() == Operation::Melee) && event.Data[21] && event.Data[9] != local.Load)
                 continue;
             if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow))
                 continue;
