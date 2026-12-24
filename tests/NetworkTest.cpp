@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
@@ -26,6 +27,40 @@ namespace
     }
 
 #define REQUIRE(test) Check((test), __LINE__)
+
+    /// Verifies that a pellet from another mission, incarnation or position cannot reach native replay.
+    void TestShot()
+    {
+        Player shooter{};
+        shooter.Ready = shooter.InMission = 1;
+        shooter.Level = 5;
+        shooter.Unit = 1;
+        shooter.Load = 2;
+        Player receiver = shooter;
+        receiver.Load = 3;
+        campaign::Shot shot{};
+        shot.Level = 5;
+        shot.Load = 2;
+        shot.Target = 3;
+        shot.Revision = 1;
+        shot.Count = 1;
+        shot.Range = 70;
+        shot.Speed = 400;
+        shot.Pellets[0] = { { 0, 1.5f, 0, 1 }, { 0, 0, 1, 0 } };
+        REQUIRE(shot.Matches(60, shooter, receiver));
+        REQUIRE(!shot.Matches(59, shooter, receiver));
+        ++receiver.Load;
+        REQUIRE(!shot.Matches(60, shooter, receiver));
+        --receiver.Load;
+        shot.Count = 17;
+        REQUIRE(!shot.Matches(572, shooter, receiver));
+        shot.Count = 1;
+        shot.Pellets[0].Origin[0] = 500;
+        REQUIRE(!shot.Matches(60, shooter, receiver));
+        shot.Pellets[0].Origin[0] = 0;
+        shot.Pellets[0].Direction[0] = std::numeric_limits<float>::quiet_NaN();
+        REQUIRE(!shot.Matches(60, shooter, receiver));
+    }
 
     /// Verifies wire bounds, unaligned decoding and serial wrap.
     void TestWire()
@@ -239,6 +274,7 @@ namespace
 /// @return Zero after all transport checks complete.
 int main()
 {
+    TestShot();
     TestWire();
     TestDelivery();
     TestDiscovery();

@@ -1,5 +1,8 @@
+#include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/Progression.hpp>
+#include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
@@ -73,6 +76,9 @@ namespace multiplayer
                 }
                 Network.Tick(now, local);
                 progression.Update(Network, local, now);
+                Characters.Update(local, now);
+                Shots.Update(local, now);
+                Effects.Update(local);
                 const auto room = Network.GetRoom();
                 if (room.Members != members || room.Full != full)
                 {
@@ -82,7 +88,10 @@ namespace multiplayer
                 }
             }
 
-            session::Session Network; ///< Shared service.
+            session::Session Network;                             ///< Shared service.
+            campaign::Actors Characters{ Network };               ///< Native partner and AI controllers.
+            campaign::Combat Shots{ Network, Characters };        ///< Native shot replay.
+            campaign::WorldEvents Effects{ Network, Characters }; ///< Host-confirmed world events.
 
         private:
             ui::Lobby lobby{ Network };        ///< Native multiplayer pages.
@@ -107,6 +116,11 @@ namespace multiplayer
             if (!black::Game::Current || !black::World::Current)
                 return false;
             auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe);
+            if (!campaign->Characters.Install(context.Hooks) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            {
+                foundry::Logger::Warn("multiplayer: required character bindings unavailable");
+                return false;
+            }
             campaign->Configure(context.DataDirectory / "session.json");
             if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
             {

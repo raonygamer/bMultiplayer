@@ -1,0 +1,342 @@
+#include <multiplayer/campaign/Actors.hpp>
+
+#include <foundry/GAllocator.hpp>
+#include <foundry/Logger.hpp>
+#include <foundry/black/CharacterModels.hpp>
+#include <foundry/black/Sound.hpp>
+#include <foundry/black/Weapon.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace multiplayer::campaign
+{
+    using black::AIBrain;
+    using black::AIManager;
+    using black::Character;
+    using black::CharacterPool;
+    using black::World;
+    using foundry::GPointer;
+
+    namespace
+    {
+        /// @param slot Assigned network slot.
+        /// @return A script identity outside the mission spawn table.
+        constexpr Identity Name(unsigned slot)
+        {
+            return { 0xC0FFEE00u + slot, 0x00C00B0Du };
+        }
+
+        /// @param manager Live AI controller table.
+        /// @return Remaining behaviour capacity, separate from the controller free list.
+        /// @note 0x1899F0 assumes the search always succeeds and uses the result unconditionally.
+        unsigned Free(const AIManager& manager)
+        {
+            if (!manager.Free || !manager.Used || !manager.Behaviours || manager.Count > 64)
+                return 0;
+            unsigned free = 0;
+            for (unsigned i = 0; i < manager.Count; ++i)
+                free += !manager.Used[i] && manager.Behaviours[i];
+            return free;
+        }
+
+        /// @param a Native position.
+        /// @param b Target position.
+        /// @return Squared separation in world units.
+        float Distance(const black::Vector4& a, const black::Vector4& b)
+        {
+            const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+            return x * x + y * y + z * z;
+        }
+
+        /// @param position Remote coordinates.
+        /// @return Whether the axes are finite and within the playable coordinate range.
+        bool Bounded(const Vector& position)
+        {
+            return std::ranges::all_of(position, [](float value)
+            {
+                return std::abs(value) < 32768.f;
+            });
+        }
+    }
+
+    bool Pose::IsValid() const noexcept
+    {
+        return Key != Identity{} && !Actors::IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
+               std::ranges::all_of(Angles, [](float value)
+        {
+            return std::abs(value) < 3600.f;
+        }) && Rate >= 0 &&
+               Rate <= 30 && std::isfinite(Health);
+    }
+
+    Actors::Actors(API& service) :
+        network(service)
+    {
+    }
+
+    bool Actors::IsPartner(Identity key) noexcept
+    {
+        return key[1] == Name(0)[1] && key[0] - Name(0)[0] < Capacity;
+    }
+
+    Character* Actors::Find(Identity key) noexcept
+    {
+        auto* ai = AIManager::Get();
+        if (ai && key != Identity{})
+            for (auto& brain : ai->Brains)
+                if (brain.IsRunning() && !brain.Remove && brain.Body->Object.Key == key)
+                    return brain.Body.Get();
+        return nullptr;
+    }
+
+    Character* Actors::Partner(std::uint8_t slot) const noexcept
+    {
+        if (!active || slot >= Capacity || !partners[slot].Body)
+            return nullptr;
+        auto* body = Find(Name(slot));
+        return body && body == partners[slot].Body.Get() && body->LifeState == Character::Alive ? body : nullptr;
+    }
+
+    bool Actors::IsFollowing() const noexcept
+    {
+        return active && network.GetRoom().Mode == Role::Guest && network.GetPlayer(0);
+    }
+
+    bool Actors::Install(foundry::HookGroup& hooks)
+    {
+        if (!AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
+            !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
+            return false;
+        hooks.HookFunction(AIBrain::Think, [this](auto& original, GPointer<AIBrain> brain)
+        {
+            if (!active || !brain || !brain->IsRunning() || brain->Remove || brain->Body->LifeState != Character::Alive || !Drive(*brain))
+                original(brain);
+        });
+        if (AIBrain::Animate)
+            hooks.HookFunction(AIBrain::Animate, [this](auto& original, GPointer<GPointer<Character>> owner)
+            {
+                auto* body = active && owner ? owner->Get() : nullptr;
+                auto* brain = body && (IsPartner(body->Object.Key) || Lookup(body->Object.Key)) ? body->Brain.Get() : nullptr;
+                if (!brain || !brain->IsRunning())
+                    return original(owner);
+                const auto speed = brain->Speed;
+                const auto gait = brain->Locomotion;
+                brain->Speed = brain->Rate;
+                brain->Locomotion = brain->Rate > .1f;
+                original(owner);
+                brain->Speed = speed;
+                brain->Locomotion = gait;
+            });
+        if (AIBrain::Perceive)
+            hooks.HookFunction(AIBrain::Perceive, [this](auto& original, GPointer<GPointer<AIBrain>> senses)
+            {
+                auto* ai = active && network.GetRoom().Mode == Role::Host ? AIManager::Get() : nullptr;
+                if (!ai || !senses || !*senses || !(*senses)->Body)
+                    return original(senses);
+                const auto saved = ai->Squad;
+                const auto& eye = (*senses)->Body->Position;
+                for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+                {
+                    auto actor = partners[slot].Body;
+                    if (!actor || !Partner(slot) || std::ranges::contains(ai->Squad, actor))
+                        continue;
+                    auto* far = &ai->Squad.back();
+                    for (auto& candidate : ai->Squad)
+                    {
+                        if (!candidate)
+                        {
+                            far = &candidate;
+                            break;
+                        }
+                        if (*far && Distance(eye, candidate->Position) > Distance(eye, (*far)->Position))
+                            far = &candidate;
+                    }
+                    if (!*far || Distance(eye, actor->Position) < Distance(eye, (*far)->Position))
+                        *far = actor;
+                }
+                original(senses);
+                ai->Squad = saved;
+            });
+        return true;
+    }
+
+    void Actors::Spawn(World& world, std::uint8_t slot, const Player& player)
+    {
+        auto* pool = CharacterPool::Get();
+        auto* ai = AIManager::Get();
+        if (!pool || !ai || pool->Count >= pool->Capacity || Free(*ai) < 2 || !world.GunSounds || !world.GunSounds->Characters)
+            return;
+        constexpr std::array Types = { 30u, 29u, 31u, 37u, 36u, 38u, 39u, 41u, 42u, 40u };
+        const auto type = std::ranges::find_if(Types, [&](unsigned value)
+        {
+            return world.GunSounds->Characters->Has(value) && pool->Types[value].Body;
+        });
+        if (type == Types.end() || !CharacterPool::MakeRoom(GPointer<CharacterPool>::Of(pool)))
+            return;
+        // The native constructor copies the source's key and links. Keep its transform aligned.
+        // BLACK retains the placement pointer at Character + 0x31C (0x1AF988).
+        auto& allocation = placements[slot];
+        if (!allocation)
+            allocation = foundry::GAllocator::Allocate(0x90);
+        if (!allocation)
+            return;
+        auto source = allocation.As<black::ScriptObject>();
+        auto start = GPointer<black::CharacterStart>((allocation.GetAddress() + 0x4F) & ~15u);
+        *source = {};
+        source->Key = Name(slot);
+        *start = {};
+        start->Position = { player.Feet[0], player.Feet[1], player.Feet[2], 1 };
+        constexpr std::uint64_t Rifle = 0x5446127AD7970000ull;
+        auto brain = CharacterPool::Create(source, GPointer<std::uint32_t>::Of(&ai->SpawnContext), *type, 1, 0, 0, start, Rifle, 0, {}, 0, UINT32_MAX, 0);
+
+        if (!brain || !brain->Body)
+            return;
+        auto body = brain->Body;
+        body->Group = 0;
+        body->Health = std::numeric_limits<float>::max();
+        body->Kinematic = 1;
+        partners[slot].Body = body;
+        partners[slot].Weapon = 0;
+        foundry::Logger::Info("multiplayer: partner {} actor {} type {} at {:.1f} {:.1f} {:.1f}", slot, brain->Index, *type, player.Feet[0], player.Feet[1], player.Feet[2]);
+    }
+
+    void Actors::Move(Character& body, Vector feet, float yaw, float delta)
+    {
+        if (!target)
+        {
+            auto block = foundry::GAllocator::Allocate(31);
+            if (!block)
+                return;
+            target = GPointer<black::Vector4>((block.GetAddress() + 15) & ~15u);
+        }
+        *target = { feet[0], feet[1], feet[2], body.Position[3] };
+        const float distance = Distance(body.Position, *target);
+        if (distance < .000001f)
+            return;
+        auto actor = GPointer<Character>::Of(&body);
+        if (distance > 4.f)
+        {
+            (*target)[3] = yaw;
+            Character::Place(actor, target);
+            return;
+        }
+        const float step = std::clamp(delta * 18.f, 0.f, 1.f);
+        for (unsigned i = 0; i < 3; ++i)
+            (*target)[i] = std::lerp(body.Position[i], feet[i], step);
+        Character::SetPosition(actor, target);
+    }
+
+    void Actors::Track(World& world, std::uint8_t slot, const Player* player, std::uint64_t now)
+    {
+        auto& state = partners[slot];
+        auto* body = Partner(slot);
+        if (!player || !player->Ready || !player->InMission || player->Down || player->Level != world.Level || player->Unit != world.Unit ||
+            !Bounded(player->Feet) || !Bounded(player->Movement) || std::abs(player->Yaw) > 360 || std::abs(player->Pitch) > 91)
+        {
+            if (body)
+                if (auto* pool = CharacterPool::Get())
+                    CharacterPool::Release(GPointer<CharacterPool>::Of(pool), state.Body);
+            state = {};
+            return;
+        }
+        if (!body && now >= state.Retry)
+        {
+            state.Retry = now + 1000;
+            Spawn(world, slot, *player);
+            body = Partner(slot);
+        }
+        if (!body)
+            return;
+        if (state.Weapon != player->Weapon && player->Weapon && body->Attachments && Character::SetWeaponModel && black::WeaponDatabase::Current)
+        {
+            auto* table = black::WeaponDatabase::Get();
+            const auto* weapon = table ? table->Definition(player->Weapon - 1) : nullptr;
+            if (weapon)
+                Character::SetWeaponModel(state.Body, weapon->Name);
+            state.Weapon = player->Weapon;
+        }
+        Move(*body, player->Feet, player->Yaw, world.Timer.Delta);
+    }
+
+    const Pose* Actors::Lookup(Identity key) const noexcept
+    {
+        for (std::size_t i = 0; i < count; ++i)
+            if (poses[i].Key == key)
+                return &poses[i];
+        return nullptr;
+    }
+
+    bool Actors::Drive(AIBrain& brain)
+    {
+        auto& body = *brain.Body;
+        const auto key = body.Object.Key;
+        if (IsPartner(key))
+        {
+            const auto* player = network.GetPlayer(static_cast<std::uint8_t>(key[0] - Name(0)[0]));
+            if (!player || !Bounded(player->Movement))
+                return true;
+            const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
+            brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
+            brain.Crouch = player->Stance == 1;
+            brain.Fire = brain.Melee = 0;
+            brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
+            brain.Rate = std::min(player->Speed, 6.5f);
+        }
+        else if (IsFollowing() && key != Identity{})
+        {
+            const auto* pose = Lookup(key);
+            brain.Fire = pose && pose->Fire;
+            brain.Melee = pose && (pose->Actions & 1);
+            brain.Rate = pose ? pose->Rate : 0;
+            if (pose)
+            {
+                brain.Angles = pose->Angles;
+                brain.Crouch = pose->Crouch != 0;
+                brain.Direction = { pose->Movement[0], 0, pose->Movement[2], 0 };
+            }
+        }
+        else
+            return false;
+        brain.Speed = 0;
+        brain.Move = {};
+        body.Kinematic = 1;
+        return true;
+    }
+
+    void Actors::Update(const Player& local, std::uint64_t now)
+    {
+        auto* world = local.Ready ? World::Get() : nullptr;
+        auto* game = black::Game::Get();
+        const auto room = network.GetRoom();
+        if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
+        {
+            active = false;
+            partners = {};
+            count = 0;
+            return;
+        }
+        if (world->Transition)
+            return;
+        if (!active || local.Load != load)
+        {
+            partners = {};
+            count = 0;
+            load = local.Load;
+        }
+        active = true;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+            if (slot != room.Local && (partners[slot].Body || (room.Members & (1 << slot))))
+                Track(*world, slot, network.GetPlayer(slot), now);
+        if (room.Mode == Role::Host && room.Members != 1 && now >= nextSend)
+        {
+            Send();
+            nextSend = now + 33;
+        }
+        if (IsFollowing())
+            Receive(*world, now);
+        else
+            count = 0;
+    }
+}

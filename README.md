@@ -26,11 +26,11 @@ Use `"role":"guest"` on the other copy with a different name. For trusted LAN te
 
 A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. It exchanges samples every 33 ms and makes remote state available to other mods. The host responds to discovery, repeats the roster every 500 ms and releases silent slots after 15 seconds. Guests reconnect automatically. Samples expire after two seconds without updates.
 
-This is a networking layer. Spawning partner bodies, capturing shots, applying damage, running authoritative AI and restoring mission state still need game adapters. There is no public matchmaking service.
+The host runs AI. Guests drive corresponding native actors from 30 Hz snapshots by script key. Each peer creates squad bodies for remote players while its mission has free character and behaviour slots. Primary bullets use the original spread and the receiving game's own weapon definitions. The host sends confirmed deaths back through BLACK's native death handler. Mission restarts and unit changes follow the host. Explosive projectiles, melee, scripted objectives and late joins into partially cleared areas still have gaps. There is no public matchmaking service.
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.2`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.3`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 
