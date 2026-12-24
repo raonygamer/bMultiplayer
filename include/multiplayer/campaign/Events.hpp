@@ -18,14 +18,25 @@ namespace multiplayer::campaign
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.
     struct Event
     {
-        static constexpr std::size_t Short = 42; ///< Common size without the projectile extension.
-        std::array<std::uint8_t, 134> Data = {}; ///< Unaligned wire fields.
+        static constexpr std::uint8_t Hit = 1;     ///< Death includes the killing hit and its sound class.
+        static constexpr std::uint8_t Credit = 2;  ///< The recipient owns this kill.
+        static constexpr std::uint8_t Stamped = 4; ///< Death includes the recipient's mission generation and kill category.
+        static constexpr std::size_t Short = 42;   ///< Common size without the projectile extension.
+        std::array<std::uint8_t, 134> Data = {};   ///< Unaligned wire fields.
 
         /// @param kind Operation to construct.
         explicit Event(Operation kind = Operation::Death) noexcept;
 
         /// @return Operation carried by a validated record.
         Operation Type() const noexcept;
+
+        /// @param slot Destination participant.
+        /// @param load Destination's current mission generation.
+        void Address(std::uint8_t slot, std::uint8_t load) noexcept;
+
+        /// @param load Receiver's current mission generation.
+        /// @return Whether the operation is still valid for this attempt.
+        bool Targets(std::uint8_t load) const noexcept;
 
         /// @return Original participant, preserved by host forwarding.
         std::uint8_t Actor() const noexcept;

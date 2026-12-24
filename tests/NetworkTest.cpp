@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
@@ -215,6 +216,7 @@ namespace
         Player sample = {};
         sample.Feet = { 1, 2, 3 };
         sample.Weapon = 44;
+        sample.Stance = Player::Crouched | Player::Using | Player::Suppressed | Player::Reloading;
         sample.Speed = 4;
         Receipts receipts = { 23, 6, 14, 10 };
         EncodeState(body, sample, receipts);
@@ -230,7 +232,10 @@ namespace
             REQUIRE(!DecodeState(body, sample, receipts));
             body[i] = 1;
         }
+        sample.Stance = 0;
         REQUIRE(DecodeState(body, sample, receipts) && sample.Down && sample.Variant && sample.BonusM16A2);
+        REQUIRE((sample.Stance & Player::Action) == Player::Reloading);
+        REQUIRE((sample.Stance & ~Player::Action) == (Player::Crouched | Player::Using | Player::Suppressed));
         Write(body, 87, std::numeric_limits<float>::quiet_NaN());
         REQUIRE(!DecodeState(body, sample, receipts));
         REQUIRE(IsNewer(0, 0xFFFFFFFFu) && !IsNewer(1, 1) && !IsNewer(3, 4));
@@ -316,6 +321,35 @@ namespace
         REQUIRE(!gate.Returned({ 5, 0, -13 }, 1));
         REQUIRE(!gate.Returned({ 0, 0, -20 }, 1));
         REQUIRE(!gate.Continuous(after, { 0, 0, -7 }));
+    }
+
+    /// A delayed death cannot kill the same spawn on a retry or score on another peer.
+    void TestDestinations()
+    {
+        using campaign::Event;
+        using campaign::Operation;
+        Event death(Operation::Death);
+        death.Data[9] = 2;
+        death.Data[19] = 0x20;
+        death.Data[20] = Event::Hit;
+        REQUIRE(death.Targets(33));
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        {
+            const std::uint8_t load = slot + 10;
+            death.Address(slot, load);
+            REQUIRE(death.Targets(load));
+            REQUIRE(!death.Targets(load + 1));
+            REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
+            REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
+        }
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective })
+        {
+            Event event(type);
+            event.Address(3, 0xFF);
+            REQUIRE(event.Targets(0xFF));
+            REQUIRE(!event.Targets(0));
+        }
+        REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
     }
 
     /// A late joiner's scenery replay may fill only part of the world window.
@@ -651,6 +685,7 @@ int main()
     TestPausedShots();
     TestAreaSequence();
     TestVolume();
+    TestDestinations();
     TestWorldWindow();
     TestDiscovery();
     TestAdmission();

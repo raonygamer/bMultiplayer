@@ -85,6 +85,7 @@ def strikes(host, guest):
         return primary
 
     actors = guest.wait(matched, "match the host's enemies from both model dictionaries", 15)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     target = max(actors, key=lambda k: (actors[k]["health"], -actors[k]["position"][0]))
     for client in (host, guest):
         threats = client.probe("threats", target=target)
@@ -94,6 +95,7 @@ def strikes(host, guest):
     time.sleep(.4)
     assert enemies(host)[target]["health"] == actors[target]["health"]
     print(f"Matched {len(actors)} enemies and rejected distant melee", flush=True)
+    kills = host.probe()["kills"], guest.probe()["kills"]
     for _ in range(4):
         victim = enemies(host).get(target)
         if not victim:
@@ -106,7 +108,8 @@ def strikes(host, guest):
     guest.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                "remove the melee victim on both peers", 3)
     assert host.probe()["control"] and guest.probe()["control"]
-    print("Host accepted a nearby strike and replicated the death", flush=True)
+    assert (host.probe()["kills"], guest.probe()["kills"]) == (kills[0], kills[1] + 1)
+    print("Host accepted a nearby strike and credited the guest once", flush=True)
 
 
 def contact(host, guest):
@@ -182,6 +185,7 @@ def firefight(host, guest):
         return a["rounds"] == b["rounds"] and math.dist(a["aim"][:3], b["aim"][:3]) < .01
 
     guest.wait(synchronized, "settle aim and magazine at the end of the burst", 7)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     print("Enemy hurt the guest, aim and rounds agree", flush=True)
 
     guest.move([x, y, z])
@@ -190,6 +194,7 @@ def firefight(host, guest):
     point = [x + dx * 3.5, y, z + dz * 3.5]
     assert host.call("enemy", action="move", slot=slot, position=point, heading=math.pi)["ok"]
     time.sleep(.8)
+    kills = host.probe()["kills"], guest.probe()["kills"]
     before = guest.probe()["rounds"]
     for _ in range(5):
         guest.key("Mouse1", .25)
@@ -199,7 +204,9 @@ def firefight(host, guest):
     guest.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                "guest bullets killing the same host enemy on both peers", 4)
     assert guest.probe()["rounds"] < before
-    print("Guest fired live rounds and removed the same enemy on both instances", flush=True)
+    result = host.probe()["kills"], guest.probe()["kills"]
+    assert result == (kills[0], kills[1] + 1), (kills, result)
+    print("Guest killed the host enemy with live fire and received sole credit", flush=True)
 
 
 def paused_shots(host, guest):
@@ -227,6 +234,33 @@ def paused_shots(host, guest):
         assert 0 < shots == counts["sounds"] - baseline["sounds"] == counts["flashes"] - baseline["flashes"]
         assert counts["noises"] - baseline["noises"] == (shots if viewer is host else 0)
         print(f"{viewer.name} skipped paused shots and replayed {shots} fresh shots", flush=True)
+
+
+def gestures(host, guest):
+    """Check what reaches BLACK's weapon rig, including return to idle and visual-only replay."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+
+    def partner():
+        return next((a for a in host.probe("actors")["actors"] if a["partner"] == 1), None)
+
+    rounds = host.wait(partner, "create the guest's partner body", 8)["rounds"]
+    magazine = guest.probe()["rounds"]
+    assert rounds and magazine
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        for key, expected in (("Mouse1", 11), ("r", 10), ("v", 20), ("g", 12)):
+            guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
+                       "return both weapons to idle", 8)
+            time.sleep(.5)
+            press = pool.submit(guest.key, key, .45 if key == "Mouse1" else .16)
+            guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == expected,
+                       f"observe matching native {key} requests", 4)
+            press.result()
+            guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
+                       f"finish {key}", 8)
+            assert partner()["rounds"] == rounds
+            remaining = guest.probe()["rounds"]
+            assert (remaining < magazine if key == "Mouse1" else remaining == magazine)
+            print(f"Both rigs played {key}, remote magazine unchanged at {rounds}", flush=True)
 
 
 def gunfire(host, guest, ally):

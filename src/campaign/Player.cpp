@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/Player.hpp>
 
 #include <foundry/black/Game.hpp>
+#include <foundry/black/Muzzle.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/input/controls/ControllerPorts.hpp>
 
@@ -67,6 +68,24 @@ namespace multiplayer::campaign
             sample.Weapon = weapon->ID + 1;
             if (weapon->Suppressed)
                 sample.Stance |= Player::Suppressed;
+            if (sample.Playing)
+            {
+                switch (player.FireRequest)
+                {
+                case black::AnimationRequest::Fire:
+                    sample.Stance |= Player::Firing;
+                    break;
+                case black::AnimationRequest::Reload:
+                    sample.Stance |= Player::Reloading;
+                    break;
+                case black::AnimationRequest::Throw:
+                    sample.Stance |= Player::Throwing;
+                    break;
+                case black::AnimationRequest::Strike:
+                    sample.Stance |= Player::Striking;
+                    break;
+                }
+            }
         }
         constexpr float Degrees = 180.f / std::numbers::pi_v<float>;
         const auto& forward = view.Forward.Direction;

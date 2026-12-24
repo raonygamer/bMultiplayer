@@ -21,6 +21,12 @@ namespace multiplayer::campaign
         /// @param now Current time in milliseconds.
         void Update(const Player& sample, std::uint64_t now);
 
+        /// @return Partner whose bullets are being simulated, otherwise Unassigned.
+        std::uint8_t GetShooter() const noexcept
+        {
+            return source;
+        }
+
     private:
         /// Weapon storage retained until the corresponding pellet lands.
         struct Source

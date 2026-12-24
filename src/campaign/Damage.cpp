@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Damage.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace multiplayer::campaign
 {
@@ -36,11 +38,17 @@ namespace multiplayer::campaign
         }
     }
 
-    Damage::Damage(API& service, Actors& characters, Events& channel) :
+    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay) :
         network(service),
         actors(characters),
-        events(channel)
+        events(channel),
+        shots(replay)
     {
+    }
+
+    std::uint8_t Damage::GetAttacker() const noexcept
+    {
+        return striker != Unassigned ? striker : shots.GetShooter();
     }
 
     template <typename Hit>
@@ -72,6 +80,16 @@ namespace multiplayer::campaign
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
             !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
             return false;
+        hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
+        {
+            // Both 0x1E7963 and 0x1DFB85 count the player's group. A partner
+            // belongs to that group, but only their machine should score the kill.
+            if (!score || GetAttacker() == Unassigned)
+                return original(score);
+            // BLACK derives movement and streak flags (bits 8+) on the scorer.
+            kind = static_cast<std::uint8_t>(score->KillFlags);
+            score->KillFlags = 0;
+        });
         hooks.HookFunction(Character::Strike, [this](auto& original, GPointer<Character> body, unsigned first, GPointer<const Vector4> direction, unsigned third, GPointer<Character> attacker)
         {
             if (!body || !actors.IsRemote(*body))
@@ -130,13 +148,20 @@ namespace multiplayer::campaign
             return;
         Event event(Operation::Death);
         event.Data[7] = static_cast<std::uint8_t>(part);
-        auto* world = World::Get();
-        event.Data[9] = world && shooter == &world->Local ? 0 : Unassigned;
-        for (std::uint8_t slot = 1; shooter && slot < Capacity; ++slot)
-            if (actors.Partner(slot) == shooter)
-                event.Data[9] = slot;
+        event.Data[9] = GetAttacker();
+        if (event.Data[9] == Unassigned)
+        {
+            auto* world = World::Get();
+            if (world && shooter == &world->Local)
+                event.Data[9] = 0;
+            for (std::uint8_t slot = 1; shooter && slot < Capacity; ++slot)
+                if (actors.Partner(slot) == shooter)
+                    event.Data[9] = slot;
+        }
+        else
+            event.Data[19] = std::exchange(kind, 0);
         Write(event.Data, 10, key);
-        event.Data[20] = 1;
+        event.Data[20] = Event::Hit;
         event.Data[21] = static_cast<std::uint8_t>(noise);
         Write(event.Data, 22, Vector4{ direction[0], direction[1], direction[2], 0 });
         Write(event.Data, 38, damage);
@@ -181,7 +206,12 @@ namespace multiplayer::campaign
             gap += delta * delta;
         }
         if (gap <= 9 && Direction(Read<Vector4>(event.Data, 22)))
+        {
+            striker = event.Actor();
             Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));
+            striker = Unassigned;
+            kind = 0;
+        }
     }
 
     void Damage::Apply(const Event& event, World& world)
@@ -198,17 +228,19 @@ namespace multiplayer::campaign
         if (!std::isfinite(damage))
             return;
         const auto power = std::clamp(damage, 1.f, 10000.f);
-        const auto noise = SelectNoise((record[20] & 1) ? record[21] : 0);
+        const auto noise = SelectNoise((record[20] & Event::Hit) ? record[21] : 0);
         if (!noise)
             return;
         const auto part = record[7] < 16 ? record[7] : 0;
         applying = true;
         body->Health = 0;
-        const bool credited = (record[20] & 2) != 0;
+        const bool credited = (record[20] & Event::Credit) && record[9] == network.GetRoom().Local;
         if (auto score = *MissionScore::Current; credited && score && score->Values)
         {
+            const auto flags = score->KillFlags;
+            score->KillFlags = (record[20] & Event::Stamped) ? record[19] : 0;
             MissionScore::RecordKill(score);
-            score->KillFlags = 0;
+            score->KillFlags = flags;
         }
         auto* shooter = credited ? &world.Local : actors.Partner(record[9]);
         // The native routine measures the attacker's distance unconditionally

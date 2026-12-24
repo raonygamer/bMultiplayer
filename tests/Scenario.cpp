@@ -271,6 +271,7 @@ namespace multiplayer::tests
                             sample["phase"] = weapon->Primary->Sound->State;
                         }
                         sample["weapon_state"] = weapon->State;
+                        sample["animation"] = partner < Capacity ? gestures[partner] : actor.FireRequest;
                         sample["aim"] = weapon->Aim;
                         if (weapon->Primary)
                             sample["rounds"] = weapon->Primary->Rounds;
@@ -312,7 +313,12 @@ namespace multiplayer::tests
         result["state"] = body.LifeState;
         result["health"] = body.Health;
         if (auto weapon = body.Carried.Weapon; weapon && weapon->Primary)
+        {
+            result["weapon_state"] = weapon->State;
             result["rounds"] = weapon->Primary->Rounds;
+        }
+        result["animation"] = body.FireRequest;
+        result["kills"] = kills;
         result["player"] = body.Object.ID();
         result["position"] = body.Position;
         result["hud"] = foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown();
@@ -333,6 +339,28 @@ namespace multiplayer::tests
         return result;
     })
     {
+        hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
+        {
+            ++kills;
+            original(score);
+        });
+        hooks.HookFunction(WeaponRig::Request, [this](auto& original, GPointer<WeaponRig> rig, GPointer<AnimationRequest> request)
+        {
+            const auto* pool = CharacterPool::Get();
+            if (pool && rig && request)
+            {
+                for (auto actor : pool->Active())
+                {
+                    if (!actor || actor->Rig != rig || &actor->FireRequest != &request->Kind)
+                        continue;
+                    const auto slot = PartnerSlot(actor->Object.Key);
+                    if (slot < Capacity)
+                        gestures[slot] = request->Kind;
+                    break;
+                }
+            }
+            original(rig, request);
+        });
         hooks.HookFunction(FireEffects::Emit, [this](auto& original, GPointer<FireEffects> queue, std::uint64_t key, GPointer<const EffectSource> source, std::uint32_t mode, std::uint32_t locator)
         {
             const auto count = queue->Count;

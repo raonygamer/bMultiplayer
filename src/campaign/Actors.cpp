@@ -141,8 +141,25 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(black::WeaponRig::Request, [this](auto& original, GPointer<black::WeaponRig> rig, GPointer<black::AnimationRequest> request)
         {
-            if (active && rig && request && request->Kind == black::AnimationRequest::Hit && network.GetRoom().Mode == Role::Host)
+            if (!active || !rig || !request)
+                return original(rig, request);
+            if (request->Kind == black::AnimationRequest::Hit && network.GetRoom().Mode == Role::Host)
                 Record(*rig, *request);
+            // The weapon simulation finished at 0x1F08AD. Substitute only
+            // the pose, leaving damage, ammunition and projectiles to the
+            // corresponding network handlers.
+            if (!request->Kind)
+            {
+                if (const auto action = PartnerAction(*rig, *request))
+                {
+                    const auto saved = *request;
+                    *request = {};
+                    request->Kind = action;
+                    original(rig, request);
+                    *request = saved;
+                    return;
+                }
+            }
             original(rig, request);
         });
         hooks.HookFunction(AIBrain::Think, [this](auto& original, GPointer<AIBrain> brain)

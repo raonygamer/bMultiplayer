@@ -5,6 +5,8 @@
 
 namespace multiplayer::campaign
 {
+    class Combat;
+
     /// Host decisions for damage to mission characters.
     class Damage
     {
@@ -12,7 +14,8 @@ namespace multiplayer::campaign
         /// @param service Current participation.
         /// @param characters Actor lookup and ownership.
         /// @param channel Ordered world events.
-        Damage(API& service, Actors& characters, Events& channel);
+        /// @param replay Partner responsible for the active pellet, if any.
+        Damage(API& service, Actors& characters, Events& channel, const Combat& replay);
 
         /// @param hooks Runtime lifetime group.
         /// @return Whether the damage paths are available.
@@ -45,10 +48,16 @@ namespace multiplayer::campaign
         template <typename Hit>
         void Impact(foundry::GPointer<black::Character> body, Hit hit, const black::Vector4* origin, float power, bool player);
 
+        /// @return Owner of a partner strike or bullet currently in the damage handler.
+        std::uint8_t GetAttacker() const noexcept;
+
         API& network;                          ///< Live room.
         Actors& actors;                        ///< Character ownership.
         Events& events;                        ///< Ordered world operations.
         foundry::GPointer<black::Vector4> ray; ///< Reusable aligned title argument.
+        const Combat& shots;                   ///< Replay context borrowed from the campaign.
+        std::uint8_t striker = Unassigned;     ///< Partner executing a validated melee hit on the host.
+        std::uint8_t kind = 0;                 ///< Native kill category awaiting the corresponding death.
         bool applying = false;                 ///< Reentry guard during native death playback.
     };
 }

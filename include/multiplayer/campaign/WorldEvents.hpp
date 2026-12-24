@@ -14,7 +14,8 @@ namespace multiplayer::campaign
     public:
         /// @param service Active session.
         /// @param characters Actor ownership and lookup.
-        WorldEvents(API& service, Actors& characters);
+        /// @param shots Ownership of incoming bullets during native damage calls.
+        WorldEvents(API& service, Actors& characters, const Combat& shots);
         /// @param hooks Hooks held until shutdown.
         /// @return False when death handling is unavailable.
         bool Install(foundry::HookGroup& hooks);

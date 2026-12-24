@@ -139,6 +139,11 @@ namespace multiplayer::campaign
             std::uint8_t Weapon = 0;                  ///< Last requested model.
         };
 
+        /// @param rig Character submitting its weapon request.
+        /// @param request The native controller's result.
+        /// @return The animation for a live partner, zero to keep the original.
+        std::uint32_t PartnerAction(const black::WeaponRig& rig, const black::AnimationRequest& request) const noexcept;
+
         /// @param state Verified living partner.
         /// @param weapon One-based catalogue number, zero for empty hands.
         /// @param now Monotonic time in milliseconds.

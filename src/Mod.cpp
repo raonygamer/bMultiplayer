@@ -129,11 +129,11 @@ namespace multiplayer
                 }
             }
 
-            campaign::Progression Missions;                       ///< Guest mission transitions.
-            session::Session Network;                             ///< Shared service.
-            campaign::Actors Characters{ Network };               ///< Native partner and AI controllers.
-            campaign::Combat Shots{ Network, Characters };        ///< Native shot replay.
-            campaign::WorldEvents Effects{ Network, Characters }; ///< Host-confirmed world events.
+            campaign::Progression Missions;                              ///< Guest mission transitions.
+            session::Session Network;                                    ///< Shared service.
+            campaign::Actors Characters{ Network };                      ///< Native partner and AI controllers.
+            campaign::Combat Shots{ Network, Characters };               ///< Native shot replay.
+            campaign::WorldEvents Effects{ Network, Characters, Shots }; ///< Host-confirmed world events.
 
 #if defined(MULTIPLAYER_SCENARIOS)
             std::optional<tests::Scenario> Probe; ///< Private debugger test driver.
@@ -162,14 +162,16 @@ namespace multiplayer
             if (!black::Game::Current || !black::World::Current)
                 return false;
             auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe);
+#if defined(MULTIPLAYER_SCENARIOS)
+            // Install the observer first so it sees the final arguments that
+            // reach BLACK after the campaign hooks have run.
+            campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
+#endif
             if (!campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;
             }
-#if defined(MULTIPLAYER_SCENARIOS)
-            campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
-#endif
             campaign->Configure(context.DataDirectory / "session.json");
             if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
             {

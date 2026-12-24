@@ -7,6 +7,33 @@
 
 namespace multiplayer::campaign
 {
+    std::uint32_t Actors::PartnerAction(const black::WeaponRig& rig, const black::AnimationRequest& request) const noexcept
+    {
+        for (std::uint8_t slot = 0; slot < partners.size(); ++slot)
+        {
+            const auto& state = partners[slot];
+            if (!state.Body || &state.Body->FireRequest != &request.Kind || state.Body->Rig.Get() != &rig || !state.Model ||
+                state.Body->Object.Key != PartnerKey(slot) || state.Body->LifeState != black::Character::Alive)
+                continue;
+            const auto* player = network.GetPlayer(slot);
+            if (!player || player->Down || player->Weapon != state.Weapon || !player->Playing)
+                return 0;
+            switch (player->Stance & Player::Action)
+            {
+            case Player::Firing:
+                return black::AnimationRequest::Fire;
+            case Player::Reloading:
+                return black::AnimationRequest::Reload;
+            case Player::Throwing:
+                return black::AnimationRequest::Throw;
+            case Player::Striking:
+                return black::AnimationRequest::Strike;
+            }
+            return 0;
+        }
+        return 0;
+    }
+
     void Actors::Record(const black::WeaponRig& rig, const black::AnimationRequest& request)
     {
         const auto* manager = black::AIManager::Get();
