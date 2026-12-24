@@ -29,7 +29,7 @@ namespace multiplayer::campaign
 
         /// @param world Active collision scene.
         /// @param helper Partner whose position is the reference.
-        /// @return Safe feet and heading, empty while the destination is blocked or streaming.
+        /// @return Safe feet and heading towards the helper in degrees, empty while the destination is blocked or streaming.
         std::optional<black::Vector4> Landing(black::World& world, const Player& helper);
 
         /// @param world Loaded world after restoring control.

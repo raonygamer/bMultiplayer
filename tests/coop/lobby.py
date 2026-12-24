@@ -1,11 +1,39 @@
 """Follow BLACK's actual menu flow on an isolated test network."""
 
+import math
 import time
 
 
 def press(client, *keys):
     for key in keys:
         client.key(key, .12)
+
+
+def regroup(host, guest):
+    """Check both player controllers after the real pause button requests a landing."""
+    def heading(client, partner):
+        here = client.probe()["position"]
+        there = partner.probe()["position"]
+        return math.atan2(there[0] - here[0], there[2] - here[2])
+
+    def facing(client, partner):
+        yaw = client.call("mission")["camera"]["heading"]
+        return abs(math.remainder(yaw - heading(client, partner), math.tau)) < .04
+
+    guest.wait(lambda: facing(guest, host), "face the host after the first landing", 5)
+    for client, other in ((guest, host), (host, guest)):
+        before = client.lines().count("multiplayer: regrouped ")
+        client.look(math.remainder(heading(client, other) + math.pi, math.tau))
+        assert not facing(client, other)
+        press(client, "Escape")
+        client.wait(lambda: client.call("pages")["current"] == "PauseMenu", "open pause")
+        time.sleep(.9)
+        press(client, "Down", "Down", "Return")
+        client.wait(lambda: client.lines().count("multiplayer: regrouped ") > before,
+                    "request regroup from the pause menu", 8)
+        client.wait(lambda: not client.probe()["paused"] and facing(client, other),
+                    "face the teammate after resuming", 5)
+        print(f"{client.name} regrouped and faced {other.name}", flush=True)
 
 
 def open_lobby(client):

@@ -11,7 +11,7 @@ from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, launch, loadouts, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
-from lobby import lobby, press
+from lobby import lobby, press, regroup
 from party import Party
 from progression import leave, page, results
 from scenery import scenery
@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "launch", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "regroup", "launch", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -169,7 +169,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            if args.scenario in ("strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
+            if args.scenario in ("regroup", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "pressure":
                 level = 1
@@ -194,6 +194,9 @@ def main():
             elif args.scenario == "retry-loss":
                 with Link(party.port) as link:
                     continuation(party, host, guest, link)
+            elif args.scenario == "regroup":
+                ready(host, guest)
+                regroup(host, guest)
             elif args.scenario == "focus":
                 ready(host, guest)
                 focus(host, guest)

@@ -157,7 +157,11 @@ namespace multiplayer::campaign
         }
         if (!found)
             return {};
-        return Vector4{ target[0], target[1], target[2], heading };
+        // BLACK builds a degree-based rotation at 0x126EC. Look towards
+        // the teammate from the actual landing, including trail landings.
+        constexpr float Degrees = 180.f / std::numbers::pi_v<float>;
+        const auto facing = std::atan2(helper.Feet[0] - target[0], helper.Feet[2] - target[2]);
+        return Vector4{ target[0], target[1], target[2], facing * Degrees };
     }
 
     void Rally::Move(World& world, const Player& helper, const Vector4& start)
@@ -165,6 +169,9 @@ namespace multiplayer::campaign
         auto& body = world.Local;
         arguments->Start = start;
         Character::Place(GPointer<Character>::Of(&body), GPointer<Vector4>::Of(&arguments->Start));
+        // The next player update rebuilds the camera from the controller.
+        // Setting only the character transform would restore the old heading.
+        body.Controls.Yaw = start[3];
         body.PreviousPosition = body.Position;
         travel.Placed(world, helper);
         foundry::Logger::Info("multiplayer: regrouped at {:.1f} {:.1f} {:.1f} in unit {}", start[0], start[1], start[2], world.Unit);
