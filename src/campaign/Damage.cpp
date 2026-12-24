@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Damage.hpp>
+#include <multiplayer/campaign/Projectiles.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/GAllocator.hpp>
@@ -38,17 +39,18 @@ namespace multiplayer::campaign
         }
     }
 
-    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay) :
+    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives) :
         network(service),
         actors(characters),
         events(channel),
-        shots(replay)
+        shots(replay),
+        projectiles(explosives)
     {
     }
 
     std::uint8_t Damage::GetAttacker() const noexcept
     {
-        return striker != Unassigned ? striker : shots.GetShooter();
+        return source != Unassigned ? source : shots.GetShooter();
     }
 
     template <typename Hit>
@@ -87,7 +89,7 @@ namespace multiplayer::campaign
             if (!score || GetAttacker() == Unassigned)
                 return original(score);
             // BLACK derives movement and streak flags (bits 8+) on the scorer.
-            kind = static_cast<std::uint8_t>(score->KillFlags);
+            kind |= static_cast<std::uint8_t>(score->KillFlags);
             score->KillFlags = 0;
         });
         hooks.HookFunction(Character::Strike, [this](auto& original, GPointer<Character> body, unsigned first, GPointer<const Vector4> direction, unsigned third, GPointer<Character> attacker)
@@ -104,10 +106,16 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Character::Blast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, GPointer<const Vector4> origin, unsigned fifth, unsigned side, unsigned last)
         {
+            const auto owner = body && side == ProjectilePool::Ally && origin.Get() == &body->Explosion.Origin ? projectiles.GetThrower(*body) : Unassigned;
+            const auto previous = std::exchange(source, owner);
+            // Side 1 protects allies but omits the player explosion flag at 0x1DF98D.
+            const auto category = std::exchange(kind, owner != Unassigned ? 4 : 0);
             Impact(body, [&]
             {
                 original(body, first, second, power, origin, fifth, side, last);
-            }, origin.Get(), power, side == 3);
+            }, origin.Get(), power, side == ProjectilePool::Player);
+            kind = category;
+            source = previous;
         });
         hooks.HookFunction(Character::Impact, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float impulse, GPointer<void> object)
         {
@@ -207,9 +215,9 @@ namespace multiplayer::campaign
         }
         if (gap <= 9 && Direction(Read<Vector4>(event.Data, 22)))
         {
-            striker = event.Actor();
+            source = event.Actor();
             Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));
-            striker = Unassigned;
+            source = Unassigned;
             kind = 0;
         }
     }

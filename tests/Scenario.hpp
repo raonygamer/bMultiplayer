@@ -26,6 +26,7 @@ namespace multiplayer::tests
         static foundry::debug::http::JSON FormationTargets();
 
         std::array<std::uint32_t, Capacity> gestures{}; ///< Latest submitted animation per partner.
+        std::uint32_t blasts = 0;                       ///< Native kills recorded in the explosion category.
         std::uint32_t kills = 0;                        ///< Native score updates in this copy.
         std::uint32_t flashes = 0;                      ///< Animated partner shots accepted by the particle queue.
         std::uint32_t tracers = 0;                      ///< Segments that acquired a tracer slot.

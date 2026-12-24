@@ -51,6 +51,35 @@ def enemies(client):
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
 
 
+def explosives(host, guest):
+    """Only the firing player gets credit, even when the host reuses a guest rocket's slot."""
+    guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),
+               "load the opening patrol", 12)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for shooter, expected in ((guest, (0, 1)), (host, (1, 0))):
+        assert shooter.call("player", action="weapon", weapon="BG1_RPG", rounds=1)["ok"]
+        time.sleep(3.5)
+        actors = enemies(host)
+        target = max(actors, key=lambda key: actors[key]["position"][2])
+        position = shooter.probe()["position"]
+        direction = shooter.call("mission")["camera"]["forward"]
+        point = [position[i] + direction[i] * 8 for i in range(3)]
+        assert host.call("enemy", action="move", slot=actors[target]["slot"], position=point,
+                         heading=math.pi)["ok"]
+        time.sleep(.8)
+        assert target in enemies(host) and target in enemies(guest)
+        before = host.probe(), guest.probe()
+        shooter.key("Mouse1", .2)
+        shooter.wait(lambda: target not in enemies(host) and target not in enemies(guest),
+                     "apply rocket damage on both machines", 5)
+        time.sleep(.45)
+        after = host.probe(), guest.probe()
+        for field in ("kills", "explosive_kills"):
+            counts = tuple(end[field] - start[field] for start, end in zip(before, after))
+            assert counts == expected, (shooter.name, field, counts)
+        print(f"{shooter.name} received the only credit for the rocket", flush=True)
+
+
 def pressure(host, guest):
     """Treneska starts with no patrol in sight. Both partners borrow hostile models."""
     for client in (host, guest):

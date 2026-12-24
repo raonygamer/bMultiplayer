@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, firefight, gestures, gunfire, launch, loadouts, paused_shots, pressure, strikes
+from combat import contact, explosives, firefight, gestures, gunfire, launch, loadouts, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
 from lobby import lobby, press
@@ -101,7 +101,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "gestures", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "explosives", "gestures", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -126,7 +126,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            if args.scenario in ("strike", "firefight", "contact", "loadouts", "gestures"):
+            if args.scenario in ("strike", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "pressure":
                 level = 1
@@ -179,6 +179,9 @@ def main():
             elif args.scenario == "contact":
                 ready(host, guest)
                 contact(host, guest)
+            elif args.scenario == "explosives":
+                ready(host, guest)
+                explosives(host, guest)
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)

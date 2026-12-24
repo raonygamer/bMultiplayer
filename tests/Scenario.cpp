@@ -319,6 +319,7 @@ namespace multiplayer::tests
         }
         result["animation"] = body.FireRequest;
         result["kills"] = kills;
+        result["explosive_kills"] = blasts;
         result["player"] = body.Object.ID();
         result["position"] = body.Position;
         result["hud"] = foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown();
@@ -342,6 +343,8 @@ namespace multiplayer::tests
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
             ++kills;
+            if (score && (score->KillFlags & 4))
+                ++blasts;
             original(score);
         });
         hooks.HookFunction(WeaponRig::Request, [this](auto& original, GPointer<WeaponRig> rig, GPointer<AnimationRequest> request)

@@ -7,11 +7,11 @@ namespace multiplayer::campaign
     WorldEvents::WorldEvents(API& service, Actors& characters, const Combat& shots) :
         network(service),
         events(service),
-        damage(service, characters, events, shots),
+        projectiles(service, events, characters),
+        damage(service, characters, events, shots, projectiles),
         travel(service),
         life(service, travel),
         outcome(service, events, life),
-        projectiles(service, events, characters),
         scenery(service, events),
         objectives(service, events)
     {

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 namespace multiplayer::campaign
 {
@@ -21,7 +22,7 @@ namespace multiplayer::campaign
         using Frame = GPointer<const ProjectilePool::Transform>;
         using Velocity = GPointer<const Vector4>;
 
-        if (!ProjectilePool::Current || !ProjectilePool::FireGrenade || !ProjectilePool::ThrowGrenade || !ProjectilePool::FireRocket || !Projectile::LaunchRocket)
+        if (!Character::QueueBlast || !ProjectilePool::DetonateGrenade || !ProjectilePool::RemoveRocket || !ProjectilePool::Current || !ProjectilePool::FireGrenade || !ProjectilePool::ThrowGrenade || !ProjectilePool::FireRocket || !Projectile::LaunchRocket)
             return false;
         hooks.HookFunction(ProjectilePool::FireGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side)
         {
@@ -38,6 +39,26 @@ namespace multiplayer::campaign
             if (Capture(Launch::Kind::Rocket, side, pool, matrix, velocity, trail))
                 original(pool, side, matrix, velocity, trail);
         });
+        hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
+        {
+            const auto previous = std::exchange(exploding, Retire(pool, grenade, false));
+            original(pool, grenade);
+            exploding = previous;
+        });
+        hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        {
+            const auto previous = std::exchange(exploding, Retire(pool, rocket, true));
+            original(pool, rocket, detonate, effect);
+            exploding = previous;
+        });
+        hooks.HookFunction(Character::QueueBlast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, Velocity origin, unsigned radius, unsigned side, unsigned kind)
+        {
+            // 0x1C8327 keeps the first source unless a stronger hit arrives
+            // before 0x1CE80F applies the accumulated damage.
+            if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < blasts.size() && (!body->Explosion.Active || power > body->Explosion.Power))
+                blasts[body->Brain->Index] = side == ProjectilePool::Ally ? exploding : Owner{};
+            original(body, first, second, power, origin, radius, side, kind);
+        });
         hooks.HookFunction(Projectile::LaunchRocket, [this](auto& original, GPointer<Projectile> rocket, Velocity velocity, unsigned flags)
         {
             // The side controls friendly fire. The launch flag moves the origin
@@ -47,10 +68,46 @@ namespace multiplayer::campaign
         return true;
     }
 
+    Projectiles::Owner Projectiles::Retire(GPointer<ProjectilePool> pool, GPointer<Projectile> projectile, bool rocket) noexcept
+    {
+        if (!pool || pool != *ProjectilePool::Current || !projectile)
+            return {};
+        const auto first = GPointer<Projectile>::Of(rocket ? pool->RocketPool.data() : pool->GrenadePool.data());
+        const auto offset = projectile.GetAddress() - first.GetAddress();
+        const auto index = offset / sizeof(Projectile);
+        const auto owners = rocket ? std::span<Owner>(rockets) : std::span<Owner>(grenades);
+        if (index >= owners.size() || offset % sizeof(Projectile))
+            return {};
+        return std::exchange(owners[index], Owner{});
+    }
+
+    std::uint8_t Projectiles::GetThrower(const Character& victim) const noexcept
+    {
+        if (victim.Type == Character::Player || !victim.Brain || victim.Brain->Index >= blasts.size() || !victim.Explosion.Active)
+            return Unassigned;
+        const auto& owner = blasts[victim.Brain->Index];
+        if (!owner.Participant || owner.Participant != network.GetParticipant(owner.Slot) || network.GetRoom().Mode != Role::Host)
+            return Unassigned;
+        const auto* player = network.GetPlayer(owner.Slot);
+        return player && player->Ready && player->Load == owner.Load ? owner.Slot : Unassigned;
+    }
+
     bool Projectiles::Capture(Launch::Kind kind, unsigned side, GPointer<ProjectilePool> pool, GPointer<const ProjectilePool::Transform> matrix, GPointer<const Vector4> velocity, std::uint64_t effect)
     {
         const auto room = network.GetRoom();
-        if (applying || room.Local >= Capacity || !pool || !matrix || !velocity || pool != *ProjectilePool::Current)
+        if (room.Local >= Capacity || !pool || !matrix || !velocity || pool != *ProjectilePool::Current)
+            return true;
+        // All three allocators choose the first inactive slot (0x1DCE73,
+        // 0x1DD013 and 0x1E35F6). Local and AI launches clear any old owner.
+        const bool rocket = kind == Launch::Kind::Rocket;
+        const auto used = rocket ? std::span<const std::uint8_t>(pool->Rockets) : std::span<const std::uint8_t>(pool->Grenades);
+        const auto free = std::ranges::find(used, 0);
+        if (free != used.end())
+        {
+            const auto owners = rocket ? std::span<Owner>(rockets) : std::span<Owner>(grenades);
+            owners[free - used.begin()] = launching;
+        }
+        if (applying)
             return true;
         if (side != ProjectilePool::Player)
         {
@@ -61,8 +118,7 @@ namespace multiplayer::campaign
         }
         if (room.Members == (1u << room.Local))
             return true;
-        const auto used = kind == Launch::Kind::Rocket ? std::span<const std::uint8_t>(pool->Rockets) : std::span<const std::uint8_t>(pool->Grenades);
-        if (std::ranges::contains(used, 0))
+        if (free != used.end())
         {
             Launch shot{ kind, static_cast<std::uint8_t>(side), 0, std::bit_cast<Identity>(effect), *matrix, *velocity };
             // BLACK's packed operations also scale the unused fourth lane.
@@ -96,6 +152,8 @@ namespace multiplayer::campaign
         const auto frame = GPointer<const ProjectilePool::Transform>::Of(&arguments->Transform);
         const auto velocity = GPointer<const Vector4>::Of(&arguments->Velocity);
         const auto side = shot.Side == ProjectilePool::Player ? ProjectilePool::Ally : shot.Side;
+        if (event.Actor() && shot.Side == ProjectilePool::Player && network.GetRoom().Mode == Role::Host)
+            launching = { network.GetParticipant(event.Actor()), event.Actor(), shooter->Load };
         applying = true;
         switch (shot.Type)
         {
@@ -112,6 +170,7 @@ namespace multiplayer::campaign
             break;
         }
         applying = false;
+        launching = {};
         return true;
     }
 }

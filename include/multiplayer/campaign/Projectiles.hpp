@@ -26,7 +26,25 @@ namespace multiplayer::campaign
         /// @return Whether to forward an accepted guest launch.
         bool Apply(const Event& event, const Player& local);
 
+        /// @param victim Character whose queued explosion is taking effect.
+        /// @return The issuing guest, if they are still in this attempt.
+        std::uint8_t GetThrower(const black::Character& victim) const noexcept;
+
     private:
+        /// A native pool entry can outlive a participant or a mission attempt.
+        struct Owner
+        {
+            std::uint32_t Participant = 0;  ///< Identity independent of the lobby slot.
+            std::uint8_t Slot = Unassigned; ///< Sender of the accepted shot.
+            std::uint8_t Load = 0;          ///< Shooter's mission generation.
+        };
+
+        /// @param pool Native shared allocator.
+        /// @param projectile Object being removed by BLACK.
+        /// @param rocket Select the rocket or grenade pool.
+        /// @return Ownership to transfer to the victims before BLACK reuses the projectile slot.
+        Owner Retire(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket) noexcept;
+
         /// Transform and velocity must be 16-byte aligned for BLACK's movaps loads.
         struct Arguments
         {
@@ -43,11 +61,16 @@ namespace multiplayer::campaign
         /// @return Whether to perform the native launch here.
         bool Capture(Launch::Kind kind, unsigned side, foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<const black::ProjectilePool::Transform> matrix, foundry::GPointer<const black::Vector4> velocity, std::uint64_t effect);
 
-        API& network;                           ///< Participant snapshots.
-        Events& events;                         ///< Shared reliable order.
-        Actors& actors;                         ///< Ownership of local AI.
-        foundry::GPointer<Arguments> arguments; ///< One reusable title allocation.
-        bool applying = false;                  ///< Prevent echoing a remote projectile.
-        bool playerRocket = false;              ///< Override only the AI trajectory of a guest's RPG.
+        API& network;                                                                                  ///< Participant snapshots.
+        Events& events;                                                                                ///< Shared reliable order.
+        Actors& actors;                                                                                ///< Ownership of local AI.
+        foundry::GPointer<Arguments> arguments;                                                        ///< One reusable title allocation.
+        std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Grenades)>> grenades = {}; ///< Attribution by native grenade slot.
+        std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Rockets)>> rockets = {};   ///< Attribution by native rocket slot.
+        Owner launching;                                                                               ///< Current guest replay during the native allocation.
+        Owner exploding;                                                                               ///< Current projectile while BLACK schedules delayed damage.
+        std::array<Owner, std::tuple_size_v<decltype(black::AIManager::Brains)>> blasts = {};          ///< Source of each mission actor's queued blast.
+        bool applying = false;                                                                         ///< Prevent echoing a remote projectile.
+        bool playerRocket = false;                                                                     ///< Override only the AI trajectory of a guest's RPG.
     };
 }
