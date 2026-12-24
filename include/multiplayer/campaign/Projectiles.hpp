@@ -2,8 +2,8 @@
 
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/campaign/Flight.hpp>
 #include <multiplayer/campaign/Launch.hpp>
-#include <multiplayer/campaign/RocketFlight.hpp>
 
 #include <foundry/black/ProjectilePool.hpp>
 
@@ -46,28 +46,42 @@ namespace multiplayer::campaign
             std::uint8_t Load = 0;          ///< Shooter's mission generation.
         };
 
+        /// Both allocations and retirement use the native slot index.
+        struct Entry
+        {
+            Owner Shooter; ///< Participant credited for delayed damage.
+            Flight Path;   ///< Local and host results for the current allocation.
+        };
+
+        /// @param pool Native shared allocator.
+        /// @param projectile Object in that allocator.
+        /// @param rocket Select the rocket or grenade pool.
+        /// @return Matching slot, if it belongs to the active pool.
+        Entry* Find(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket) noexcept;
+
+        /// @tparam Remove Native detonation or retirement callback.
         /// @param pool Native shared allocator.
         /// @param projectile Object being removed by BLACK.
         /// @param rocket Select the rocket or grenade pool.
-        /// @return Ownership to transfer to the victims before BLACK reuses the projectile slot.
-        Owner Retire(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket) noexcept;
+        /// @param detonate Schedule a blast.
+        /// @param effect Native effect selector for a rocket.
+        /// @param remove Call BLACK with the reconciled flags under the shot's original owner.
+        template <typename Remove>
+        void Retire(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> projectile, bool rocket, unsigned detonate, unsigned effect, Remove remove);
 
-        /// @param pool Active projectile allocator.
-        /// @param rocket Native rocket pointer.
-        /// @return Network flight bound to this slot or null outside the active pool.
-        RocketFlight* Flight(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> rocket) noexcept;
-
-        /// @param rocket Rocket being updated.
+        /// @param projectile Projectile being updated.
         /// @param delta Simulation time for this update.
+        /// @param rocket Select the rocket or grenade pool.
         /// @return Whether BLACK should run its normal trajectory code.
-        bool Advance(foundry::GPointer<black::Projectile> rocket, float delta);
+        bool Advance(foundry::GPointer<black::Projectile> projectile, float delta, bool rocket);
 
-        /// @param pool Native rocket allocator.
-        /// @param rocket Rocket being retired.
+        /// @param path Launch associated with the current allocation.
+        /// @param projectile Object being retired.
+        /// @param rocket Select the rocket or grenade pool.
         /// @param detonate Native blast flag, corrected to match the host.
         /// @param effect Native effect selector, corrected to match the host.
         /// @return Whether to retire the object on this frame.
-        bool Resolve(foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<black::Projectile> rocket, unsigned& detonate, unsigned& effect);
+        bool Resolve(Flight& path, black::Projectile& projectile, bool rocket, unsigned& detonate, unsigned& effect);
 
         /// Transform and velocity must be 16-byte aligned for BLACK's movaps loads.
         struct Arguments
@@ -89,13 +103,14 @@ namespace multiplayer::campaign
         Events& events;                                                                                ///< Shared reliable order.
         Actors& actors;                                                                                ///< Ownership of local AI.
         foundry::GPointer<Arguments> arguments;                                                        ///< One reusable title allocation.
-        std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Grenades)>> grenades = {}; ///< Attribution by native grenade slot.
-        std::array<Owner, std::tuple_size_v<decltype(black::ProjectilePool::Rockets)>> rockets = {};   ///< Attribution by native rocket slot.
-        std::array<RocketFlight, std::tuple_size_v<decltype(rockets)>> flights;                        ///< Confirmations are correlated by tag, never a network slot index.
-        std::uint32_t sequence = 0;                                                                    ///< Monotonic local rocket number across native slot reuse.
+        std::array<Entry, std::tuple_size_v<decltype(black::ProjectilePool::Grenades)>> grenades = {}; ///< Native grenade slots.
+        std::array<Entry, std::tuple_size_v<decltype(black::ProjectilePool::Rockets)>> rockets = {};   ///< Native rocket slots.
+        std::uint32_t sequence = 0;                                                                    ///< Monotonic local launch number across both pools.
         std::uint32_t participant = 0;                                                                 ///< Owner of the current campaign.
         std::uint8_t load = 0;                                                                         ///< Local mission generation.
-        bool reporting = false;                                                                        ///< Whether the title exposes the flight update.
+        bool rocketUpdates = false;                                                                    ///< Whether the title exposes rocket updates.
+        bool grenadeUpdates = false;                                                                   ///< Whether this copy can defer grenade impacts.
+        bool grenadeReports = false;                                                                   ///< Host advertises grenade confirmations.
         Owner launching;                                                                               ///< Current guest replay during the native allocation.
         Owner exploding;                                                                               ///< Current projectile while BLACK schedules delayed damage.
         std::array<Owner, std::tuple_size_v<decltype(black::AIManager::Brains)>> blasts = {};          ///< Source of each mission actor's queued blast.

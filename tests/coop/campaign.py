@@ -147,6 +147,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
+    parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "campaign", "story", "demolition", "black-ops", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad", "squad-story"), default="recovery")
@@ -158,7 +159,7 @@ def main():
     disc = (args.game or runner / "run/game.iso").resolve()
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
-        with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
+        with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay, args.guest_fps) as party:
             if args.scenario == "revision":
                 if not args.other_game or not args.other_game.is_file():
                     parser.error("--scenario revision requires --other-game with the other release")

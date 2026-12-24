@@ -129,7 +129,7 @@ namespace multiplayer::session
         std::array<Participant, Capacity> peers = {};   ///< Indexed by room slot.
         std::array<Replication, Capacity> traffic;      ///< Per-destination receipts and queues.
         static constexpr std::size_t ModChannels = 16;  ///< Host values available to other mods.
-        std::array<Value, ModChannels + 4> values = {}; ///< Mod values, two unit histories and campaign control.
+        std::array<Value, ModChannels + 5> values = {}; ///< Mod values, two unit histories and campaign control.
         protocol::Buffer outgoing;                      ///< Scratch packet reused for each send.
     };
 }

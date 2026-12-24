@@ -36,7 +36,7 @@ Primary bullets use the original spread and the receiving game's own weapon defi
 
 Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. Health and ammunition stay local.
 
-Hand grenades, launcher rounds and rockets use each game’s native projectile pool. A rocket launches immediately. The host confirms where it lands. If the guest hits something first, it waits up to 320 ms of simulation time for that answer before using its own contact. Late replies cannot detonate a reused rocket slot. The host verifies guest melee against live enemy positions. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
+Hand grenades, launcher rounds and rockets use each game’s native projectile pool. Each projectile launches immediately. BLACK calculates its flight, bounces and fuse. The host confirms the explosion point. A guest that hits something first waits up to 320 ms of simulation time for the answer, then uses its own contact. Late replies cannot detonate a reused slot. The host verifies guest melee against live enemy positions. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
 
 ## Live campaign tests
 
@@ -45,6 +45,7 @@ Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENAR
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --gameplay
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario launch --guest-fps 20
 ```
 
 Add `--gameplay` to load the local Gameplay+ multiplayer branch. Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
@@ -88,14 +89,14 @@ Run only one of `campaign`, `lobby`, `idle` and `revision` at a time. All four u
 | --- | --- |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
-| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare trajectories and impacts, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
+| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check that paused games skip stale shots. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.49`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.50`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 Use [PartnerSlot and IsPartner](include/multiplayer/Partner.hpp) with a character’s script key to distinguish squadmates from AI. A mission may reuse an enemy model for a partner. GetParticipant identifies the current occupant of the returned slot.
 
@@ -111,4 +112,4 @@ Send and Receive operate on the campaign wire records described by [Packet.hpp](
 
 The campaign wire format and routing follow [BLACK-XBEMultiplayer, revision 646bf86](https://github.com/Peterson047/BLACK-XBEMultiplayer/tree/646bf860be6d7cfa8611f817df3a59ad59f26183/src/game/seamless) by Peterson Alves and [black-seamless-coop](https://github.com/MuriloDagustin/black-seamless-coop) by Murilo D'agustin. Their MIT notices ship under [licenses](licenses/). bMultiplayer adds host mod values as packet 128. Hosts advertise support for reliable area crossings on the `CRSS` channel. Only guests that receive this advertisement send world operation 7 with the script key and both endpoints. The host checks the mission, unit and trigger before testing that movement in BLACK.
 
-Peers set `Player::ImpactReports` in the state record to accept world operation 8. Only the host sends this contact point, impact direction and effect selection. The tag combines the shooter’s session identity and a launch counter. Peers without this capability still simulate the original launch locally. The transport targets BKCO v19. Full cross-client play with the reference executable remains unverified.
+Peers set `Player::ImpactReports` in the state record to accept world operation 8. The host sends the contact point and, for rockets, the impact direction and effect selection. The tag combines the shooter’s session identity and a counter shared by both projectile pools. A host also publishes `GRND` when it handles grenade contacts. A guest that sees only rocket support continues to simulate grenades locally. The transport targets BKCO v19. Full cross-client play with the reference executable remains unverified.

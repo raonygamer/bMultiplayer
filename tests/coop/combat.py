@@ -57,8 +57,7 @@ def launch(shooter, observers, weapon, *, close=False):
     for c in clients:
         c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
         assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
-    if not weapon or rocket:
-        impact(clients, before, category)
+    impact(clients, before, category)
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
 
 
@@ -68,7 +67,7 @@ def impact(clients, before, category):
     for c, sample in zip(clients, after):
         assert sample[category] == before[c][category] + 1, (c.name, sample)
         assert sample["detonated"] == before[c]["detonated"] + 1, (c.name, sample)
-        assert math.dist(sample["impact"][:3], after[0]["impact"][:3]) < .2, after
+        assert sample["impact"][:3] == after[0]["impact"][:3], after
     print(f"{category} detonated once at {after[0]['impact'][:3]} on {len(clients)} games", flush=True)
 
 

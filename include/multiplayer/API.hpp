@@ -73,7 +73,7 @@ namespace multiplayer
         static constexpr std::uint8_t Reloading = 16;                                    ///< Changing the magazine or feeding shells.
         static constexpr std::uint8_t Throwing = 32;                                     ///< Grenade animation.
         static constexpr std::uint8_t Striking = 64;                                     ///< Close attack animation.
-        static constexpr std::uint8_t ImpactReports = 128;                               ///< Accept host-confirmed rocket impacts.
+        static constexpr std::uint8_t ImpactReports = 128;                               ///< Accept host-confirmed projectile impacts.
         static constexpr std::uint8_t Action = Firing | Reloading | Throwing | Striking; ///< Mutually exclusive visual requests.
 
         std::array<char, 64> Name = {};  ///< Null terminated nickname.

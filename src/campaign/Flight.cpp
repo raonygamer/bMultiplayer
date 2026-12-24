@@ -1,4 +1,4 @@
-#include <multiplayer/campaign/RocketFlight.hpp>
+#include <multiplayer/campaign/Flight.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -13,20 +13,20 @@ namespace multiplayer::campaign
         static_assert(Capacity == Detonate);
     }
 
-    RocketFlight::RocketFlight(std::uint8_t actor, std::uint64_t id) noexcept :
+    Flight::Flight(std::uint8_t actor, std::uint64_t id) noexcept :
         tag(id),
         shooter(actor)
     {
     }
 
-    bool RocketFlight::Active() const noexcept
+    bool Flight::Active() const noexcept
     {
         return tag && shooter < Capacity;
     }
 
-    Event RocketFlight::Report(const RocketContact& hit) const noexcept
+    Event Flight::Report(const ProjectileContact& hit) const noexcept
     {
-        Event event(Operation::RocketImpact);
+        Event event(Operation::Impact);
         event.Data[7] = shooter | (hit.Detonate ? Detonate : 0) | (hit.Alternate ? Alternate : 0);
         protocol::Write(event.Data, 10, tag);
         protocol::Write(event.Data, 18, hit.Position);
@@ -34,9 +34,9 @@ namespace multiplayer::campaign
         return event;
     }
 
-    bool RocketFlight::Confirm(const Event& event) noexcept
+    bool Flight::Confirm(const Event& event) noexcept
     {
-        if (!Active() || confirmed || event.Type() != Operation::RocketImpact || event.Actor() || event.ID() != tag || (event.Data[7] & (Capacity - 1)) != shooter)
+        if (!Active() || confirmed || event.Type() != Operation::Impact || event.Actor() || event.ID() != tag || (event.Data[7] & (Capacity - 1)) != shooter)
             return false;
         const auto position = protocol::Read<Vector>(event.Data, 18);
         const auto direction = protocol::Read<Vector>(event.Data, 30);
@@ -48,7 +48,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool RocketFlight::Stop(const RocketContact& hit) noexcept
+    bool Flight::Stop(const ProjectileContact& hit) noexcept
     {
         if (!stopped && !confirmed)
             contact = hit;
@@ -56,7 +56,7 @@ namespace multiplayer::campaign
         return confirmed;
     }
 
-    RocketFlight::Step RocketFlight::Update(const std::array<float, 4>& position, const std::array<float, 4>& velocity, float delta) noexcept
+    Flight::Step Flight::Update(const std::array<float, 4>& position, const std::array<float, 4>& velocity, float delta) noexcept
     {
         if (!stopped && !confirmed)
             return Step::Advance;
@@ -78,7 +78,7 @@ namespace multiplayer::campaign
         return distance <= speed * delta ? Step::Finish : Step::Advance;
     }
 
-    const RocketContact& RocketFlight::Result() const noexcept
+    const ProjectileContact& Flight::Result() const noexcept
     {
         return contact;
     }

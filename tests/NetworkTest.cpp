@@ -1,10 +1,10 @@
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/campaign/Flight.hpp>
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
-#include <multiplayer/campaign/RocketFlight.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/campaign/Volume.hpp>
@@ -407,16 +407,16 @@ namespace
     void TestRockets()
     {
         using campaign::Event;
-        using campaign::RocketContact;
-        using campaign::RocketFlight;
-        using Step = RocketFlight::Step;
+        using campaign::Flight;
+        using campaign::ProjectileContact;
+        using Step = Flight::Step;
         constexpr std::uint64_t Tag = 0x134722BA00000402;
-        constexpr RocketContact Local{ { 5, 0, -2 }, { 0, 1, 0 }, true, false };
-        constexpr RocketContact Host{ { 6, 1, -2 }, { -1, 0, 0 }, true, true };
+        constexpr ProjectileContact Local{ { 5, 0, -2 }, { 0, 1, 0 }, true, false };
+        constexpr ProjectileContact Host{ { 6, 1, -2 }, { -1, 0, 0 }, true, true };
         constexpr std::array<float, 4> Velocity{ 30, 0, 0, 0 };
-        const auto event = RocketFlight(7, Tag).Report(Host);
+        const auto event = Flight(7, Tag).Report(Host);
         REQUIRE(!event.Actor() && event.ID() == Tag);
-        RocketFlight early(7, Tag);
+        Flight early(7, Tag);
         REQUIRE(early.Update({}, Velocity, .04f) == Step::Advance);
         REQUIRE(!early.Stop(Local));
         REQUIRE(early.Update({}, Velocity, .04f) == Step::Hold);
@@ -426,17 +426,17 @@ namespace
         REQUIRE(early.Result().Alternate && early.Result().Detonate);
         REQUIRE(early.Update({}, Velocity, .04f) == Step::Finish);
         REQUIRE(!early.Confirm(event));
-        REQUIRE(!RocketFlight(1, Tag).Confirm(event));
-        REQUIRE(!RocketFlight(7, Tag + 1).Confirm(event));
-        REQUIRE(!RocketFlight(7, Tag + (1ull << 32)).Confirm(event));
-        REQUIRE(!RocketFlight().Active());
+        REQUIRE(!Flight(1, Tag).Confirm(event));
+        REQUIRE(!Flight(7, Tag + 1).Confirm(event));
+        REQUIRE(!Flight(7, Tag + (1ull << 32)).Confirm(event));
+        REQUIRE(!Flight().Active());
 
-        RocketFlight late(7, Tag);
+        Flight late(7, Tag);
         REQUIRE(late.Confirm(event));
         REQUIRE(late.Update({}, Velocity, .04f) == Step::Advance);
         REQUIRE(late.Update({ 5, 0, 0, 1 }, Velocity, .04f) == Step::Finish);
         REQUIRE(late.Stop(Local) && late.Result().Direction == Host.Direction);
-        RocketFlight lost(7, Tag);
+        Flight lost(7, Tag);
         REQUIRE(!lost.Stop(Local));
         for (unsigned i = 0; i < 3; ++i)
             REQUIRE(lost.Update({}, Velocity, .1f) == Step::Hold);
@@ -463,7 +463,7 @@ namespace
         REQUIRE(!RecordSize(Kind::World, wire));
         auto invalid = event;
         Write(invalid.Data, 18, 33000.f);
-        REQUIRE(!RocketFlight(7, Tag).Confirm(invalid));
+        REQUIRE(!Flight(7, Tag).Confirm(invalid));
     }
 
     /// A delayed death cannot kill the same spawn on a retry or score on another peer.
@@ -488,7 +488,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing, Operation::RocketImpact })
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing, Operation::Impact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -855,6 +855,7 @@ namespace
         REQUIRE(host->Publish(AreaSequence::Channel(2), rules));
         REQUIRE(host->Publish(FlowChannel, rules));
         REQUIRE(host->Publish(CrossingChannel, rules));
+        REQUIRE(host->Publish(GrenadeChannel, rules));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
@@ -874,6 +875,7 @@ namespace
         REQUIRE(std::ranges::equal(first->GetValue(AreaSequence::Channel(2)), rules));
         REQUIRE(std::ranges::equal(first->GetValue(FlowChannel), rules));
         REQUIRE(std::ranges::equal(second->GetValue(CrossingChannel), rules));
+        REQUIRE(std::ranges::equal(second->GetValue(GrenadeChannel), rules));
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));

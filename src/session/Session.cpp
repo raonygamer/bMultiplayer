@@ -189,6 +189,8 @@ namespace multiplayer::session
             return &values[ModChannels + 2];
         if (channel == CrossingChannel)
             return &values[ModChannels + 3];
+        if (channel == GrenadeChannel)
+            return &values[ModChannels + 4];
         Value* empty = nullptr;
         for (auto& value : std::span(values).first(ModChannels))
         {

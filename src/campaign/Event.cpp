@@ -17,7 +17,7 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Crossing:
-        case Operation::RocketImpact:
+        case Operation::Impact:
             Data[9] = load;
             break;
         case Operation::Objective:
@@ -47,7 +47,7 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Crossing:
-        case Operation::RocketImpact:
+        case Operation::Impact:
             return Data[9] == load;
         case Operation::Objective:
         case Operation::Flow: {

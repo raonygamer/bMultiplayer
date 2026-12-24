@@ -37,13 +37,14 @@ def launch():
 class Party:
     """One host and independently controlled guests, each with its own copy of a test profile."""
 
-    def __init__(self, root, runner, mods, disc, profiles, gameplay=True):
+    def __init__(self, root, runner, mods, disc, profiles, gameplay=True, guest_fps=30):
         self.root = root
         self.runner = runner
         self.mods = mods
         self.disc = disc
         self.profiles = profiles
         self.gameplay = gameplay
+        self.guest_fps = guest_fps
         self.clients = []
         self.request = runpy.run_path(str(runner / "tools/debug-client.py"))["request"]
         self.port = free_port(socket.SOCK_DGRAM)
@@ -96,7 +97,7 @@ class Client:
         config = {
             "cinematics": {"skip_intros": True},
             "display": {"display_mode": "borderless", "vsync": False, "hdr_output": False,
-                        "fps_cap": 30, "color_depth": 8, "width": 800, "height": 600, "render_percent": 35},
+                        "fps_cap": 30 if host else self.party.guest_fps, "color_depth": 8, "width": 800, "height": 600, "render_percent": 35},
             "interface": {"fps_counter": False, "pause_unfocused": True},
         }
         if bindings:

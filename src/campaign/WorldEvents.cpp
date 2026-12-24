@@ -70,7 +70,7 @@ namespace multiplayer::campaign
                     if (projectiles.Apply(event, local) && room.Mode == Role::Host)
                         events.Post(event, true);
                     break;
-                case Operation::RocketImpact:
+                case Operation::Impact:
                     projectiles.Confirm(event);
                     break;
                 case Operation::Crossing:

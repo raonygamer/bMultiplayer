@@ -17,6 +17,19 @@ namespace multiplayer::campaign
     {
     }
 
+    template <typename Remove>
+    void Projectiles::Retire(GPointer<ProjectilePool> pool, GPointer<Projectile> projectile, bool rocket, unsigned detonate, unsigned effect, Remove remove)
+    {
+        auto* entry = Find(pool, projectile, rocket);
+        if (entry && entry->Path.Active() && !Resolve(entry->Path, *projectile, rocket, detonate, effect))
+            return;
+        const auto previous = std::exchange(exploding, entry ? entry->Shooter : Owner{});
+        if (entry)
+            *entry = {};
+        remove(detonate, effect);
+        exploding = previous;
+    }
+
     bool Projectiles::Install(foundry::HookGroup& hooks)
     {
         using Frame = GPointer<const ProjectilePool::Transform>;
@@ -39,24 +52,29 @@ namespace multiplayer::campaign
             if (Capture(Launch::Kind::Rocket, side, pool, matrix, velocity, trail))
                 original(pool, side, matrix, velocity, trail);
         });
+        grenadeUpdates = hooks.HookFunction(Projectile::UpdateGrenade, [this](auto& original, GPointer<Projectile> grenade, float delta)
+        {
+            if (Advance(grenade, delta, false))
+                original(grenade, delta);
+        });
         hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
         {
-            const auto previous = std::exchange(exploding, Retire(pool, grenade, false));
-            original(pool, grenade);
-            exploding = previous;
+            Retire(pool, grenade, false, 1, 0, [&](unsigned, unsigned)
+            {
+                original(pool, grenade);
+            });
         });
-        reporting = hooks.HookFunction(Projectile::UpdateRocket, [this](auto& original, GPointer<Projectile> rocket, float delta)
+        rocketUpdates = hooks.HookFunction(Projectile::UpdateRocket, [this](auto& original, GPointer<Projectile> rocket, float delta)
         {
-            if (Advance(rocket, delta))
+            if (Advance(rocket, delta, true))
                 original(rocket, delta);
         });
         hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
         {
-            if (!Resolve(pool, rocket, detonate, effect))
-                return;
-            const auto previous = std::exchange(exploding, Retire(pool, rocket, true));
-            original(pool, rocket, detonate, effect);
-            exploding = previous;
+            Retire(pool, rocket, true, detonate, effect, [&](unsigned blast, unsigned alternate)
+            {
+                original(pool, rocket, blast, alternate);
+            });
         });
         hooks.HookFunction(Character::QueueBlast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, Velocity origin, unsigned radius, unsigned side, unsigned kind)
         {
@@ -75,17 +93,17 @@ namespace multiplayer::campaign
         return true;
     }
 
-    Projectiles::Owner Projectiles::Retire(GPointer<ProjectilePool> pool, GPointer<Projectile> projectile, bool rocket) noexcept
+    Projectiles::Entry* Projectiles::Find(GPointer<ProjectilePool> pool, GPointer<Projectile> projectile, bool rocket) noexcept
     {
         if (!pool || pool != *ProjectilePool::Current || !projectile)
-            return {};
+            return nullptr;
         const auto first = GPointer<Projectile>::Of(rocket ? pool->RocketPool.data() : pool->GrenadePool.data());
         const auto offset = projectile.GetAddress() - first.GetAddress();
         const auto index = offset / sizeof(Projectile);
-        const auto owners = rocket ? std::span<Owner>(rockets) : std::span<Owner>(grenades);
-        if (index >= owners.size() || offset % sizeof(Projectile))
-            return {};
-        return std::exchange(owners[index], Owner{});
+        const auto entries = rocket ? std::span<Entry>(rockets) : std::span<Entry>(grenades);
+        if (index >= entries.size() || offset % sizeof(Projectile))
+            return nullptr;
+        return &entries[index];
     }
 
     std::uint8_t Projectiles::GetThrower(const Character& victim) const noexcept
@@ -109,17 +127,15 @@ namespace multiplayer::campaign
         const bool rocket = kind == Launch::Kind::Rocket;
         const auto used = rocket ? std::span<const std::uint8_t>(pool->Rockets) : std::span<const std::uint8_t>(pool->Grenades);
         const auto free = std::ranges::find(used, 0);
+        Entry* entry = nullptr;
         if (free != used.end())
         {
-            const auto owners = rocket ? std::span<Owner>(rockets) : std::span<Owner>(grenades);
             const auto index = free - used.begin();
-            owners[index] = launching;
-            if (rocket)
-            {
-                flights[index] = {};
-                if (reporting && replay && replay->ID() >> 32 == network.GetParticipant(replay->Actor()))
-                    flights[index] = RocketFlight(replay->Actor(), replay->ID());
-            }
+            entry = rocket ? &rockets[index] : &grenades[index];
+            entry->Shooter = launching;
+            entry->Path = {};
+            if ((rocket ? rocketUpdates : grenadeUpdates) && replay && (replay->ID() >> 32) == network.GetParticipant(replay->Actor()))
+                entry->Path = Flight(replay->Actor(), replay->ID());
         }
         if (replay)
             return true;
@@ -132,7 +148,7 @@ namespace multiplayer::campaign
         }
         if (room.Members == (1u << room.Local))
             return true;
-        if (free != used.end())
+        if (entry)
         {
             Launch shot{ kind, static_cast<std::uint8_t>(side), 0, std::bit_cast<Identity>(effect), *matrix, *velocity };
             // BLACK's packed operations also scale the unused fourth lane.
@@ -141,13 +157,13 @@ namespace multiplayer::campaign
                 shot.Transform[i][3] = i == 3 ? 1.f : 0.f;
             shot.Velocity[3] = 0;
             Event event(Operation::Projectile);
-            if (rocket && reporting)
+            if (rocket ? rocketUpdates : grenadeReports)
             {
                 const auto* host = network.GetPlayer(0);
                 if (host && (host->Stance & Player::ImpactReports))
                 {
                     const auto id = (std::uint64_t{ network.GetParticipant(room.Local) } << 32) | ++sequence;
-                    flights[free - used.begin()] = RocketFlight(room.Local, id);
+                    entry->Path = Flight(room.Local, id);
                     protocol::Write(event.Data, 10, id);
                 }
             }

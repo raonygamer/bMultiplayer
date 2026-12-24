@@ -23,6 +23,7 @@ namespace multiplayer::protocol
     inline constexpr std::size_t MaxValue = 256;                 ///< Bytes per mod channel.
     inline constexpr std::uint32_t FlowChannel = 0x574F4C46;     ///< FLOW, last host decision keyed by mission and generation.
     inline constexpr std::uint32_t CrossingChannel = 0x43525353; ///< CRSS, optional one-shot area crossing format.
+    inline constexpr std::uint32_t GrenadeChannel = 0x47524E44;  ///< GRND, host grenade impact support.
     inline constexpr std::uint32_t Magic = 0x4F434B42;           ///< BKCO on the wire.
     inline constexpr std::uint16_t Version = 19;                 ///< Includes equipped weapon.
     using Buffer = std::array<std::uint8_t, DatagramSize>;       ///< Reusable wire storage.
