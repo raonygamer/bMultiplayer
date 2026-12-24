@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/Player.hpp>
+#include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
@@ -70,6 +72,7 @@ namespace multiplayer
                     nextSample = now + 33;
                 }
                 Network.Tick(now, local);
+                progression.Update(Network, local, now);
                 const auto room = Network.GetRoom();
                 if (room.Members != members || room.Full != full)
                 {
@@ -82,11 +85,13 @@ namespace multiplayer
             session::Session Network; ///< Shared service.
 
         private:
-            campaign::PlayerSampler sampler; ///< Reads local state at the wire cadence.
-            Player local;                    ///< Most recent sample.
-            std::uint64_t nextSample = 0;    ///< Next sampling deadline.
-            std::uint8_t members = 0;        ///< Last reported membership.
-            bool full = false;               ///< Last reported admission status.
+            ui::Lobby lobby{ Network };        ///< Native multiplayer pages.
+            campaign::Progression progression; ///< Guest mission transitions.
+            campaign::PlayerSampler sampler;   ///< Reads local state at the wire cadence.
+            Player local;                      ///< Most recent sample.
+            std::uint64_t nextSample = 0;      ///< Next sampling deadline.
+            std::uint8_t members = 0;          ///< Last reported membership.
+            bool full = false;                 ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

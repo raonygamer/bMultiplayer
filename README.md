@@ -12,7 +12,9 @@ cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
 ctest --test-dir out/build/linux-release --output-on-failure
 ```
 
-Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. To host a local session, create `mods/data/bmultiplayer/session.json` before launching.
+Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. Open **MULTIPLAYER** directly below the original campaign button. Choose **CREATE SERVER**, confirm the port and select a mission. Hosting through this menu listens on all IPv4 interfaces. On a trusted LAN, use **JOIN SERVER** and select an advertised game, or use **DIRECT CONNECT** with its IPv4 address and port. To edit a number, confirm it, move left or right between digits and change digits with up or down. Confirm to apply, Back to cancel. **LEAVE SERVER** closes the session.
+
+For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
@@ -22,13 +24,13 @@ Use `"role":"guest"` on the other copy with a different name. For trusted LAN te
 
 ## Scope
 
-Both peers can load a mission independently. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. It exchanges samples every 33 ms and makes remote state available to other mods. The host responds to discovery, repeats the roster every 500 ms and releases silent slots after 15 seconds. Guests reconnect automatically. Samples expire after two seconds without updates.
+A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. It exchanges samples every 33 ms and makes remote state available to other mods. The host responds to discovery, repeats the roster every 500 ms and releases silent slots after 15 seconds. Guests reconnect automatically. Samples expire after two seconds without updates.
 
-This is a networking layer. Spawning partner bodies, initiating missions, capturing shots, applying damage, running authoritative AI and restoring mission state still need game adapters. No guest packet invokes BLACK or writes to a save. There is no public matchmaking service.
+This is a networking layer. Spawning partner bodies, capturing shots, applying damage, running authoritative AI and restoring mission state still need game adapters. There is no public matchmaking service.
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.1`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.2`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 

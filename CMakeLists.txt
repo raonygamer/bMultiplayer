@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.1 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.2 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -24,7 +24,7 @@ endif()
 target_include_directories(CampaignNetwork PUBLIC include)
 target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
 
-add_library(bMultiplayer SHARED src/Mod.cpp src/campaign/Player.cpp)
+add_library(bMultiplayer SHARED src/Mod.cpp src/campaign/Player.cpp src/campaign/Progression.cpp src/ui/Lobby.cpp)
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
 target_compile_features(bMultiplayer PUBLIC cxx_std_23)

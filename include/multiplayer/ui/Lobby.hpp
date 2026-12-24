@@ -1,0 +1,86 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+#include <foundry/events/EventBus.hpp>
+#include <foundry/ui/screens/MenuPageScene.hpp>
+#include <foundry/ui/screens/TitleMenuScene.hpp>
+
+/// BLACK front-end integration.
+namespace multiplayer::ui
+{
+    /// Connection settings kept between native page transitions.
+    struct Lobby
+    {
+        /// Subscribes to both profile menus.
+        /// @param service Campaign transport owned by the mod.
+        explicit Lobby(API& service);
+
+        API& Network;                                   ///< Borrowed until shutdown.
+        foundry::events::EventBus::Subscription Title;  ///< Title button edits.
+        std::string Name;                               ///< Profile name read locally.
+        std::string Return;                             ///< Movie to restore on Back.
+        std::string Mission;                            ///< Original solo destination.
+        std::string Address = "192.168.1.1";            ///< Last manual address.
+        std::string Port = std::to_string(DefaultPort); ///< Listening or target port.
+        std::string Error;                              ///< Most recent connection error.
+    };
+
+    /// Native multiplayer menus using BLACK's page animations, selection and prompts.
+    class LobbyScene final : public foundry::ui::screens::MenuPageScene
+    {
+    public:
+        /// Current step in the multiplayer menu.
+        enum class Page
+        {
+            Main,   ///< Choose a session type.
+            Browse, ///< Discovered LAN games.
+            Direct, ///< IPv4 entry.
+            Host,   ///< Listening port.
+            Room    ///< Live roster.
+        };
+
+        /// @param state Settings shared across visits.
+        /// @param destination Requested destination.
+        LobbyScene(Lobby& state, Page destination);
+
+    private:
+        /// @param state Current settings.
+        /// @param destination Destination.
+        /// @return Initial layout in the title menu style.
+        static foundry::ui::screens::MenuPageDesign Design(const Lobby& state, Page destination);
+        /// @param target Destination.
+        /// @return Whether the transition was accepted.
+        bool Open(Page target);
+        /// @param mode Session role.
+        /// @param address Address to bind or dial.
+        /// @return Whether the page accepted the request.
+        bool Connect(Role mode, std::string_view address);
+        /// Updates changing values and room membership.
+        void Refresh();
+        /// @param frontEnd Active title movie.
+        /// @param row Selected button.
+        /// @return Whether the action succeeded.
+        bool Confirm(black::FrontEnd& frontEnd, std::size_t row) override;
+        /// @param frontEnd Current movie.
+        /// @return Whether navigation was accepted.
+        bool GoBack(black::FrontEnd& frontEnd) override;
+        /// @param frontEnd Current movie.
+        /// @param input Native command.
+        /// @param shortcut Footer shortcut if clicked.
+        /// @return Whether the address editor consumed the input.
+        bool HandleInput(black::FrontEnd& frontEnd, black::MenuInput input, std::optional<std::size_t> shortcut) override;
+        /// @param time Page clock.
+        /// @param input Native input including typed decimal digits.
+        void Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input) override;
+        /// @return Field at the selected row, or null for an ordinary button.
+        std::string* Field();
+
+        Lobby& lobby;               ///< Mod-owned state.
+        Page current;               ///< Page type.
+        std::size_t cursor = 0;     ///< Digit selected while editing.
+        std::string saved;          ///< Original field, restored on cancel.
+        std::vector<Offer> servers; ///< Stable snapshot of the displayed server addresses.
+        float elapsed = 0;          ///< Seconds since the last roster update.
+    };
+}
