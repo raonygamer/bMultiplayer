@@ -72,7 +72,7 @@ namespace multiplayer
         std::uint8_t Joining = 0;        ///< Mission catch-up phase.
         std::uint8_t Down = 0;           ///< Waiting for rescue.
         std::uint8_t Variant = 0;        ///< Weapon set.
-        std::uint8_t Unlimited = 0;      ///< Ammunition rule.
+        std::uint8_t BonusM16A2 = 0;     ///< Additional starting weapon in the retail loadout.
         std::uint8_t Weapon = 0;         ///< One-based weapon catalogue ID or zero if unknown.
         std::array<Vector, 4> View = {}; ///< Right, up, forward and eye.
         Vector Feet = {};                ///< World position.

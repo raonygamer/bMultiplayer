@@ -47,7 +47,7 @@ namespace multiplayer::campaign
         sample.Difficulty = static_cast<std::uint8_t>(game->Difficulty);
         sample.Stage = world->Stage ? world->Stage : game->Stage;
         sample.Variant = world->SilverWeapons;
-        sample.Unlimited = world->BonusM16A2;
+        sample.BonusM16A2 = world->BonusM16A2;
         for (const auto& slot : world->Slots)
             if (slot.Resident == world->Unit + 1 && slot.Active)
                 sample.NextActive = 1;

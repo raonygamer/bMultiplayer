@@ -118,7 +118,7 @@ namespace multiplayer::protocol
 
     bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept
     {
-        if (body.size() != StateSize || body[64] > 1 || body[72] > 1 || body[73] > 1 || body[76] > 2 || !IsFinite(body, 87, 21))
+        if (body.size() != StateSize || body[64] > 1 || body[72] > 1 || body[73] > 1 || body[76] > 2 || body[77] > 1 || body[78] > 1 || body[79] > 1 || !IsFinite(body, 87, 21))
             return false;
         const float speed = Read<float>(body, 159);
         if (speed < 0 || speed > 15)

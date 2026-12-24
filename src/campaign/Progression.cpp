@@ -1,10 +1,17 @@
+#include <multiplayer/Mission.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 
 #include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
+#include <foundry/Runtime.hpp>
 #include <foundry/black/Black.hpp>
 #include <foundry/black/FrontEnd.hpp>
 #include <foundry/black/Game.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 #include <foundry/ui/screens/TitleMenuScene.hpp>
+
+#include <bjit/hook/Manager.hpp>
 
 #include <array>
 
@@ -12,6 +19,10 @@ namespace multiplayer::campaign
 {
     namespace
     {
+        /// BLACK's first read of SilverWeapons after deciding both loadout bonuses.
+        /// EBP holds the world before the mission builds its resource lists.
+        constinit const foundry::game::CodeSite Loadout = { { 0x001EE201 }, "8A AD B0 5C 00 00 66 0F BE D2 BF 0C 00 00 00" };
+
         /// Disc unit limits by level number, including the unused index two.
         /// @note Unit_01.bin through the last contiguous unit in levels/level_* match on USA and EU.
         constexpr std::array<unsigned, 9> Units = { 1, 5, 0, 5, 7, 7, 7, 3, 7 };
@@ -25,6 +36,21 @@ namespace multiplayer::campaign
                    black::Input::Map && *black::Input::Map &&
                    (black::FrontEnd::SamePage(front->GetPage(), TitleMenuScene::ContinueMovie) || black::FrontEnd::SamePage(front->GetPage(), TitleMenuScene::NewProfileMovie));
         }
+    }
+
+    bool Progression::Install(foundry::HookGroup& hooks, API& network)
+    {
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign loadout", { &Loadout, 1 }))
+            return false;
+        hooks.HookInstruction(Loadout.Address, [this, &network](bjit::hook::InstructionContext& cpu)
+        {
+            if (!followed || !owner || owner != network.GetParticipant(0) || network.GetRoom().Mode != Role::Guest)
+                return;
+            const black::GPointer<black::World> world(cpu.GetRegister(bjit::guest::Register::EBP));
+            world->SilverWeapons = variant;
+            world->BonusM16A2 = bonus;
+        });
+        return true;
     }
 
     void Progression::Update(API& network, const Player& local, std::uint64_t now)
@@ -72,6 +98,20 @@ namespace multiplayer::campaign
                     return;
             }
         }
+        // Values and the first player sample are separate datagrams. Let
+        // interested mods obtain their settings before BLACK builds the level.
+        if (!deadline || preparing != host->Load)
+        {
+            preparing = host->Load;
+            deadline = now + 1500;
+        }
+        MissionJoining joining(*host, now >= deadline);
+        foundry::GetRuntime().GetEvents().Publish(joining);
+        if (joining.Defer && !joining.Final)
+            return;
+        deadline = 0;
+        variant = host->Variant;
+        bonus = host->BonusM16A2;
         foundry::Logger::Info("multiplayer: joining level {} unit {} difficulty {} load {}", host->Level, host->Unit, host->Difficulty, host->Load);
         followed = host->Load;
         nextLoad = now + 3000;

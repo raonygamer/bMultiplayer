@@ -64,6 +64,28 @@ namespace multiplayer::tests
         result["stall_request"] = game->StallRequest;
         for (const auto& buffer : world->Slots)
             result["units"].push_back({ { "unit", buffer.Resident }, { "state", buffer.State }, { "active", buffer.Active } });
+        if (action == "rewards")
+        {
+            result["silver"] = world->SilverWeapons;
+            result["bonus"] = world->BonusM16A2;
+            result["level"] = world->Level;
+            result["stage"] = world->Stage;
+            result["unit"] = world->Unit;
+            result["difficulty"] = game->Difficulty;
+            result["ammo"] = body.Carried.Ammo;
+            if (auto weapon = body.Carried.Weapon)
+                result["weapon"] = weapon->ID;
+            const auto* database = WeaponDatabase::Get();
+            result["settings"] = JSON::array();
+            if (database && database->Table && database->Table->Count == 17 && database->Table->Definitions)
+                for (unsigned i = 0; i < database->Table->Count; ++i)
+                {
+                    const auto& definition = database->Table->Definitions[i];
+                    if (const auto& optics = definition.Optics)
+                        result["settings"].push_back({ definition.Name, optics->MagazineSize, optics->Player.ShotInterval, optics->AI.ShotInterval });
+                }
+            return result;
+        }
         if (action == "objectives")
         {
             const auto score = *MissionScore::Current;

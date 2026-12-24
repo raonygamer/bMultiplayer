@@ -151,6 +151,13 @@ namespace
         REQUIRE(Read<std::uint32_t>(packet, 195) == 10);
         for (unsigned n = 0; n <= packet.size(); ++n)
             REQUIRE(Decode(Bytes(packet).first(n)).has_value() == (n == 199));
+        for (unsigned i = 77; i < 80; ++i)
+        {
+            body[i] = 2;
+            REQUIRE(!DecodeState(body, sample, receipts));
+            body[i] = 1;
+        }
+        REQUIRE(DecodeState(body, sample, receipts) && sample.Down && sample.Variant && sample.BonusM16A2);
         Write(body, 87, std::numeric_limits<float>::quiet_NaN());
         REQUIRE(!DecodeState(body, sample, receipts));
         REQUIRE(IsNewer(0, 0xFFFFFFFFu) && !IsNewer(1, 1) && !IsNewer(3, 4));

@@ -90,7 +90,7 @@ namespace multiplayer
                 }
                 Effects.Prepare(local);
                 Network.Tick(now, local);
-                progression.Update(Network, local, now);
+                Missions.Update(Network, local, now);
                 lobby.Update();
                 Characters.Update(local, now);
                 Shots.Update(local, now);
@@ -119,6 +119,7 @@ namespace multiplayer
                 }
             }
 
+            campaign::Progression Missions;                       ///< Guest mission transitions.
             session::Session Network;                             ///< Shared service.
             campaign::Actors Characters{ Network };               ///< Native partner and AI controllers.
             campaign::Combat Shots{ Network, Characters };        ///< Native shot replay.
@@ -131,7 +132,6 @@ namespace multiplayer
         private:
             ui::HUD* hud = nullptr;                        ///< Scene stack owns the party overlay.
             ui::Lobby lobby{ Network, Effects.GetLife() }; ///< Native multiplayer pages.
-            campaign::Progression progression;             ///< Guest mission transitions.
             campaign::PlayerSampler sampler;               ///< Reads local state at the wire cadence.
             Player local;                                  ///< Most recent sample.
             std::uint64_t nextSample = 0;                  ///< Next sampling deadline.
@@ -152,9 +152,9 @@ namespace multiplayer
             if (!black::Game::Current || !black::World::Current)
                 return false;
             auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe);
-            if (!campaign->Characters.Install(context.Hooks) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
-                foundry::Logger::Warn("multiplayer: required character bindings unavailable");
+                foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;
             }
 #if defined(MULTIPLAYER_SCENARIOS)

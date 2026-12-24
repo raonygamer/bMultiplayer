@@ -63,10 +63,10 @@ class Party:
             else:
                 os.environ["BRUNNER_DEBUG_TOKEN"] = self.token
 
-    def add(self, name, host=False, lobby=False, port=None):
+    def add(self, name, host=False, lobby=False, port=None, settings=None):
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port)
+        client.start(host, lobby, self.port if port is None else port, settings)
         return client
 
 
@@ -110,8 +110,13 @@ class Client:
         enabled = {json.loads(m.read_text())["uuid"]: True for m in mods.glob("*/mod.json")}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port):
+    def start(self, host, lobby, port, settings):
         self.prepare(host, lobby, port)
+        if settings is not None:
+            assert self.party.gameplay
+            path = self.root / "mods/data/gameplay-enhancements/settings.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"gameplay-enhancements": settings}))
         self.runtime = tempfile.TemporaryDirectory(prefix="bmultiplayer-")
         runtime = self.runtime.name
         self.env = os.environ.copy()

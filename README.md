@@ -43,11 +43,13 @@ The second command also loads the local Gameplay+ multiplayer branch. Use `--sce
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.14`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.15`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 
 Publish and GetValue provide up to 16 distinct host-owned channels per session, each with up to 256 bytes. Choose a stable nonzero channel ID and version the payload. Empty values withdraw state. Guests cannot publish. Snapshots repeat for late joins and losses.
+
+Before a guest loads a mission, the runtime publishes [MissionJoining](include/multiplayer/Mission.hpp) on bFoundry's event bus. Use the host sample and GetValue to prepare any rules that affect resource loading. If the matching values have yet to arrive, set Defer and return. The loader keeps servicing the network and tries again for up to 1.5 seconds. When Final is true, use local defaults for missing values. The retail silver and bonus M16A2 flags already follow the host.
 
 Send and Receive operate on the campaign wire records described by [Packet.hpp](include/multiplayer/protocol/Packet.hpp). Shots and World accept one little-endian record without its leading four-byte serial. Each peer has a 32-record queue per direction and stream. A full queue applies backpressure. NPC carries an array of 76-byte actor records. Mission carries a host baseline up to 256 KiB in acknowledged 1100-byte chunks. Both require a ready peer on the same level. Read into a caller-owned buffer. A short buffer returns the required size without consuming data. Validate gameplay semantics and load epochs before applying records.
 
