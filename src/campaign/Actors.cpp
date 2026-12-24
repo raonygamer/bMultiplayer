@@ -4,6 +4,7 @@
 #include <foundry/Logger.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
+#include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/debug/MissionTools.hpp>
@@ -123,7 +124,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool Actors::Install(foundry::HookGroup& hooks)
+    bool Actors::Install(foundry::HookGroup& hooks, const Life& life)
     {
         if (!black::WeaponRig::Request || !AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
             !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
@@ -134,6 +135,7 @@ namespace multiplayer::campaign
             foundry::Logger::Warn("multiplayer: extra controllers unavailable, sharing mission slots");
         if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
+        InstallView(hooks, life);
         hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
         {
             if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
@@ -367,21 +369,27 @@ namespace multiplayer::campaign
         // SetWeaponModel leaves the previous attachment intact when the level lacks the new gun.
         attachments->Weapon = nullptr;
         state.Model = nullptr;
+        state.Sidearm = false;
         state.Weapon = weapon;
         state.NextModel = now + 1000;
         auto* table = black::WeaponDatabase::Get();
         const auto* entry = table && weapon ? table->Definition(weapon - 1) : nullptr;
         if (!entry)
             return;
-        Character::SetWeaponModel(state.Body, entry->Name);
+        const auto name = entry->Name;
+        state.Action = 0;
+        Character::SetWeaponModel(state.Body, name);
         if (!attachments->Weapon && !requested.test(weapon))
         {
             requested.set(weapon);
             // A source can supply the held model even if it lacks the pickup or sound.
-            foundry::GetRuntime().GetMissionTools().GetWeapons().Require(entry->Name);
-            Character::SetWeaponModel(state.Body, entry->Name);
+            foundry::GetRuntime().GetMissionTools().GetWeapons().Require(name);
+            Character::SetWeaponModel(state.Body, name);
         }
         state.Model = attachments->Weapon;
+        state.Sidearm = name == *black::ResourceKey::Encode("BG1_PST") || name == *black::ResourceKey::Encode("BG1_GK1") || name == *black::ResourceKey::Encode("BG1_MGN");
+        if (state.Model && state.Sidearm)
+            PrepareGrip(PartnerSlot(state.Body->Object.Key));
         // BLACK reads the held instance again when it updates an attached
         // effect. Swap in place like 0x1E88B9, retaining the inventory slot.
         const auto held = state.Body->Carried.Weapon;

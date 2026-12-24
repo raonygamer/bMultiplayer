@@ -1,0 +1,43 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+namespace multiplayer::campaign
+{
+    /// The shortest rotation between two bone directions.
+    struct Swing
+    {
+        /// @param from Direction in the original pose.
+        /// @param to Direction in the corrected pose.
+        /// @return False if there is no well-defined shortest rotation.
+        bool Fit(Vector from, Vector to) noexcept;
+
+        /// @param axis One basis vector of the original joint.
+        /// @return Rotated basis vector.
+        Vector Apply(Vector axis) const noexcept;
+
+    private:
+        Vector cross = {}; ///< Axis scaled by the sine of the rotation.
+        float factor = 0;  ///< Reciprocal of one plus the cosine.
+    };
+
+    /// Two-link support arm, solved in character space for the three pistols.
+    struct Grip
+    {
+        Vector Elbow = {}; ///< New elbow preserving both segment lengths.
+        Vector Wrist = {}; ///< Support wrist at the firing hand.
+        Swing Upper;       ///< Shoulder rotation.
+        Swing Lower;       ///< Elbow rotation.
+        Swing Hand;        ///< Palm rotation around the grip.
+
+        /// @param shoulder Animated shoulder.
+        /// @param elbow Original elbow.
+        /// @param wrist Original wrist.
+        /// @param firing Wrist holding the gun.
+        /// @param right Weapon's lateral axis towards the support hand.
+        /// @param up Weapon's vertical axis.
+        /// @param forward Barrel axis.
+        /// @return True when the animated hand is on the rifle fore-end and a pistol grip is reachable.
+        bool Solve(Vector shoulder, Vector elbow, Vector wrist, Vector firing, Vector right, Vector up, Vector forward) noexcept;
+    };
+}

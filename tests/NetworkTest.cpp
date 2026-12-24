@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
@@ -69,6 +70,42 @@ namespace
             REQUIRE(!host->IsSampleDue(15010));
             REQUIRE(host->IsSampleDue(15033));
         }
+    }
+
+    /// The rifle skeleton releases its fore-end to support a sidearm. Keep the
+    /// original segment lengths and let the hand move away for other actions.
+    void TestGrip()
+    {
+        constexpr Vector Shoulder{ .225f, .070f, -.199f };
+        constexpr Vector Elbow{ .244f, -.137f, .055f };
+        constexpr Vector Wrist{ .100f, -.044f, .242f };
+        constexpr Vector Firing{ -.024f, -.096f, -.069f };
+        constexpr Vector Right{ 1, 0, 0 }, Up{ 0, 1, 0 }, Forward{ 0, 0, 1 };
+        const auto difference = [](Vector a, Vector b)
+        {
+            return Vector{ a[0] - b[0], a[1] - b[1], a[2] - b[2] };
+        };
+        const auto length = [](Vector v)
+        {
+            return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+        };
+
+        campaign::Grip grip;
+        REQUIRE(grip.Solve(Shoulder, Elbow, Wrist, Firing, Right, Up, Forward));
+        REQUIRE(length(difference(grip.Wrist, Firing)) < .12f && grip.Wrist[2] < 0);
+        REQUIRE(grip.Elbow[1] < grip.Wrist[1]);
+        const auto upper = difference(Elbow, Shoulder);
+        const auto lower = difference(Wrist, Elbow);
+        REQUIRE(std::abs(length(upper) - length(difference(grip.Elbow, Shoulder))) < .00001f);
+        REQUIRE(std::abs(length(lower) - length(difference(grip.Wrist, grip.Elbow))) < .00001f);
+        REQUIRE(length(difference(grip.Upper.Apply(upper), difference(grip.Elbow, Shoulder))) < .00001f);
+        REQUIRE(length(difference(grip.Lower.Apply(lower), difference(grip.Wrist, grip.Elbow))) < .00001f);
+        REQUIRE(std::abs(length(grip.Hand.Apply(Up)) - 1.f) < .00001f);
+        REQUIRE(grip.Solve(Shoulder, Elbow, { .083f, -.259f, .254f }, Firing, Right, Up, Forward));
+        REQUIRE(grip.Wrist[1] < Firing[1] - .10f && std::abs(grip.Wrist[2] - Firing[2]) < .03f);
+        REQUIRE(!grip.Solve(Shoulder, Elbow, { .1f, -.5f, 0 }, Firing, Right, Up, Forward));
+        REQUIRE(!grip.Solve(Shoulder, Shoulder, Wrist, Firing, Right, Up, Forward));
+        REQUIRE(!grip.Solve({}, {}, {}, {}, {}, {}, {}));
     }
 
     /// Seven names on one edge must fit between the corner gauge and the control legend.
@@ -801,6 +838,7 @@ int main()
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
     TestCadence();
     TestMarkers();
+    TestGrip();
     TestRescue();
     TestMission();
     TestShot();

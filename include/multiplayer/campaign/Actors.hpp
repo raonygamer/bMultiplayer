@@ -15,6 +15,8 @@
 
 namespace multiplayer::campaign
 {
+    class Life;
+
     /// Key of the script object that created a character.
     using Identity = std::array<std::uint32_t, 2>;
 
@@ -64,8 +66,9 @@ namespace multiplayer::campaign
         explicit Actors(API& network);
         /// Registers controller, animation and targeting callbacks once at startup.
         /// @param hooks Runtime lifetime group.
+        /// @param life Spectator target for drawing partners.
         /// @return False when required title functions are missing.
-        bool Install(foundry::HookGroup& hooks);
+        bool Install(foundry::HookGroup& hooks, const Life& life);
         /// @param local Current player sample.
         /// @param now Monotonic time in milliseconds.
         /// @param sample Capture the host's AI in the same frame as the player pose.
@@ -100,6 +103,14 @@ namespace multiplayer::campaign
         /// @param hooks Campaign lifetime registrations.
         /// @return True after resolving the native formation calculation.
         bool InstallFormation(foundry::HookGroup& hooks);
+        /// Installs the third-person partner draw filter.
+        /// @param hooks Title lifetime registrations.
+        /// @param life Spectator target for this session.
+        void InstallView(foundry::HookGroup& hooks, const Life& life);
+
+        /// @param slot Partner equipping a different weapon.
+        void PrepareGrip(std::uint8_t slot);
+
         /// @param pool Living list from the current mission.
         /// @param incoming Character requesting a behaviour, if already created.
         /// @return True after releasing a remote body to make space for a mission actor.
@@ -150,17 +161,23 @@ namespace multiplayer::campaign
             std::uint64_t NextModel = 0;              ///< Retry time if the stage model is still unavailable.
             foundry::GPointer<const void> Model;      ///< Last attachment set on this body.
             std::uint8_t Weapon = 0;                  ///< Last requested model.
+            std::uint8_t Action = 0;                  ///< Last action presented to the character animator.
+            bool Sidearm = false;                     ///< Weapon model needs the two-handed pistol grip.
         };
 
         /// @param rig Character submitting its weapon request.
         /// @param request The native controller's result.
         /// @return The animation for a live partner, zero to keep the original.
-        std::uint32_t PartnerAction(const black::WeaponRig& rig, const black::AnimationRequest& request) const noexcept;
+        std::uint32_t PartnerAction(const black::WeaponRig& rig, const black::AnimationRequest& request) noexcept;
 
         /// @param state Verified living partner.
         /// @param weapon One-based catalogue number, zero for empty hands.
         /// @param now Monotonic time in milliseconds.
         void Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now);
+
+        static constexpr unsigned Joints = black::WeaponBones::SoldierJoints; ///< Skeleton shared by BLACK's humanoid models.
+        using Palette = std::array<black::MuzzleTransform, Joints>;           ///< One skinning buffer.
+        std::array<foundry::GPointer<Palette>, Capacity> palettes = {};       ///< Two render poses per pistol user on the title heap.
 
         std::bitset<256> requested = {}; ///< Donor model lookups attempted during this mission.
 

@@ -289,8 +289,20 @@ namespace multiplayer::tests
                             sample["phase"] = weapon->Primary->Sound->State;
                         }
                         sample["weapon_state"] = weapon->State;
-                        sample["animation"] = partner < Capacity ? gestures[partner] : actor.FireRequest;
+                        sample["animation"] = partner < Capacity ? gestures[partner].Current : actor.FireRequest;
+                        if (partner < Capacity)
+                        {
+                            sample["gesture"] = gestures[partner].Last;
+                            sample["requests"] = gestures[partner].Count;
+                        }
                         sample["aim"] = weapon->Aim;
+                        if (partner < Capacity && grips[partner].Weapon)
+                        {
+                            const auto& draw = grips[partner];
+                            sample["drawn"] = ResourceKey::Decode(draw.Weapon);
+                            sample["grip"] = draw.Distance;
+                            sample["posed"] = draw.Modified;
+                        }
                         if (weapon->Primary)
                             sample["rounds"] = weapon->Primary->Rounds;
                     }
@@ -388,6 +400,29 @@ namespace multiplayer::tests
                 ++blasts;
             original(score);
         });
+        hooks.HookFunction(Character::Submit, [this](auto& original, GPointer<Character> body, std::uint32_t flags)
+        {
+            const auto slot = body ? PartnerSlot(body->Object.Key) : Unassigned;
+            if (slot < Capacity && body->Carried.Weapon && body->Carried.Weapon->Definition && body->Rig && body->Rig->Bones && body->Rig->Palette)
+            {
+                const auto& pose = *body->Rig->Palette;
+                const auto joints = body->Rig->Bones->Joints;
+                const auto valid = [&](unsigned index)
+                {
+                    return joints[index] >= 0 && joints[index] < pose.Count;
+                };
+                if (pose.Count == WeaponBones::SoldierJoints && pose.Current && pose.First && joints && valid(WeaponBones::LeftWrist) && valid(WeaponBones::RightWrist))
+                {
+                    const auto& left = pose.Current[joints[WeaponBones::LeftWrist]].Position;
+                    const auto& right = pose.Current[joints[WeaponBones::RightWrist]].Position;
+                    auto& draw = grips[slot];
+                    draw.Weapon = body->Carried.Weapon->Definition->Name;
+                    draw.Distance = std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+                    draw.Modified = !pose.GetBuffer();
+                }
+            }
+            original(body, flags);
+        });
         hooks.HookFunction(WeaponRig::Request, [this](auto& original, GPointer<WeaponRig> rig, GPointer<AnimationRequest> request)
         {
             const auto* pool = CharacterPool::Get();
@@ -399,7 +434,15 @@ namespace multiplayer::tests
                         continue;
                     const auto slot = PartnerSlot(actor->Object.Key);
                     if (slot < Capacity)
-                        gestures[slot] = request->Kind;
+                    {
+                        auto& gesture = gestures[slot];
+                        gesture.Current = request->Kind;
+                        if (request->Kind)
+                        {
+                            gesture.Last = request->Kind;
+                            ++gesture.Count;
+                        }
+                    }
                     break;
                 }
             }

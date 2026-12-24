@@ -167,7 +167,7 @@ namespace multiplayer
             // reach BLACK after the campaign hooks have run.
             campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
 #endif
-            if (!campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;

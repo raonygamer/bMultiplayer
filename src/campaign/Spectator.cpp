@@ -1,9 +1,9 @@
 #include <multiplayer/campaign/Spectator.hpp>
 
-#include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Player.hpp>
 
 #include <foundry/Logger.hpp>
+#include <foundry/black/Character.hpp>
 #include <foundry/black/Display.hpp>
 
 #include <algorithm>
@@ -47,30 +47,6 @@ namespace multiplayer::campaign
                 if (auto* frame = camera->GetFrame())
                     Place(*frame);
         });
-        if (Character::Submit)
-            hooks.HookFunction(Character::Submit, [this](auto& original, GPointer<Character> body, std::uint32_t flags)
-            {
-                // Keep the body in perception and combat even when a camera passes through it.
-                const auto slot = body ? PartnerSlot(body->Object.Key) : Unassigned;
-                if (slot != Unassigned)
-                {
-                    if (slot == target)
-                        return;
-                    const auto* display = Display::Get();
-                    const auto* frame = display ? display->Camera.GetFrame() : nullptr;
-                    if (frame)
-                    {
-                        const auto& eye = frame->World.Position.Direction;
-                        const float x = eye[0] - body->Position[0];
-                        const float y = eye[1] - body->Position[1];
-                        const float z = eye[2] - body->Position[2];
-                        const float height = body->Crouch ? 1.55f : 2.f;
-                        if (y > -.15f && y < height && x * x + z * z < .42f * .42f)
-                            return;
-                    }
-                }
-                original(body, flags);
-            });
         hooks.HookFunction(DrawList::Draw, [this](auto& original, GPointer<DrawList> list)
         {
             const auto* display = target < Capacity ? Display::Get() : nullptr;

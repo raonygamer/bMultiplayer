@@ -25,7 +25,25 @@ namespace multiplayer::tests
         /// @return Destinations for a regular assignment and three broken links.
         static foundry::debug::http::JSON FormationTargets();
 
-        std::array<std::uint32_t, Capacity> gestures{}; ///< Latest submitted animation per partner.
+        /// Hand separation and weapon at the original skinned draw.
+        struct GripSample
+        {
+            std::uint64_t Weapon = 0; ///< Resource identifier at submission.
+            float Distance = 0.f;     ///< Metres between the two wrists.
+            bool Modified = false;    ///< Draw reads a private set of transforms.
+        };
+
+        std::array<GripSample, Capacity> grips{}; ///< Most recent partner draw.
+
+        /// Tracks one-frame requests even between debugger polls.
+        struct GestureSample
+        {
+            std::uint32_t Current = 0; ///< Most recent request, including idle.
+            std::uint32_t Last = 0;    ///< Most recent non-idle request.
+            std::uint32_t Count = 0;   ///< Total non-idle requests.
+        };
+
+        std::array<GestureSample, Capacity> gestures{}; ///< Native partner animation requests.
         std::uint32_t throws = 0;                       ///< Hand grenades issued by the native pool.
         std::uint32_t launched = 0;                     ///< Launcher grenades, including the rifle attachment.
         std::uint32_t rockets = 0;                      ///< Rocket launch requests.

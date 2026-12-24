@@ -374,13 +374,18 @@ def gestures(host, guest):
             guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
                        "return both weapons to idle", 8)
             time.sleep(.5)
+            before = partner()["requests"]
             press = pool.submit(guest.key, key, .45 if key == "Mouse1" else .16)
-            guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == expected,
-                       f"observe matching native {key} requests", 4)
+            guest.wait(lambda: guest.probe()["animation"] == expected, f"start {key} locally", 4)
+            host.wait(lambda: partner()["gesture"] == expected and partner()["requests"] > before,
+                      f"observe native {key} request on partner", 4)
             press.result()
             guest.wait(lambda: guest.probe()["animation"] == partner()["animation"] == 0,
                        f"finish {key}", 8)
-            assert partner()["rounds"] == rounds
+            sample = partner()
+            if key != "Mouse1":
+                assert sample["requests"] - before == 1, (key, before, sample)
+            assert sample["rounds"] == rounds
             remaining = guest.probe()["rounds"]
             assert (remaining < magazine if key == "Mouse1" else remaining == magazine)
             print(f"Both rigs played {key}, remote magazine unchanged at {rounds}", flush=True)
@@ -428,6 +433,9 @@ def loadouts(host, guest):
     models = {}
     initial = model()
     assert initial
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    host.look(math.atan2(gx - hx, gz - hz), -.14)
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     for tag in names:
         name = "BG1_" + tag
@@ -441,5 +449,15 @@ def loadouts(host, guest):
         assert observed and observed not in models, (name, models.get(observed))
         partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
         assert partner.get("held") == name and partner.get("claimed"), (name, partner)
+
+        def grip():
+            draw = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+            if draw.get("drawn") != name:
+                return False
+            if tag in ("PST", "GK1", "MGN"):
+                return draw["posed"] and .07 < draw["grip"] < .14
+            return not draw["posed"]
+
+        host.wait(grip, f"draw {name} with the correct support hand", 4)
         models[observed] = name
     print(f"Verified {len(models)} distinct third-person attachments", flush=True)
