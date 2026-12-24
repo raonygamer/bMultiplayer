@@ -37,7 +37,7 @@ def launch():
 class Party:
     """One host and independently controlled guests, each with its own copy of a test profile."""
 
-    def __init__(self, root, runner, mods, disc, profiles, gameplay=True, guest_fps=30):
+    def __init__(self, root, runner, mods, disc, profiles, gameplay=True, guest_fps=30, release=False):
         self.root = root
         self.runner = runner
         self.mods = mods
@@ -45,6 +45,8 @@ class Party:
         self.profiles = profiles
         self.gameplay = gameplay
         self.guest_fps = guest_fps
+        self.release = release
+        self.extras = tuple(name for name in ("baudio", "bgraphics") if release and (mods / name / "mod.json").is_file())
         self.clients = []
         self.request = runpy.run_path(str(runner / "tools/debug-client.py"))["request"]
         self.port = free_port(socket.SOCK_DGRAM)
@@ -88,10 +90,12 @@ class Client:
     def prepare(self, host, lobby, port, bindings):
         mods = self.root / "mods"
         mods.mkdir()
-        # Copy unpacked build outputs only. Do not enable mods from the user's installed collection.
-        for package in ("bmultiplayer", "gameplay-enhancements"):
-            if package == "bmultiplayer" or self.party.gameplay:
-                shutil.copytree(self.party.mods / package, mods / package)
+        # Copy only the known build outputs. Never import the user's settings or third-party mods.
+        packages = ["bmultiplayer", *self.party.extras]
+        if self.party.gameplay:
+            packages.append("gameplay-enhancements")
+        for package in packages:
+            shutil.copytree(self.party.mods / package, mods / package)
         shutil.copytree(self.party.mods / "bundled", mods / "bundled")
         shutil.copytree(self.party.profiles, self.root / "storage")
         config = {
@@ -102,11 +106,16 @@ class Client:
         }
         if bindings:
             config["input_bmultiplayer"] = bindings
-        session = {"role": "host" if host else "guest", "address": "127.0.0.1",
-                   "port": port, "name": self.name}
-        if lobby:
-            session["role"] = "offline"
-        for relative, data in (("bfoundry/settings.json", config), ("bmultiplayer/session.json", session)):
+        settings = {"bfoundry/settings.json": config}
+        if not lobby:
+            settings["bmultiplayer/session.json"] = {
+                "role": "host" if host else "guest", "address": "127.0.0.1", "port": port, "name": self.name,
+            }
+        if "bgraphics" in packages:
+            settings["bgraphics/settings.json"] = {"bgraphics": {
+                "shaders": False, "rt_enabled": False, "upscalers_frame_generation": False, "upscalers_upscaler": 0,
+            }}
+        for relative, data in settings.items():
             path = mods / "data" / relative
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(data))
@@ -133,7 +142,9 @@ class Client:
         command = ["gamescope", "--backend", "headless", "-W", "800", "-H", "600",
                    "-w", "800", "-h", "600", "-r", "30", "--", sys.executable, str(Path(__file__).resolve()),
                    str(exe), f"--game={disc}", f"--mods={self.root / 'mods'}",
-                   f"--hdd={self.root / 'storage'}", "--gpu-threads=2", f"--debug-http={self.port}", "--debug-write"]
+                   f"--hdd={self.root / 'storage'}", "--gpu-threads=2", f"--debug-http={self.port}"]
+        if not self.party.release:
+            command.append("--debug-write")
         with self.log.open("w") as log:
             self.server = subprocess.Popen(command, env=self.env, cwd=self.root,
                                            start_new_session=True, stdout=log, stderr=subprocess.STDOUT)

@@ -40,7 +40,15 @@ Hand grenades, launcher rounds and rockets use each game’s native projectile p
 
 ## Live campaign tests
 
-Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Tests use private displays, disposable storage and loopback by default. The native menu tests host on all IPv4 interfaces. Run these on an isolated network. The `lobby` test uses the title menu, LAN browser, address editor and mission selector. Use a profile with a mission to continue.
+Tests use a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Each player gets a private display and disposable copy of the profile. Tests use loopback by default. The native menu tests host on all IPv4 interfaces. Run them on a trusted, isolated network.
+
+To test the unpacked Release build, use a profile with a mission to continue. The `release` scenario leaves debugger writes off and starts both players without a session file. It loads bAudio and bGraphics when present, using low graphics settings. Omit `--gameplay` to run without Gameplay+.
+
+```sh
+python3 -B tests/coop/campaign.py --scenario release --mods ../bRunner/run/mods --gameplay
+```
+
+All other scenarios require a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds.
 
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
@@ -72,6 +80,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 
 | Room and recovery | What the test checks |
 | --- | --- |
+| `release` | Use the actual title, mission and pause menus. Leave and rejoin an active mission twice, once through discovery and once by address. Check guest placement, uninterrupted host play and a shared return to the room. |
 | `lobby`, `idle`, `configured` | Enter through the native title menu or a session file. Wait past the demo timer, then check that the host can launch and the demo returns after leaving. |
 | `revision` | Supply `--other-game /path/to/other-release.iso`. A different retail release stays visible on LAN, cannot take a seat and gets a reason on direct join. |
 | `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
@@ -86,7 +95,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `replacement` | Restart the host on the same port while a guest is down. |
 | `collection`, `crossing` | Collect intel or enter and leave the exit during an outage. Verify the recovered event and check the intel with a fresh profile. |
 
-Run only one of `campaign`, `lobby`, `idle` and `revision` at a time. All four use LAN discovery on UDP port 45410. The `first-run` and `full-room` tests host through the menu on an available port and connect over loopback.
+Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time. These tests use LAN discovery on UDP port 45410. The `first-run`, `campaign-link` and `full-room` tests host through the menu on an available port and connect over loopback.
 
 | Combat | What the test checks |
 | --- | --- |
