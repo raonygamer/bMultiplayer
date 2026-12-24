@@ -8,6 +8,7 @@
 #include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/Marker.hpp>
 
 #include <algorithm>
@@ -673,7 +674,7 @@ namespace
         REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
         const auto port = host->GetRoom().Port;
         REQUIRE(port && !first->Start(Role::Host, Loopback, port, "duplicate"));
-        REQUIRE(first->Start(Role::Guest, Loopback, port, "First"));
+        REQUIRE(first->Start(Role::Guest, Loopback, port, " sEcOnD "));
         REQUIRE(second->Start(Role::Guest, Loopback, port, "Second"));
         std::uint64_t now = 0;
         auto pose = Pose();
@@ -692,6 +693,10 @@ namespace
         REQUIRE(first->GetParticipant(1) != 0 && second->GetParticipant(1) == first->GetParticipant(1));
         REQUIRE(host->GetParticipant(3) == 0 && !host->GetParticipant(Unassigned));
         REQUIRE(first->GetPlayer(2) && std::string_view(first->GetPlayer(2)->Name.data()) == "Second");
+        ui::Callsigns names;
+        names.Update(*first);
+        REQUIRE(names.Get(0) == "HOST" && names.Get(1) == "SECOND [2]" && names.Get(2) == "SECOND [3]");
+        REQUIRE(ui::Caption(" [] ") == "PLAYER" && ui::Caption("alpha") == "ALPHA");
         REQUIRE(!host->GetPath(0) && !first->GetPath(1) && !host->GetPath(3));
         for (unsigned i = 1; i <= 68; ++i)
         {
@@ -750,6 +755,8 @@ namespace
         advance();
         advance();
         REQUIRE(!first->GetPlayer(2) && first->GetRoom().Members == 3);
+        names.Update(*first);
+        REQUIRE(names.Get(1) == "SECOND" && names.Get(2).empty());
         // Only the host can still send. Even a fresh state immediately before
         // expiry must not cost a second timeout on the guest.
         const auto previousID = first->GetParticipant(1);

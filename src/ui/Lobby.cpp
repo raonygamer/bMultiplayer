@@ -18,15 +18,6 @@ namespace multiplayer::ui
     using namespace foundry::ui::screens;
     using black::MenuInput;
 
-    std::string Caption(std::string_view raw)
-    {
-        std::string result;
-        for (auto c : raw.substr(0, 18))
-            if (c >= ' ' && c <= '~')
-                result += c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
-        return result.empty() ? "PLAYER" : result;
-    }
-
     std::string_view Admission(JoinError error) noexcept
     {
         switch (error)
@@ -117,7 +108,13 @@ namespace multiplayer::ui
         if (!shown)
             return false;
         Return = front.GetPage();
-        Name = Caption(foundry::ui::options::NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME")));
+        // The title has not filled FE_PLAYERNAME until the operator profile
+        // page has been opened. Ask for the current slot on every fresh visit.
+        using foundry::ui::options::NativeOption;
+        if (NativeOption("SetupOperatorProfileStrings").Call())
+            Name = Caption(NativeOption::Text(foundry::game::NameHash("FE_PLAYERNAME")));
+        else
+            Name = "PLAYER";
         Error.clear();
         const auto role = Network.GetRoom().Mode;
         const auto page = role == Role::Host || role == Role::Guest ? LobbyScene::Page::Room : LobbyScene::Page::Main;
@@ -302,10 +299,11 @@ namespace multiplayer::ui
             else
                 SetValue(base, "WAITING FOR HOST", false);
             SetValue(base - 1, std::format("{} / {}", std::popcount(room.Members), Capacity), true);
+            names.Update(lobby.Network);
             for (std::uint8_t i = 0; i < Capacity; ++i)
             {
                 const auto* peer = lobby.Network.GetPlayer(i);
-                SetValue(base + 1 + i, i == room.Local ? "YOU" : peer ? Caption(peer->Name.data())
+                SetValue(base + 1 + i, i == room.Local ? "YOU" : peer ? names.Get(i)
                                                                       : "-",
                          false);
             }

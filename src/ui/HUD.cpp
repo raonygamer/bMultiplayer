@@ -1,6 +1,5 @@
 #include <multiplayer/ui/HUD.hpp>
 
-#include <multiplayer/ui/Lobby.hpp>
 #include <multiplayer/ui/Marker.hpp>
 
 #include <foundry/black/Display.hpp>
@@ -125,6 +124,7 @@ namespace multiplayer::ui
         if (local->Joining)
             return Prompt(painter, "SYNCHRONIZING MISSION");
 
+        names.Update(network);
         std::array<Marker, Capacity - 1> markers = {};
         std::size_t count = 0;
         std::uint8_t nearby = Unassigned;
@@ -133,15 +133,9 @@ namespace multiplayer::ui
             const auto* peer = network.GetPlayer(slot);
             if (slot == room.Local || !peer || !peer->Ready || peer->Joining || peer->Level != local->Level || peer->Unit != local->Unit)
                 continue;
-            const auto identity = network.GetParticipant(slot);
-            if (identity != participants[slot])
-            {
-                participants[slot] = identity;
-                names[slot] = Caption(peer->Name.data());
-            }
             if (campaign::Rescue::InReach(*peer, *local))
                 nearby = slot;
-            else if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names[slot], slot, markers[count]))
+            else if (slot != life.Watching() && Project(painter, *display->Camera.Render, *peer, names.Get(slot), slot, markers[count]))
                 ++count;
         }
         auto visible = std::span(markers).first(count);
@@ -149,20 +143,20 @@ namespace multiplayer::ui
         const float w = painter.GetWidth(), h = painter.GetHeight();
         Marker::Arrange(visible, w, h, { caption.X * w, caption.Y * h, (caption.X + caption.Width) * w, (caption.Y + caption.Height) * h });
         for (const auto& marker : visible)
-            DrawMarker(painter, marker, names[marker.Slot]);
+            DrawMarker(painter, marker, names.Get(marker.Slot));
         const bool held = nearby != Unassigned && (local->Stance & Player::Using);
-        helping.Step(held ? participants[nearby] : 0, static_cast<std::uint64_t>(time.Time * 1000));
+        helping.Step(held ? network.GetParticipant(nearby) : 0, static_cast<std::uint64_t>(time.Time * 1000));
         if (local->Down)
         {
             if (life.Progress() > 0)
                 Prompt(painter, "BEING REVIVED", life.Progress());
             else if (life.Watching() < Capacity)
-                Prompt(painter, std::format("SPECTATING   {}", names[life.Watching()]));
+                Prompt(painter, std::format("SPECTATING   {}", names.Get(life.Watching())));
             else
                 Prompt(painter, "WAITING FOR REVIVE");
         }
         else if (nearby != Unassigned)
-            Prompt(painter, std::format("HOLD INTERACT TO REVIVE   {}", names[nearby]), helping.Progress());
+            Prompt(painter, std::format("HOLD INTERACT TO REVIVE   {}", names.Get(nearby)), helping.Progress());
         else if (local->Waiting)
             Prompt(painter, "WAIT FOR YOUR TEAM");
     }

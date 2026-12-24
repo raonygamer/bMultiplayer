@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/ui/Callsigns.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/MenuPageScene.hpp>
@@ -9,10 +10,6 @@
 /// BLACK front-end integration.
 namespace multiplayer::ui
 {
-    /// @param raw Local or remote name.
-    /// @return Bounded text in BLACK's menu alphabet.
-    std::string Caption(std::string_view raw);
-
     /// @param error Last server response or timeout.
     /// @return Status line for a pending guest.
     std::string_view Admission(JoinError error) noexcept;
@@ -101,6 +98,7 @@ namespace multiplayer::ui
         Page current;               ///< Page type.
         std::size_t cursor = 0;     ///< Digit selected while editing.
         std::string saved;          ///< Original field, restored on cancel.
+        Callsigns names;            ///< Roster labels matching the in-game HUD.
         std::vector<Offer> servers; ///< Stable snapshot of the displayed server addresses.
         float elapsed = 0;          ///< Seconds since the last roster update.
     };
