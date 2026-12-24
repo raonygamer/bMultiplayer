@@ -2,9 +2,11 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/debug/MissionTools.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -230,6 +232,8 @@ namespace multiplayer::campaign
         body->Kinematic = 1;
         partners[slot].Body = body;
         partners[slot].Weapon = 0;
+        partners[slot].Model = nullptr;
+        partners[slot].NextModel = 0;
         foundry::Logger::Info("multiplayer: partner {} actor {} type {} at {:.1f} {:.1f} {:.1f}", slot, brain->Index, *type, player.Feet[0], player.Feet[1], player.Feet[2]);
     }
 
@@ -288,15 +292,36 @@ namespace multiplayer::campaign
         }
         if (!body)
             return;
-        if (state.Weapon != player->Weapon && player->Weapon && body->Attachments && Character::SetWeaponModel && black::WeaponDatabase::Current)
-        {
-            auto* table = black::WeaponDatabase::Get();
-            const auto* weapon = table ? table->Definition(player->Weapon - 1) : nullptr;
-            if (weapon)
-                Character::SetWeaponModel(state.Body, weapon->Name);
-            state.Weapon = player->Weapon;
-        }
+        Equip(state, player->Weapon, now);
         Move(*body, player->Feet, player->Yaw, world.Timer.Delta);
+    }
+
+    void Actors::Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now)
+    {
+        auto attachments = state.Body->Attachments;
+        if (!attachments || !Character::SetWeaponModel || !black::WeaponDatabase::Current)
+            return;
+        if (state.Weapon == weapon && state.Model == attachments->Weapon && (!weapon || state.Model || now < state.NextModel))
+            return;
+
+        // SetWeaponModel leaves the previous attachment intact when the level lacks the new gun.
+        attachments->Weapon = nullptr;
+        state.Model = nullptr;
+        state.Weapon = weapon;
+        state.NextModel = now + 1000;
+        auto* table = black::WeaponDatabase::Get();
+        const auto* entry = table && weapon ? table->Definition(weapon - 1) : nullptr;
+        if (!entry)
+            return;
+        Character::SetWeaponModel(state.Body, entry->Name);
+        if (!attachments->Weapon && !requested.test(weapon))
+        {
+            requested.set(weapon);
+            // A source can supply the held model even if it lacks the pickup or sound.
+            foundry::GetRuntime().GetMissionTools().GetWeapons().Require(entry->Name);
+            Character::SetWeaponModel(state.Body, entry->Name);
+        }
+        state.Model = attachments->Weapon;
     }
 
     const Pose* Actors::Lookup(Identity key) const noexcept
@@ -376,6 +401,7 @@ namespace multiplayer::campaign
             controls = {};
             retired = {};
             wounds = {};
+            requested.reset();
             load = local.Load;
         }
         active = true;

@@ -48,7 +48,8 @@ namespace multiplayer::ui
         void Mark(Painter& painter, const black::RenderCamera& camera, const Player& player, std::string_view name)
         {
             auto point = player.Feet;
-            const float height = player.Stance & 1 ? 1.58f : 2.04f;
+            // Keep clearance in screen space so a nearby name stays attached to the character.
+            const float height = player.Stance & 1 ? 1.24f : 1.68f;
             point[1] += player.Down ? .72f : height;
             Vector clip = camera.Projection[3].Direction;
             for (unsigned i = 0; i < 3; ++i)
@@ -67,7 +68,8 @@ namespace multiplayer::ui
             if (!behind)
             {
                 x = std::clamp(w * u / depth, inset, w - inset);
-                y = std::clamp(h * v / depth, 55.f, h - 65.f);
+                const float gap = player.Down ? 0.f : 9.f;
+                y = std::clamp(h * v / depth - gap, 55.f, h - 65.f);
             }
             const auto colour = player.Down ? Red : Brass;
             if (behind || u < 0 || u > depth)

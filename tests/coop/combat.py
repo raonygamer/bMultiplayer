@@ -153,3 +153,33 @@ def gunfire(host, guest, ally):
             if shooter is host and client is not shooter:
                 assert delta["tracers"] > 0, (client.name, delta)
         print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)
+
+
+def loadouts(host, guest):
+    """Cross the mission's model dictionaries on a real weapon switch, then switch back."""
+    def model():
+        return next((actor.get("model", 0) for actor in host.probe("actors")["actors"]
+                     if actor["partner"] == 1), 0)
+
+    def equipped():
+        player = guest.call("mission").get("player", {})
+        return player.get("weapon") == name and not player.get("switching", True)
+
+    names = ("PST", "GK1", "MGN", "SHG", "RM1", "SMG", "SM3", "MP1", "P90", "ASR",
+             "AK1", "M16", "BNS", "HVY", "SNR", "RPG", "GRL")
+    models = {}
+    initial = model()
+    assert initial
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for tag in names:
+        name = "BG1_" + tag
+        previous = model()
+        rounds = 1 if tag in ("RPG", "GRL") else 10
+        assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+        guest.wait(equipped, f"equip {name}", 8)
+        host.wait(lambda: model() and model() != previous, f"change partner model to {name}", 4)
+        time.sleep(.3)
+        observed = model()
+        assert observed and observed not in models, (name, models.get(observed))
+        models[observed] = name
+    print(f"Verified {len(models)} distinct third-person attachments", flush=True)

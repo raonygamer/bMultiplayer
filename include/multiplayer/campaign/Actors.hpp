@@ -8,6 +8,8 @@
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Muzzle.hpp>
 
+#include <bitset>
+
 namespace multiplayer::campaign
 {
     /// Key of the script object that created a character.
@@ -122,8 +124,17 @@ namespace multiplayer::campaign
         {
             foundry::GPointer<black::Character> Body; ///< Verified against Key before use.
             std::uint64_t Retry = 0;                  ///< Next spawn attempt.
-            std::uint8_t Weapon = 0;                  ///< Last model selected.
+            std::uint64_t NextModel = 0;              ///< Retry time if the stage model is still unavailable.
+            foundry::GPointer<const void> Model;      ///< Last attachment set on this body.
+            std::uint8_t Weapon = 0;                  ///< Last requested model.
         };
+
+        /// @param state Verified living partner.
+        /// @param weapon One-based catalogue number, zero for empty hands.
+        /// @param now Monotonic time in milliseconds.
+        void Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now);
+
+        std::bitset<256> requested = {}; ///< Donor model lookups attempted during this mission.
 
         /// Host animation state indexed by brain slot. Keys change on slot reuse.
         struct Wound
