@@ -97,7 +97,7 @@ class Client:
             "cinematics": {"skip_intros": True},
             "display": {"display_mode": "borderless", "vsync": False, "hdr_output": False,
                         "fps_cap": 30, "color_depth": 8, "width": 800, "height": 600, "render_percent": 35},
-            "interface": {"fps_counter": False, "pause_unfocused": False},
+            "interface": {"fps_counter": False, "pause_unfocused": True},
         }
         session = {"role": "host" if host else "guest", "address": "127.0.0.1",
                    "port": port, "name": self.name}

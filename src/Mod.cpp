@@ -21,6 +21,7 @@
 #include <chrono>
 #include <fstream>
 #include <memory>
+#include <optional>
 
 namespace multiplayer
 {
@@ -79,8 +80,18 @@ namespace multiplayer
             /// Services packets on the title thread, including in the front end.
             void Update()
             {
-                if (Network.GetRoom().Mode == Role::Offline && !members)
-                    return;
+                const auto mode = Network.GetRoom().Mode;
+                if (mode == Role::Host || mode == Role::Guest)
+                {
+                    if (!background)
+                        background.emplace(foundry::GetRuntime().GetFeatures());
+                }
+                else
+                {
+                    background.reset();
+                    if (mode == Role::Offline && !members)
+                        return;
+                }
                 using namespace std::chrono;
                 const auto now = static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
                 if (now >= nextSample)
@@ -130,13 +141,14 @@ namespace multiplayer
 #endif
 
         private:
-            ui::HUD* hud = nullptr;                        ///< Scene stack owns the party overlay.
-            ui::Lobby lobby{ Network, Effects.GetLife() }; ///< Native multiplayer pages.
-            campaign::PlayerSampler sampler;               ///< Reads local state at the wire cadence.
-            Player local;                                  ///< Most recent sample.
-            std::uint64_t nextSample = 0;                  ///< Next sampling deadline.
-            std::uint8_t members = 0;                      ///< Last reported membership.
-            bool full = false;                             ///< Last reported admission status.
+            std::optional<foundry::BackgroundActivity> background; ///< Keep the session alive when the window loses focus.
+            ui::HUD* hud = nullptr;                                ///< Scene stack owns the party overlay.
+            ui::Lobby lobby{ Network, Effects.GetLife() };         ///< Native multiplayer pages.
+            campaign::PlayerSampler sampler;                       ///< Reads local state at the wire cadence.
+            Player local;                                          ///< Most recent sample.
+            std::uint64_t nextSample = 0;                          ///< Next sampling deadline.
+            std::uint8_t members = 0;                              ///< Last reported membership.
+            bool full = false;                                     ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.
