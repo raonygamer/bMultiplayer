@@ -86,6 +86,28 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "inventory")
+        {
+            const auto& held = body.Carried;
+            result["slots"] = JSON::array();
+            result["active"] = held.Slot;
+            result["state"] = static_cast<int>(held.State);
+            result["busy"] = held.Busy;
+            result["ammo"] = held.Ammo;
+            result["packs"] = body.HealthPacks;
+            result["attachments"] = JSON::array();
+            for (unsigned i = 0; held.Suppressors && i < held.SuppressorCount; ++i)
+                if (held.Suppressors[i])
+                    result["attachments"].push_back(i);
+            for (auto slot : held.GetSlots())
+                result["slots"].push_back({ slot ? slot->ID : -1, slot && slot->Primary ? slot->Primary->Rounds : 0 });
+            result["items"] = JSON::array();
+            if (auto manager = *PickupManager::Current)
+                for (const auto& item : manager->Items)
+                    if (item.Active && !item.Removing)
+                        result["items"].push_back({ { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "rounds", item.Rounds } });
+            return result;
+        }
         if (action == "look")
         {
             const auto yaw = request.Arguments.at("heading").get<float>();

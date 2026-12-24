@@ -1,4 +1,5 @@
 #include <multiplayer/Mission.hpp>
+#include <multiplayer/Rules.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 
@@ -39,9 +40,17 @@ namespace multiplayer::campaign
             return false;
         hooks.HookInstruction(Loadout.Address, [this, &network](bjit::hook::InstructionContext& cpu)
         {
-            if (!followed || !owner || owner != network.GetParticipant(0) || network.GetRoom().Mode != Role::Guest)
-                return;
             const black::GPointer<black::World> world(cpu.GetRegister(bjit::guest::Register::EBP));
+            const auto mode = network.GetRoom().Mode;
+            if (mode == Role::Host)
+            {
+                if (const auto rules = ServerRules::Decode(network.GetValue(ServerRules::Channel)); rules && rules->M16A2 != RuleMode::Campaign)
+                    world->BonusM16A2 = rules->M16A2 == RuleMode::On;
+                return;
+            }
+            // Guests use the bonus the host actually loaded, including a late join after a rule change.
+            if (!followed || !owner || owner != network.GetParticipant(0) || mode != Role::Guest)
+                return;
             world->SilverWeapons = variant;
             world->BonusM16A2 = bonus;
         });

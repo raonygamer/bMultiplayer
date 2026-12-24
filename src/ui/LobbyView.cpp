@@ -229,7 +229,8 @@ namespace multiplayer::ui
             label.Height = row.Field ? Length::Fixed(23.f) : Length::Fill();
             label.Width = Length::Fill();
             tree.EditLayout(line.Value).Width = row.Field ? Length::Fill() : row.Value.empty() ? Length::Fixed(0.f)
-                                                                                               : Length::Fraction(.55f);
+                                                                                               : Length::Fraction(panel.CompactValues ? .36f : .55f);
+            tree.Edit<Text>(line.Value)->Size = row.Field ? EntrySize : Small;
             tree.Edit<Text>(line.Value)->Align.X = row.Field ? 0.f : 1.f;
             set(line.Label, row.Label, !row.Enabled ? Secondary : active  ? Accent
                                                               : row.Field ? Secondary
@@ -269,8 +270,10 @@ namespace multiplayer::ui
         const bool editable = panel.Selected >= first && panel.Selected - first < visible && panel.Rows[panel.Selected - first].Field;
         tree.Edit<ButtonGlyph>(tree.Find(prompts[1], "glyph"))->Button = draft ? 12 : 0;
         set(tree.Find(prompts[0], "label"), draft ? "CANCEL" : "BACK", Shaded);
-        set(tree.Find(prompts[1], "label"), draft ? "APPLY" : editable ? "EDIT"
-                                                                       : "SELECT",
+        tree.EditTransform(prompts[1]).Visible = !panel.CompactValues || panel.Rows[0].Enabled;
+        set(tree.Find(prompts[1], "label"), panel.CompactValues ? "CHANGE" : draft  ? "APPLY"
+                                                                         : editable ? "EDIT"
+                                                                                    : "SELECT",
             Shaded);
         changed = true;
     }

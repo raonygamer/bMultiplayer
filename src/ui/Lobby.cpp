@@ -32,7 +32,8 @@ namespace multiplayer::ui
         return {};
     }
 
-    Lobby::Lobby(API& service, campaign::Life& life) :
+    Lobby::Lobby(API& service, campaign::Life& life, campaign::RoomSettings& settings) :
+        Settings(settings),
         Network(service)
     {
         Title = foundry::GetRuntime().GetEvents().Subscribe<TitleMenuBuilding>([this](TitleMenuBuilding& menu)
@@ -63,6 +64,15 @@ namespace multiplayer::ui
             const auto room = Network.GetRoom();
             if (room.Local >= Capacity)
                 return;
+            if (room.Mode == Role::Host)
+            {
+                MenuButton rules{ "bmultiplayer-rules", MenuLabel::Literal("SERVER RULES"), MenuCallback([this](black::FrontEnd& front)
+                {
+                    auto* shown = foundry::GetRuntime().GetPages().Shown();
+                    return Network.GetRoom().Mode == Role::Host && front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, LobbyPage::Rules));
+                }) };
+                menu.Buttons.insert(std::ranges::find(menu.Buttons, "quit", &MenuButton::ID), std::move(rules));
+            }
             auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
             if (room.Mode == Role::Guest && restart != menu.Buttons.end())
                 restart = menu.Buttons.erase(restart);

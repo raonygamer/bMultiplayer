@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/TitleMenuScene.hpp>
@@ -18,11 +19,13 @@ namespace multiplayer::ui
         /// Subscribes to both profile menus.
         /// @param service Campaign transport owned by the mod.
         /// @param life Local recovery and regroup requests.
-        Lobby(API& service, campaign::Life& life);
+        /// @param settings Host preferences and synchronized room rules.
+        Lobby(API& service, campaign::Life& life, campaign::RoomSettings& settings);
 
         /// Enters the room after selecting a profile, saving or quitting.
         void Update();
 
+        campaign::RoomSettings& Settings;                ///< Rules for this room.
         API& Network;                                    ///< Borrowed until shutdown.
         foundry::events::EventBus::Subscription Title;   ///< Title button edits.
         foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.

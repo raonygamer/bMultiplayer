@@ -85,8 +85,11 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 8)
+        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 9)
             return 0;
+        // After the item identity come three floats, then compact quantity and routing fields.
+        if (data[8] == 9)
+            return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
         // Projectile impact is host-only. Three bits identify the shooter, two select
         // effects, then a launch tag, contact point and direction.
         if (data[8] == 8)

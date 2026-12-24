@@ -1,10 +1,13 @@
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Ammunition.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/Progression.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/Backpack.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/HUD.hpp>
 #include <multiplayer/ui/Lobby.hpp>
@@ -69,6 +72,18 @@ namespace multiplayer
                     const auto mode = options.value("role", "offline");
                     if (mode == "offline")
                         return;
+                    ServerRules rules;
+                    if (mode == "host")
+                    {
+                        const auto toggle = [&](const char* key)
+                        {
+                            return !options.contains(key) ? RuleMode::Campaign : options.at(key).get<bool>() ? RuleMode::On
+                                                                                                             : RuleMode::Off;
+                        };
+                        rules.Infinite = toggle("infinite_ammo");
+                        rules.M16A2 = toggle("m16a2");
+                        rules.Exclusive = options.value("exclusive_pickups", true) ? ServerRules::All : 0;
+                    }
                     const auto address = options.value("address", "127.0.0.1");
                     const auto port = options.value("port", nlohmann::json(DefaultPort));
                     if ((mode != "host" && mode != "guest") || !port.is_number_unsigned() || port == 0 || port > 65535 ||
@@ -77,6 +92,8 @@ namespace multiplayer
                         foundry::Logger::Warn("multiplayer: session unavailable, check address and port");
                         return;
                     }
+                    if (mode == "host")
+                        Settings.Set(Network, rules);
                     lobby.Name = ui::Caption(options.value("name", "Player"));
                     if (mode == "guest")
                         lobby.Address = address;
@@ -113,6 +130,8 @@ namespace multiplayer
                     local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
                 Network.BeginFrame(now, local);
+                Settings.Update(Network);
+                Reserves.SetOverride(Settings.Unlimited());
                 Pause.Update(Network, local);
                 Missions.Update(Network, local, now);
                 lobby.Update();
@@ -125,6 +144,8 @@ namespace multiplayer
                 if (hud && !scenes.Contains(hud))
                     hud = nullptr;
                 const auto* game = black::Game::Get();
+                if (const auto item = backpack.Update(room.Local < Capacity && local.Playing && !local.Down && game && !game->Next && !game->Paused && !Pause.HasMenu() && !Pause.IsLocked(), Effects.GetItems().Status()))
+                    Effects.GetItems().Drop(*item);
                 const bool connected = room.Local < Capacity && (room.Members != (1u << room.Local) || local.Down);
                 const bool retrying = room.Mode == Role::Guest && room.Local == Unassigned;
                 const bool playing = (connected || retrying) && local.Ready &&
@@ -151,25 +172,28 @@ namespace multiplayer
             std::unique_ptr<foundry::I18n::Source> texts; ///< Owned until all lobby and input callbacks are gone.
 
         public:
-            campaign::Pause Pause;                                       ///< Host simulation lock and guest menus.
-            campaign::Progression Missions;                              ///< Guest mission transitions.
-            session::Session Network;                                    ///< Shared service.
-            campaign::Actors Characters{ Network };                      ///< Native partner and AI controllers.
-            campaign::Combat Shots{ Network, Characters };               ///< Native shot replay.
-            campaign::WorldEvents Effects{ Network, Characters, Shots }; ///< Host-confirmed world events.
+            campaign::Pause Pause;                                                 ///< Host simulation lock and guest menus.
+            campaign::RoomSettings Settings;                                       ///< Rules elected by the host.
+            campaign::Ammunition Reserves;                                         ///< Shared reserve and HUD decisions.
+            campaign::Progression Missions;                                        ///< Guest mission transitions.
+            session::Session Network;                                              ///< Shared service.
+            campaign::Actors Characters{ Network };                                ///< Native partner and AI controllers.
+            campaign::Combat Shots{ Network, Characters };                         ///< Native shot replay.
+            campaign::WorldEvents Effects{ Network, Characters, Shots, Settings }; ///< Host-confirmed world events.
 
 #if defined(MULTIPLAYER_SCENARIOS)
             std::optional<tests::Scenario> Probe; ///< Private debugger test driver.
 #endif
 
         private:
-            std::optional<foundry::BackgroundActivity> background; ///< Keep the session alive when the window loses focus.
-            ui::HUD* hud = nullptr;                                ///< Scene stack owns the party overlay.
-            ui::Lobby lobby{ Network, Effects.GetLife() };         ///< Native multiplayer pages.
-            campaign::PlayerSampler sampler;                       ///< Reads local state at the wire cadence.
-            Player local;                                          ///< Most recent sample.
-            std::uint8_t members = 0;                              ///< Last reported membership.
-            JoinError joinError = JoinError::None;                 ///< Last reported admission status.
+            std::optional<foundry::BackgroundActivity> background;   ///< Keep the session alive when the window loses focus.
+            ui::Backpack backpack;                                   ///< In-world item inspection and sharing.
+            ui::HUD* hud = nullptr;                                  ///< Scene stack owns the party overlay.
+            ui::Lobby lobby{ Network, Effects.GetLife(), Settings }; ///< Native multiplayer pages.
+            campaign::PlayerSampler sampler;                         ///< Reads local state at the wire cadence.
+            Player local;                                            ///< Most recent sample.
+            std::uint8_t members = 0;                                ///< Last reported membership.
+            JoinError joinError = JoinError::None;                   ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.
@@ -190,7 +214,7 @@ namespace multiplayer
             // reach BLACK after the campaign hooks have run.
             campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
 #endif
-            if (!campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;
@@ -217,6 +241,12 @@ namespace multiplayer
 multiplayer::API* MultiplayerQueryAPI(std::uint32_t version) noexcept
 {
     return version == multiplayer::ABIVersion && multiplayer::Active ? &multiplayer::Active->Network : nullptr;
+}
+
+void MultiplayerSetReserveDefaults(multiplayer::RuleMode player, multiplayer::RuleMode soldiers) noexcept
+{
+    if (multiplayer::Active)
+        multiplayer::Active->Reserves.SetDefaults(player, soldiers);
 }
 
 /// @param version Requested bFoundry ABI.

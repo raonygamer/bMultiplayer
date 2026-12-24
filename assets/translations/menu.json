@@ -1,11 +1,13 @@
 {
   "keys": {
-    "bmultiplayer/regroup": "REGROUP (HOLD)"
+    "bmultiplayer/regroup": "REGROUP (HOLD)",
+    "bmultiplayer/inventory": "INVENTORY",
+    "bmultiplayer/drop_weapon": "DROP WEAPON"
   },
   "translations": {
-    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)" },
-    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)" },
-    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)" },
-    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)" }
+    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)", "bmultiplayer/inventory": "INVENTAIRE", "bmultiplayer/drop_weapon": "LÂCHER L'ARME" },
+    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)", "bmultiplayer/inventory": "INVENTAR", "bmultiplayer/drop_weapon": "WAFFE ABLEGEN" },
+    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "LASCIA ARMA" },
+    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "SOLTAR ARMA" }
   }
 }

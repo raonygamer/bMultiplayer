@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.60 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.61 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -17,7 +17,9 @@ add_library(CampaignNetwork STATIC
     src/campaign/Launch.cpp
     src/campaign/Loadouts.cpp
     src/campaign/Rescue.cpp
+    src/campaign/RoomSettings.cpp
     src/campaign/Shot.cpp
+    src/campaign/Transfer.cpp
     src/campaign/Volume.cpp
     src/platform/Endpoint.cpp
     src/protocol/Mission.cpp
@@ -37,6 +39,7 @@ target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
 add_library(bMultiplayer SHARED
     src/Mod.cpp
     src/campaign/ActorActions.cpp
+    src/campaign/Ammunition.cpp
     src/campaign/AreaHistory.cpp
     src/campaign/ActorPool.cpp
     src/campaign/Actors.cpp
@@ -53,6 +56,10 @@ add_library(bMultiplayer SHARED
     src/campaign/PartnerPhysics.cpp
     src/campaign/PartnerPool.cpp
     src/campaign/PartnerView.cpp
+    src/campaign/Inventory.cpp
+    src/campaign/ItemExchange.cpp
+    src/campaign/ItemSession.cpp
+    src/campaign/WorldItems.cpp
     src/campaign/Pause.cpp
     src/campaign/Player.cpp
     src/campaign/Population.cpp
@@ -60,11 +67,15 @@ add_library(bMultiplayer SHARED
     src/campaign/Projectiles.cpp
     src/campaign/Rally.cpp
     src/campaign/Scenery.cpp
+    src/campaign/Supplies.cpp
     src/campaign/Travel.cpp
     src/campaign/TravelSweep.cpp
     src/campaign/WorldEvents.cpp
     src/ui/EndpointEntry.cpp
+    src/ui/Backpack.cpp
+    src/ui/InventoryScene.cpp
     src/ui/HUD.cpp
+    src/ui/ItemArt.cpp
     src/ui/Lobby.cpp
     src/ui/LobbyScene.cpp
     src/ui/LobbyView.cpp)

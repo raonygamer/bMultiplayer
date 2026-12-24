@@ -6,8 +6,10 @@
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stage.hpp>
+#include <multiplayer/campaign/Transfer.hpp>
 #include <multiplayer/campaign/Volume.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/protocol/Mission.hpp>
@@ -378,6 +380,37 @@ namespace
     }
 
     /// Verifies wire bounds, unaligned decoding and serial wrap.
+    /// Validate item framing, mission addressing and rejection before native lookup.
+    void TestTransfers()
+    {
+        using namespace campaign;
+        const Parcel ammo{ 0x1234567887654321, { 1, -2.5f, 3 }, 20, ItemKind::Ammo, 4, 2, 3, true };
+        Transfer transfer{ Exchange::Grant, 101, ammo };
+        auto record = transfer.Encode();
+        record.Address(2, 41);
+        REQUIRE(record.Targets(41) && !record.Targets(40));
+        const auto copy = Transfer::Decode(record);
+        REQUIRE(copy && copy->Action == Exchange::Grant && copy->Ticket == 101 && copy->Item.Same(ammo));
+        REQUIRE(copy->Item.Point == ammo.Point && copy->Item.Amount == 20 && copy->Item.Owner == 3 && copy->Item.Unit == 2);
+        auto other = ammo;
+        other.Dropped = false;
+        REQUIRE(!other.Same(ammo));
+        Buffer buffer = {};
+        std::copy_n(record.Data.begin(), Event::Short, buffer.begin() + 4);
+        REQUIRE(RecordSize(Kind::World, buffer) == Event::Short + 4);
+        REQUIRE(!RecordSize(Kind::World, Bytes(buffer).first(Event::Short + 3)));
+        for (auto offset : { 7, 36, 39, 40, 41 })
+        {
+            auto invalid = record;
+            invalid.Data[offset] = 255;
+            REQUIRE(!Transfer::Decode(invalid));
+        }
+        record.Data[36] = 3;
+        REQUIRE(!Transfer::Decode(record));
+        Write(buffer, 22, std::numeric_limits<float>::infinity());
+        REQUIRE(!RecordSize(Kind::World, buffer));
+    }
+
     void TestWire()
     {
         Buffer packet = {};
@@ -951,6 +984,19 @@ namespace
         REQUIRE(host->Publish(GrenadeChannel, rules));
         REQUIRE(host->Publish(LoadoutChannel, rules));
         REQUIRE(host->Publish(PauseChannel, rules));
+        campaign::RoomSettings authority, follower;
+        ServerRules settings{ RuleMode::Off, ServerRules::Weapons | ServerRules::Health, RuleMode::On };
+        REQUIRE(!settings.IsExclusive(1) && settings.IsExclusive(2) && settings.IsExclusive(0) && !settings.IsExclusive(3) && !settings.IsExclusive(4));
+        REQUIRE(!ServerRules::Decode({}));
+        for (unsigned i = 0; i < settings.Encode().size(); ++i)
+        {
+            auto malformed = settings.Encode();
+            malformed[i] = 0xFF;
+            REQUIRE(!ServerRules::Decode(malformed));
+        }
+        REQUIRE(authority.Set(*host, settings));
+        REQUIRE(!follower.Set(*first, settings));
+        REQUIRE(!first->Publish(ServerRules::Channel, settings.Encode()));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Send(1, Stream::Mission, mission));
@@ -973,6 +1019,9 @@ namespace
         REQUIRE(std::ranges::equal(second->GetValue(GrenadeChannel), rules));
         REQUIRE(std::ranges::equal(first->GetValue(LoadoutChannel), rules));
         REQUIRE(std::ranges::equal(second->GetValue(PauseChannel), rules));
+        follower.Update(*first);
+        REQUIRE(follower.Get() == settings && follower.Unlimited() == false);
+        REQUIRE(ServerRules::Decode(second->GetValue(ServerRules::Channel)) == settings);
         Buffer output = {};
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));
@@ -1042,6 +1091,7 @@ int main()
     TestRescue();
     TestMission();
     TestShot();
+    TestTransfers();
     TestWire();
     TestLaunch();
     TestRockets();

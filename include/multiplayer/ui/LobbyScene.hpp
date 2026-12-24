@@ -1,5 +1,6 @@
 #pragma once
 
+#include <multiplayer/Rules.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/LobbyView.hpp>
 
@@ -18,7 +19,8 @@ namespace multiplayer::ui
         Host,   ///< Select a listening port.
         Browse, ///< Discovered LAN games.
         Direct, ///< Enter an IPv4 endpoint.
-        Room    ///< Live roster.
+        Room,   ///< Live roster.
+        Rules   ///< Authoritative server settings.
     };
 
     /// A single front-end page owns the room browser, draft input and navigation.
@@ -61,6 +63,10 @@ namespace multiplayer::ui
         bool Poll();
         /// @param panel Destination of the current roster.
         void Roster(LobbyPanel& panel);
+        /// @param panel Page showing room permissions and individual pickup settings.
+        void ShowRules(LobbyPanel& panel) const;
+        /// @param direction Step backward or forward through the possible settings.
+        void AdjustRule(int direction);
         /// Update labels after a menu, draft or network change.
         void Refresh();
 
@@ -86,6 +92,8 @@ namespace multiplayer::ui
         std::string_view error;                                ///< Validation or transport feedback.
         std::vector<Offer> servers;                            ///< Snapshot displayed to the operator.
         Callsigns names;                                       ///< Stable party labels.
+        bool fromPause = false;                                ///< Return to the in-mission menu without closing the room.
+        std::optional<ServerRules> rules;                      ///< Last rendered host settings.
         Room room;                                             ///< Last rendered room state.
         std::array<std::uint32_t, Capacity> participants = {}; ///< Last displayed slot owners.
         float elapsed = 0.f;                                   ///< Time since polling the room.

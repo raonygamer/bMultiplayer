@@ -79,7 +79,7 @@ namespace multiplayer::campaign
         }
     }
 
-    bool Events::SendProp(std::uint8_t slot, Event event)
+    bool Events::SendTo(std::uint8_t slot, Event event)
     {
         const auto room = network.GetRoom();
         const auto* local = network.GetPlayer(room.Local);

@@ -1,3 +1,4 @@
+#include <multiplayer/Rules.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/session/Session.hpp>
 
@@ -169,6 +170,8 @@ namespace multiplayer::session
             return &values[ModChannels + 5];
         if (channel == PauseChannel)
             return &values[ModChannels + 6];
+        if (channel == ServerRules::Channel)
+            return &values[ModChannels + 7];
         Value* empty = nullptr;
         for (auto& value : std::span(values).first(ModChannels))
         {

@@ -239,7 +239,7 @@ namespace multiplayer::campaign
                 event.Data[22] = change.Before;
                 event.Data[23] = change.Unit;
                 event.Data[24] = cursor.Index < cursor.Baseline;
-                if (!events.SendProp(slot, event))
+                if (!events.SendTo(slot, event))
                     return;
                 --budget;
             }

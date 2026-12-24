@@ -26,8 +26,13 @@ def connect(host, guest, by_address=False):
     multiplayer(guest)
     if by_address:
         press(guest, "Down", "Down", "Return")
-        direct(guest)
+        direct(guest, guest.party.port)
     else:
+        # Set the discovery port in the native editor. The user's room may be on the default port.
+        press(guest, "Down", "Down", "Return")
+        time.sleep(1.8)
+        press(guest, "Down", "Return", *str(guest.party.port), "Return", "Escape")
+        time.sleep(.5)
         press(guest, "Down", "Return")
         time.sleep(3.4)
         press(guest, "Down", "Down", "Return")
@@ -63,7 +68,7 @@ def release(party):
     multiplayer(host)
     press(host, "Return")
     time.sleep(1.9)
-    press(host, "Down", "Return")
+    press(host, "Return", *str(party.port), "Return", "Down", "Return")
     host.wait(lambda: "members 0x01" in membership(host), "create a server", 7)
     connect(host, guest)
     time.sleep(3)
@@ -106,10 +111,11 @@ def release(party):
     title(guest)
     time.sleep(3.5)
     for client in (host, guest):
-        assert "members 0x03" in membership(client)
+        assert "members 0x03" in membership(client), (client.name, membership(client), page(client),
+                                                   [s for s in client.lines().splitlines() if "multiplayer:" in s][-12:])
     press(guest, "Return")
     host.wait(lambda: "members 0x01" in membership(host), "leave the room as guest", 8)
-    press(host, "Down", "Return")
+    press(host, "Down", "Down", "Return")
     for client in (host, guest):
         client.wait(lambda: "members 0x00" in membership(client), "leave the room")
     print("The host brought both players back to the room and both left", flush=True)

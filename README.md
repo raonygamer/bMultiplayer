@@ -18,11 +18,17 @@ The lobby starts with your operator name. Edit **CALLSIGN** to change it for thi
 
 The host's pause stops the mission for the entire squad. Guests see **PAUSED BY HOST** until the host resumes. A guest's own pause menu leaves the mission running. Other players and enemies can still move and shoot while you use it.
 
+Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
+
+Press **I** or **Back + D-pad Up** to open the inventory during a mission. Select a weapon, ammo box, grenade, kit or detached suppressor and confirm to drop it. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
 ```
+
+The host can also set `"infinite_ammo"`, `"m16a2"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default.
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
 
@@ -107,6 +113,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
+| `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## SDK

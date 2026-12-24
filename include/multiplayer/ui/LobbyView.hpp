@@ -32,6 +32,7 @@ namespace multiplayer::ui
         std::string Status;                     ///< Right column heading.
         std::string Hint;                       ///< Context or validation feedback.
         bool Alert = false;                     ///< Emphasize an error.
+        bool CompactValues = false;             ///< Leave room for rule names beside short values.
         bool Roster = false;                    ///< Show occupied and available seats.
         std::array<LobbyRow, Capacity> Details; ///< Settings or room members.
         std::uint8_t Local = Unassigned;        ///< Highlight the local player.

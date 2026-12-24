@@ -16,6 +16,7 @@ namespace multiplayer::campaign
     {
         switch (Type())
         {
+        case Operation::Item:
         case Operation::Crossing:
         case Operation::Impact:
             Data[9] = load;
@@ -46,6 +47,7 @@ namespace multiplayer::campaign
         // Original BKCO records do not always specify a recipient generation.
         switch (Type())
         {
+        case Operation::Item:
         case Operation::Crossing:
         case Operation::Impact:
             return Data[9] == load;

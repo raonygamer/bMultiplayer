@@ -1,0 +1,192 @@
+#include <multiplayer/campaign/WorldItems.hpp>
+
+#include <foundry/black/Weapon.hpp>
+
+#include <algorithm>
+
+namespace multiplayer::campaign
+{
+    using black::PickupManager;
+    using black::World;
+
+    void WorldItems::Prepare(const Player& player)
+    {
+        const auto owner = network.GetParticipant(0);
+        ready = player.Ready && player.InMission && !player.Joining && player.Unit && owner;
+        if (player.Load == load && owner == host && (!ready || level == player.Level))
+            return;
+        host = owner;
+        level = player.Level;
+        load = player.Load;
+        unit = 0;
+        serial = sequence = 0;
+        for (auto& peer : peers)
+            peer = {};
+        ground = {};
+        taken.clear();
+        waiting.clear();
+        request.reset();
+        selection.reset();
+        synced = exchanging = removing = granting = false;
+        clear = 0;
+        rounds = 0;
+    }
+
+    void WorldItems::Update(const Player& player, std::uint64_t now)
+    {
+        clock = now;
+        if (!Enabled())
+            return;
+        const auto room = network.GetRoom();
+        for (std::uint8_t i = 0; i < Capacity; ++i)
+        {
+            if (i == room.Local || (room.Mode != Role::Host && i))
+                continue;
+            const auto identity = network.GetParticipant(i);
+            const auto* sample = network.GetPlayer(i);
+            auto& peer = peers[i];
+            if (identity != peer.Identity || (sample && sample->Ready && sample->Load != peer.Load))
+            {
+                Cancel(i);
+                peer = {};
+                peer.Identity = identity;
+                peer.Load = sample ? sample->Load : 0;
+            }
+            if (!identity || !sample || !sample->Ready || sample->Joining || sample->Level != level)
+                continue;
+            if (room.Mode == Role::Guest && !peer.Ready)
+            {
+                Send(0, { Exchange::Ready, 0, {} });
+                peer.Ready = true;
+            }
+            for (unsigned sent = 0; sent < 6 && !peer.Outbox.empty(); ++sent)
+            {
+                if (!events.SendTo(i, peer.Outbox.front().Encode()))
+                    break;
+                peer.Outbox.pop_front();
+            }
+        }
+        if (unit != player.Unit)
+        {
+            unit = player.Unit;
+            for (const auto& entry : taken)
+                Remove(entry);
+            retry = true;
+        }
+        const auto& manager = **PickupManager::Current;
+        for (std::size_t i = 0; i < ground.size(); ++i)
+        {
+            if (!ground[i])
+                continue;
+            const auto& pickup = manager.Items[i];
+            const auto& item = ground[i]->Item;
+            if (!pickup.Active || pickup.Removing || !manager.Occupied[i] || pickup.Kind != static_cast<unsigned>(item.Kind) || pickup.Variant != item.Variant)
+            {
+                if (room.Mode == Role::Host && !ground[i]->Reserved)
+                    Publish(Exchange::Remove, item);
+                ground[i].reset();
+                retry = true;
+            }
+        }
+        if (retry && !waiting.empty())
+        {
+            std::erase_if(waiting, [&](const Parcel& parcel)
+            {
+                return parcel.Unit == unit && Place(parcel, false);
+            });
+            retry = false;
+        }
+        if (!player.Playing || player.Down)
+            return;
+        if (request && request->Action == Exchange::Grant && now >= until)
+            Finish(false);
+        if (selection && !request)
+        {
+            if (now > until)
+            {
+                selection.reset();
+                Report("DROP CANCELLED");
+            }
+            else if (!World::Get()->Local.Carried.Busy && World::Get()->Local.Carried.State == black::Inventory::Activity::None)
+                Deposit();
+        }
+    }
+
+    std::string_view WorldItems::Status() const noexcept
+    {
+        if (selection)
+            return request ? "WAITING FOR HOST" : "SWITCHING WEAPON";
+        return clock < clear ? status : std::string_view{};
+    }
+
+    void WorldItems::Report(std::string_view text) noexcept
+    {
+        status = text;
+        clear = clock + 1700;
+    }
+
+    void WorldItems::Drop(Item item)
+    {
+        if (!Enabled() || request || selection || (network.GetRoom().Mode == Role::Guest && !synced))
+            return Report("WAITING FOR HOST");
+        auto& body = World::Get()->Local;
+        auto& carried = body.Carried;
+        const auto valid = Supplies::Select(body, item);
+        if (!valid)
+        {
+            if (item.Kind == ItemKind::Weapon)
+                return Report("KEEP ONE WEAPON EQUIPPED");
+            if (item.Kind == ItemKind::Suppressor)
+                return Report("DETACH SUPPRESSOR FIRST");
+            return Report("ITEM UNAVAILABLE");
+        }
+        selection = valid;
+        until = clock + 6000;
+        if (valid->Kind != ItemKind::Weapon || !valid->Equipped)
+            return Deposit();
+        // BLACK animates a draw using the other of its two first-person controllers.
+        // A slot provider keeps the next weapon in that position.
+        const auto slots = carried.GetSlots();
+        if (carried.Slot < 0 || carried.Slot > 1 || slots.size() < 2 || !slots[1u - static_cast<unsigned>(carried.Slot)])
+        {
+            selection.reset();
+            return Report("NO WEAPON TO SWITCH TO");
+        }
+        carried.State = black::Inventory::Activity::Switching;
+        carried.Busy = 1;
+        carried.Delay = 0;
+    }
+
+    void WorldItems::Deposit()
+    {
+        auto& world = *World::Get();
+        const auto room = network.GetRoom();
+        const auto* local = network.GetPlayer(room.Local);
+        const auto held = Supplies::Select(world.Local, *selection);
+        const auto variant = held ? held->Variant(**PickupManager::Current) : -1;
+        if (!local || !held || (held->Kind == ItemKind::Weapon && held->Equipped) || variant < 0)
+        {
+            selection.reset();
+            return Report("DROP CANCELLED");
+        }
+        selection = held;
+        Parcel item{ 0, {}, held->Amount, held->Kind, static_cast<std::uint8_t>(variant), unit, room.Local, true };
+        if (room.Mode == Role::Guest)
+        {
+            request = Transfer{ Exchange::Offer, ++sequence, item };
+            return Send(0, *request);
+        }
+        item.Key = ++serial;
+        item.Point = Supplies::Ground(world, *local);
+        selection.reset();
+        if (!Place(item, false))
+            return Report("NO SPACE FOR DROP");
+        if (!Supplies::Give(world.Local, *held))
+        {
+            Remove(item);
+            return Report("DROP CANCELLED");
+        }
+        Publish(Exchange::Place, item);
+        Report("DROPPED");
+    }
+}

@@ -4,7 +4,7 @@ namespace multiplayer::campaign
 {
     using namespace black;
 
-    WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots) :
+    WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules) :
         network(service),
         events(service),
         projectiles(service, events, characters, shots),
@@ -13,18 +13,20 @@ namespace multiplayer::campaign
         life(service, travel),
         outcome(service, events, life),
         scenery(service, events),
+        items(service, events, rules),
         objectives(service, events)
     {
     }
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        return travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+        return items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
     }
 
     void WorldEvents::Prepare(Player& local)
     {
         objectives.Prepare(local);
+        items.Prepare(local);
         events.Prepare(local);
         projectiles.Prepare(local);
         scenery.Prepare(local);
@@ -44,6 +46,7 @@ namespace multiplayer::campaign
         // A late baseline must never replace the final report during the fade.
         if (game->Next || room.Local >= Capacity || (game->MissionState.Flags & 2) || game->MissionState.Phase.Get() == &game->Ending || !objectives.Update(local, *world, now))
             return;
+        items.Update(local, now);
         scenery.Update(local, *world);
         for (std::uint8_t source = 0; source < Capacity; ++source)
         {
@@ -52,6 +55,9 @@ namespace multiplayer::campaign
             {
                 switch (event.Type())
                 {
+                case Operation::Item:
+                    items.Receive(source, event);
+                    break;
                 case Operation::Prop:
                     scenery.Receive(event, *world);
                     break;

@@ -4,6 +4,7 @@
 
 #include <foundry/input/desktop/DesktopKeys.hpp>
 #include <foundry/interface/MenuTiming.hpp>
+#include <foundry/ui/screens/PauseMenuScene.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -19,7 +20,9 @@ namespace multiplayer::ui
         using foundry::ui::scene::MenuAction;
         using Sound = FrontEnd::Sound;
 
-        constexpr float FadeMilliseconds = 180.f; ///< Match the native fullscreen pages.
+        constexpr std::array<std::uint8_t, 4> Categories = { ServerRules::Weapons, ServerRules::Ammo, ServerRules::Health, ServerRules::Attachments }; ///< Individual pickup rows.
+        constexpr std::array<const char*, 3> Modes = { "CAMPAIGN", "OFF", "ON" };                                                                      ///< Reward overrides in wire order.
+        constexpr float FadeMilliseconds = 180.f;                                                                                                      ///< Match the native fullscreen pages.
 
         /// @param a First snapshot of a host.
         /// @param b Another LAN response.
@@ -42,7 +45,8 @@ namespace multiplayer::ui
     LobbyScene::LobbyScene(Lobby& state, LobbyPage destination) :
         lobby(state),
         view(GetNodes()),
-        page(destination)
+        page(destination),
+        fromPause(destination == LobbyPage::Rules)
     {
         Open(destination);
     }
@@ -83,6 +87,19 @@ namespace multiplayer::ui
 
     void LobbyScene::GoBack(FrontEnd& frontEnd)
     {
+        if (page == LobbyPage::Rules)
+        {
+            if (fromPause)
+                frontEnd.Open(foundry::ui::screens::PauseMenuScene::Movie);
+            else
+            {
+                Open(LobbyPage::Room);
+                selected = std::min<std::size_t>(1, Count() - 1);
+                Refresh();
+                Play(Sound::Back);
+            }
+            return;
+        }
         if (page == LobbyPage::Main)
         {
             frontEnd.Open(lobby.Return);
@@ -90,7 +107,7 @@ namespace multiplayer::ui
         }
         lobby.Network.Stop();
         Open(LobbyPage::Main);
-        Play(Sound::ScBack);
+        Play(Sound::Back);
     }
 
     void LobbyScene::Connect(Role mode)
@@ -123,6 +140,8 @@ namespace multiplayer::ui
 
     void LobbyScene::Confirm(FrontEnd& frontEnd)
     {
+        if (page == LobbyPage::Room && selected != 1 && (selected || lobby.Network.GetRoom().Mode != Role::Host))
+            return GoBack(frontEnd);
         Play(Sound::Proceed);
         switch (page)
         {
@@ -180,7 +199,10 @@ namespace multiplayer::ui
             if (!selected && lobby.Network.GetRoom().Mode == Role::Host)
                 frontEnd.Open(lobby.Mission);
             else
-                GoBack(frontEnd);
+                Open(LobbyPage::Rules);
+            break;
+        case LobbyPage::Rules:
+            AdjustRule(1);
             break;
         }
     }
@@ -198,7 +220,10 @@ namespace multiplayer::ui
         case LobbyPage::Direct:
             return 3;
         case LobbyPage::Room:
-            return room.Mode == Role::Host ? 2 : 1;
+            return room.Mode == Role::Host ? 3 : room.Local < Capacity ? 2
+                                                                       : 1;
+        case LobbyPage::Rules:
+            return 3 + Categories.size();
         }
         return 0;
     }
@@ -236,6 +261,12 @@ namespace multiplayer::ui
             error = {};
             return true;
         }
+        if (page == LobbyPage::Rules)
+        {
+            const auto before = rules;
+            rules = lobby.Settings.Get();
+            return rules != before;
+        }
         if (page != LobbyPage::Room)
             return false;
         const auto next = lobby.Network.GetRoom();
@@ -260,7 +291,8 @@ namespace multiplayer::ui
         if (hosting)
         {
             panel.Rows[0].Label = "SELECT MISSION";
-            panel.Rows[1].Label = "CLOSE SERVER";
+            panel.Rows[1].Label = "SERVER RULES";
+            panel.Rows[2].Label = "CLOSE SERVER";
             panel.Hint = "GUESTS WILL FOLLOW YOU INTO THE MISSION";
         }
         else
@@ -268,6 +300,8 @@ namespace multiplayer::ui
             panel.Rows[0].Label = room.Local == Unassigned ? "CANCEL CONNECTION" : "LEAVE SERVER";
             panel.Hint = room.Local == Unassigned ? Admission(room.Error) : "WAITING FOR THE HOST TO SELECT A MISSION";
             panel.Alert = room.Error != JoinError::None;
+            if (room.Local < Capacity)
+                panel.Rows[1].Label = "SERVER RULES";
         }
         names.Update(lobby.Network);
         for (std::uint8_t i = 0; i < Capacity; ++i)
@@ -286,6 +320,60 @@ namespace multiplayer::ui
             else if (!i)
                 seat.Value = "HOST";
         }
+    }
+
+    void LobbyScene::ShowRules(LobbyPanel& panel) const
+    {
+        constexpr std::array<const char*, 4> Names = { "WEAPONS", "AMMUNITION", "HEALTH KITS", "SUPPRESSORS" };
+        const auto value = rules.value_or(ServerRules{});
+        const bool host = lobby.Network.GetRoom().Mode == Role::Host;
+        panel.Title = "SERVER RULES";
+        panel.Status = host ? "HOST" : "VIEW ONLY";
+        panel.CompactValues = true;
+        panel.Rows[0] = { "INFINITE AMMO", Modes[static_cast<unsigned>(value.Infinite)] };
+        panel.Rows[1] = { "M16A2", Modes[static_cast<unsigned>(value.M16A2)] };
+        panel.Rows[2] = { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : value.Exclusive ? "CUSTOM"
+                                                                                                            : "OFF" };
+        for (std::size_t i = 0; i < Categories.size(); ++i)
+            panel.Rows[3 + i] = { Names[i], value.Exclusive & Categories[i] ? "EXCLUSIVE" : "SHARED" };
+        for (auto& row : panel.Rows)
+        {
+            row.Enabled = host && rules.has_value();
+            if (!rules)
+                row.Value = "...";
+        }
+        panel.Details = {};
+        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : "NOW" };
+        panel.Details[1] = { "PLAYERS", "ALL" };
+        panel.Details[2] = { "CHANGES", "HOST ONLY" };
+        panel.Hint = selected == 0 ? "CAMPAIGN USES THE HOST'S AMMO SETTINGS" : selected == 1 ? "START WITH THE M16A2 ON THE NEXT MISSION LOAD"
+                                                                                              : "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP";
+        if (!rules)
+            panel.Hint = "WAITING FOR SERVER RULES";
+    }
+
+    void LobbyScene::AdjustRule(int direction)
+    {
+        if (!rules || lobby.Network.GetRoom().Mode != Role::Host)
+            return;
+        auto next = *rules;
+        if (selected < 2)
+        {
+            auto& mode = selected ? next.M16A2 : next.Infinite;
+            mode = static_cast<RuleMode>(Adjacent(static_cast<std::size_t>(mode), Modes.size(), direction));
+        }
+        else if (selected == 2)
+            next.Exclusive = next.Exclusive == ServerRules::All ? 0 : ServerRules::All;
+        else
+            next.Exclusive ^= Categories[selected - 3];
+        if (lobby.Settings.Set(lobby.Network, next))
+        {
+            rules = next;
+            error = {};
+        }
+        else
+            error = "SERVER RULES UNAVAILABLE";
+        Refresh();
     }
 
     void LobbyScene::Refresh()
@@ -363,6 +451,9 @@ namespace multiplayer::ui
                 }
             }
             break;
+        case LobbyPage::Rules:
+            ShowRules(panel);
+            break;
         case LobbyPage::Room:
             Roster(panel);
             break;
@@ -419,6 +510,8 @@ namespace multiplayer::ui
             GoBack(frontEnd);
         else if (input == MenuInput::Up || input == MenuInput::Down)
             Step(input == MenuInput::Up ? -1 : 1);
+        else if (page == LobbyPage::Rules && (input == MenuInput::Left || input == MenuInput::Right))
+            AdjustRule(input == MenuInput::Left ? -1 : 1);
         else if (input == MenuInput::Confirm)
             Confirm(frontEnd);
     }
@@ -484,7 +577,7 @@ namespace multiplayer::ui
         }
         else
         {
-            Play(apply ? Sound::Proceed : Sound::ScBack);
+            Play(apply ? Sound::Proceed : Sound::Back);
             entry.reset();
         }
         Refresh();

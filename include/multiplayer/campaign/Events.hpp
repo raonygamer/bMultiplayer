@@ -15,6 +15,7 @@ namespace multiplayer::campaign
         Objective,  ///< Secondary objective collected.
         Crossing,   ///< Guest step through a shared one-shot area.
         Impact,     ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
+        Item,       ///< Host-arbitrated pickup and drop requests.
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.
@@ -74,10 +75,10 @@ namespace multiplayer::campaign
         /// @param relay Keeps the original actor on an accepted guest request.
         void Post(Event event, bool relay = false);
 
-        /// @param slot Recipient of a scenery update.
+        /// @param slot Recipient of a targeted world update.
         /// @param event Change to deliver.
         /// @return True after the recipient's transmission queue accepts the event.
-        bool SendProp(std::uint8_t slot, Event event);
+        bool SendTo(std::uint8_t slot, Event event);
 
         /// @param source Connected peer.
         /// @param local Live campaign sample.

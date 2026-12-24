@@ -5,6 +5,7 @@
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
 #include <multiplayer/campaign/Scenery.hpp>
+#include <multiplayer/campaign/WorldItems.hpp>
 
 namespace multiplayer::campaign
 {
@@ -15,7 +16,8 @@ namespace multiplayer::campaign
         /// @param service Active session.
         /// @param characters Actor ownership and lookup.
         /// @param shots Partner weapon reports and attribution of incoming bullets.
-        WorldEvents(API& service, Actors& characters, Combat& shots);
+        /// @param rules Settings shared by the host.
+        WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules);
         /// @param hooks Hooks held until shutdown.
         /// @return False when death handling is unavailable.
         bool Install(foundry::HookGroup& hooks);
@@ -37,6 +39,12 @@ namespace multiplayer::campaign
             return life;
         }
 
+        /// @return Physical inventory and item transfers in the current world.
+        WorldItems& GetItems() noexcept
+        {
+            return items;
+        }
+
     private:
         API& network;            ///< Reliable event transport.
         Events events;           ///< Campaign event channel.
@@ -46,6 +54,7 @@ namespace multiplayer::campaign
         Life life;               ///< Team recovery.
         Outcome outcome;         ///< Mission outcome and retry.
         Scenery scenery;         ///< Persistent changes to world geometry.
+        WorldItems items;        ///< Physical equipment independent of shared objectives.
         Objectives objectives;   ///< Mission progress.
     };
 }
