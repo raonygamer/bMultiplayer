@@ -6,7 +6,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from combat import enemies
-from travel import scripts
+from story import foundry
+from travel import activate, enter, pose, scripts, settled, wait_at_door
 
 
 def confirmed(client, members):
@@ -102,8 +103,8 @@ def team_rescue(host, guest, ally):
     print("Helpers kept separate progress. Two teammates revived and separated on one hold.", flush=True)
 
 
-def squad(party, host, ready):
-    """Load guests one by one, then release slot 3 and admit the next player."""
+def fill(party, host, ready):
+    """Keep every native AI slot occupied while adding all seven guests."""
     host.enter(3)
     clients = [host]
     for slot in range(1, 8):
@@ -118,6 +119,39 @@ def squad(party, host, ready):
             host.move([200.82, 18.75, -8.43])
             guest.move([201, 18.75, -7.2])
     formation(clients)
+    return clients
+
+
+def squad_story(party, host, ready):
+    """Hold each Foundry door until the eighth player arrives, then finish and save."""
+    clients = fill(party, host, ready)
+    for unit in range(1, 5):
+        leader, last = clients[8 - unit], clients[unit - 1]
+        activate(leader, last, unit)
+        for client in clients:
+            client.wait(lambda: pose(client)["next"] and not client.probe()["transition"],
+                        f"activate unit {unit + 1}", 16)
+        if unit == 4:
+            break  # The demolition area stays alongside unit four.
+        wait_at_door(leader, last, unit)
+        for client in clients:
+            if client not in (leader, last):
+                enter(client, 2, unit + 1)
+        for client in clients:
+            if client is not last:
+                client.wait(lambda: pose(client)["waiting"] == unit + 1, "wait for the last teammate", 8)
+        assert all(settled(client, unit) for client in clients)
+        enter(last, 2, unit + 1)
+        for client in clients:
+            client.wait(lambda: settled(client, unit + 1), "switch the entire squad", 20)
+            assert client.probe()["members"] == 255
+        print(f"Eight players crossed into unit {unit + 1} after {last.name} arrived", flush=True)
+    foundry(clients)
+
+
+def squad(party, host, ready):
+    """Release slot 3 in a full room and admit the next player."""
+    clients = fill(party, host, ready)
     waiting = party.add("Reserve")
     waiting.boot()
     waiting.logged("members 0x00 admission SERVER FULL", 8)

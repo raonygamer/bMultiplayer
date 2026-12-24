@@ -15,8 +15,8 @@ from lobby import idle, lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results, street
 from scenery import scenery
-from squad import squad, team_rescue
-from story import story
+from squad import squad, squad_story, team_rescue
+from story import campaign, story
 from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
@@ -149,7 +149,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "idle", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "story", "demolition", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
+                                               "travel", "campaign", "story", "demolition", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad", "squad-story"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
     args = parser.parse_args()
     if not __debug__:
@@ -164,6 +164,9 @@ def main():
                     parser.error("--scenario revision requires --other-game with the other release")
                 revision(party, args.other_game.resolve())
                 return
+            if args.scenario == "campaign":
+                campaign(party, ready)
+                return
             if args.scenario == "idle":
                 idle(party)
                 return
@@ -171,6 +174,9 @@ def main():
                 lobby(party)
                 return
             host = party.add("Host", host=True)
+            if args.scenario == "squad-story":
+                squad_story(party, host, ready)
+                return
             if args.scenario == "squad":
                 squad(party, host, ready)
                 return

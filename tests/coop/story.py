@@ -3,8 +3,52 @@
 import time
 
 from combat import enemies
-from progression import final_counts, finish, street
+from lobby import discover, press
+from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
+
+
+def campaign(party, ready):
+    """Complete all eight missions in one LAN room through the actual selector."""
+    host, guest = discover(party)
+    press(host, "Return")
+    host.wait(lambda: page(host) == "MissionModeSelect", "open the mission list")
+    for mission, level in enumerate((0, 1, 5, 3, 4, 6, 7, 8)):
+        loads = guest.lines().count("multiplayer: restored ")
+        time.sleep(2.6)
+        press(host, *(["Up"] * 7 + ["Down"] * mission))
+        time.sleep(.7)
+        press(host, "Return")
+        host.wait(lambda: page(host) == "Difficulty", "select difficulty")
+        time.sleep(2.5)
+        for _ in range(5):
+            if host.probe("lobby")["difficulty"] == "easy":
+                break
+            press(host, "Up")
+            time.sleep(.25)
+        assert host.probe("lobby")["difficulty"] == "easy"
+        press(host, "Return")
+
+        def started():
+            if page(host) == "FMVPlayer":
+                press(host, "Return")
+                time.sleep(.6)
+            return host.probe("rewards").get("level") == level
+
+        host.wait(started, f"start level {level} from the menu")
+        assert host.call("player", action="invulnerable", enabled=True)["ok"]
+        assert host.call("enemy", action="ignore", enabled=True)["ok"]
+        guest.wait(lambda: guest.lines().count("multiplayer: restored ") > loads,
+                   f"follow the host into level {level}", 55)
+        assert guest.call("player", action="invulnerable", enabled=True)["ok"]
+        ready(host, guest)
+        for slot, client in enumerate((host, guest)):
+            state = client.probe("rewards")
+            assert (state["level"], state["difficulty"], state["unit"]) == (level, 0, 1)
+            assert (state["members"], state["slot"]) == (3, slot)
+        story(host, guest, level)
+        assert guest.lines().count("multiplayer: restored ") == loads + 1
+        print(f"Saved mission {mission + 1}/8 in the same room", flush=True)
 
 
 def visit(host, guest, key):
@@ -69,38 +113,40 @@ def defend(host, guest):
     print(f"Survived all three waves with {kills} guest kills", flush=True)
 
 
-def foundry(host, guest, ready):
-    """Share the demolition and optionally bring a third player in to open the exit."""
+def foundry(clients, ready=None):
+    """Share the demolition and optionally bring a late player in to open the exit."""
+    host, guest, *others = clients
+    operators = (clients[7], clients[3], host) if len(clients) == 8 else (guest, host, guest)
     targets = (0x90CD92F1B5B64C00, 0x90CD92F1B5B93A00, 0x90CD92F1B5BA3400)
     unit = LEVELS[3]
-    for index, key in enumerate(targets):
-        source, observer = (host, guest) if index == 1 else (guest, host)
-        destroy(source, observer, unit, key, 1)
-    for client in (host, guest):
+    for source, key in zip(operators, targets):
+        destroy(source, guest if source is host else host, unit, key, 1)
+    for client in clients:
         client.wait(lambda: client.probe("objectives")["counts"][1] == 1,
                     "credit the three destroyed targets", 12)
-    leader = guest
+    leader = clients[6] if len(clients) == 8 else guest
     if ready:
         leader = host.party.add("Late")
         leader.join()
         ready(host, leader)
-        for key in targets:
-            def parts(client):
-                return [(p["part"], p["state"]) for p in client.probe("props", unit=unit, target=key, part=256)["props"]]
+        others.append(leader)
 
-            states = parts(host)
+        def parts(client, key):
+            props = client.probe("props", unit=unit, target=key, part=256)["props"]
+            return [(p["part"], p["state"]) for p in props]
+
+        for key in targets:
+            states = parts(host, key)
             assert states == [(255, -1)], states
-            leader.wait(lambda: parts(leader) == states, f"restore destroyed target {key:x}", 8)
+            leader.wait(lambda: parts(leader, key) == states, f"restore destroyed target {key:x}", 8)
         leader.wait(lambda: leader.probe("objectives")["counts"] == host.probe("objectives")["counts"],
                     "receive the demolition objective", 8)
     visit(host, leader, 0x72AE3F11C3C8AC55)
     totals = final_counts(host, guest, 12)
     assert totals[1] == 2, totals
-    if ready:
-        leader.wait(lambda: leader.probe("objectives")["counts"] == totals, "credit the exit", 4)
-        finish(host, guest, totals, leader)
-    else:
-        finish(host, guest, totals)
+    for client in others:
+        client.wait(lambda: client.probe("objectives").get("counts") == totals, "credit the exit", 4)
+    finish(host, guest, totals, *others)
     print(f"Foundry saved with two objectives after {leader.name} entered the exit", flush=True)
 
 
@@ -123,7 +169,7 @@ def story(host, guest, level, late_join=None):
     if level == 1:
         defend(host, guest)
     elif level == 3:
-        foundry(host, guest, late_join)
+        foundry((host, guest), late_join)
         return
     elif level == 4:
         destroy(guest, host, LEVELS[level], 0x90CD98E9851DC700, 3)

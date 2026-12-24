@@ -3,6 +3,9 @@
 #include <multiplayer/campaign/WorldEvents.hpp>
 
 #include <foundry/debug/http/ModCommand.hpp>
+#include <foundry/events/EventBus.hpp>
+
+#include <string>
 
 /// Integration testing on a private pair of game instances.
 namespace multiplayer::tests
@@ -43,18 +46,20 @@ namespace multiplayer::tests
             std::uint32_t Count = 0;   ///< Total non-idle requests.
         };
 
-        std::array<GestureSample, Capacity> gestures{}; ///< Native partner animation requests.
-        std::uint32_t throws = 0;                       ///< Hand grenades issued by the native pool.
-        std::uint32_t launched = 0;                     ///< Launcher grenades, including the rifle attachment.
-        std::uint32_t rockets = 0;                      ///< Rocket launch requests.
-        std::uint32_t detonated = 0;                    ///< Grenades reaching the native detonation callback.
-        black::Vector4 impact = {};                     ///< Latest detonation in world space.
-        std::uint32_t blasts = 0;                       ///< Native kills recorded in the explosion category.
-        std::uint32_t kills = 0;                        ///< Native score updates in this copy.
-        std::uint32_t flashes = 0;                      ///< Animated partner shots accepted by the particle queue.
-        std::uint32_t tracers = 0;                      ///< Segments that acquired a tracer slot.
-        std::uint32_t sounds = 0;                       ///< Shots delivered to a bound voice.
-        std::uint32_t noises = 0;                       ///< AI hearing events originating from partners.
-        foundry::debug::http::ModCommand command;       ///< Owned until test mod teardown.
+        std::array<GestureSample, Capacity> gestures{};  ///< Native partner animation requests.
+        std::uint32_t throws = 0;                        ///< Hand grenades issued by the native pool.
+        std::uint32_t launched = 0;                      ///< Launcher grenades, including the rifle attachment.
+        std::uint32_t rockets = 0;                       ///< Rocket launch requests.
+        std::uint32_t detonated = 0;                     ///< Grenades reaching the native detonation callback.
+        black::Vector4 impact = {};                      ///< Latest detonation in world space.
+        std::uint32_t blasts = 0;                        ///< Native kills recorded in the explosion category.
+        std::uint32_t kills = 0;                         ///< Native score updates in this copy.
+        std::uint32_t flashes = 0;                       ///< Animated partner shots accepted by the particle queue.
+        std::uint32_t tracers = 0;                       ///< Segments that acquired a tracer slot.
+        std::uint32_t sounds = 0;                        ///< Shots delivered to a bound voice.
+        std::uint32_t noises = 0;                        ///< AI hearing events originating from partners.
+        std::string difficulty;                          ///< ID most recently focused by the difficulty page, including mod rows.
+        foundry::events::EventBus::Subscription preview; ///< Watches focus without changing the profile.
+        foundry::debug::http::ModCommand command;        ///< Owned until test mod teardown.
     };
 }

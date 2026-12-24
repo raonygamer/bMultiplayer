@@ -16,6 +16,7 @@
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/ui/screens/DifficultyScene.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -28,6 +29,10 @@ namespace multiplayer::tests
     using namespace foundry::debug::http;
 
     Scenario::Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
+        preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
+    {
+        difficulty = event.Choice.Button.ID;
+    })),
         command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign](const Command& request) -> JSON
     {
         const auto action = request.Arguments.value("action", "status");
@@ -38,6 +43,7 @@ namespace multiplayer::tests
         if (action == "lobby")
         {
             result["port"] = room.Port;
+            result["difficulty"] = difficulty;
             if (room.Mode == Role::Guest && room.Local == Unassigned)
                 result["admission"] = ui::Admission(room.Error);
             result["offers"] = JSON::array();
