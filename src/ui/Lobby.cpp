@@ -63,24 +63,16 @@ namespace multiplayer::ui
             auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
             if (room.Mode == Role::Guest && restart != menu.Buttons.end())
                 restart = menu.Buttons.erase(restart);
-            const auto* player = Network.GetPlayer(room.Local);
-            if (!player || player->Down)
+            if (!life.CanRegroup())
                 return;
-            for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+            MenuButton button{ "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
             {
-                const auto* other = Network.GetPlayer(slot);
-                if (slot == room.Local || !other || !other->Ready || other->Down || other->Joining || other->Level != player->Level || other->Unit != player->Unit)
-                    continue;
-                MenuButton button{ "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
-                {
-                    if (!front.GetRequested().empty() || !foundry::ui::options::NativeOption::Queue("ClosePauseMenu"))
-                        return false;
-                    life.Regroup();
-                    return true;
-                }) };
-                menu.Buttons.insert(restart, std::move(button));
-                break;
-            }
+                if (!front.GetRequested().empty() || !foundry::ui::options::NativeOption::Queue("ClosePauseMenu"))
+                    return false;
+                life.Regroup();
+                return true;
+            }) };
+            menu.Buttons.insert(restart, std::move(button));
         });
         Failure = foundry::GetRuntime().GetEvents().Subscribe<MissionFailedBuilding>([this](MissionFailedBuilding& menu)
         {

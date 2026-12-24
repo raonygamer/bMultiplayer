@@ -1,8 +1,11 @@
 #include <multiplayer/campaign/Life.hpp>
 
+#include <foundry/Features.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/Runtime.hpp>
 #include <foundry/black/AI.hpp>
 #include <foundry/black/SceneEffects.hpp>
+#include <foundry/input/Controls.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -39,8 +42,10 @@ namespace multiplayer::campaign
 
     Life::Life(API& service, Travel& travel) :
         network(service),
+        binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("H"), -1 }),
         rally(service, travel)
     {
+        binding.SetActive(false);
     }
 
     bool Life::Install(foundry::HookGroup& hooks)
@@ -144,8 +149,44 @@ namespace multiplayer::campaign
         return true;
     }
 
+    bool Life::CanRegroup() const
+    {
+        const auto room = network.GetRoom();
+        const auto* player = network.GetPlayer(room.Local);
+        if (!player || !player->Ready || player->Down || player->Joining)
+            return false;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* other = network.GetPlayer(slot);
+            if (slot != room.Local && other && other->Ready && !other->Down && !other->Joining && other->Level == player->Level && other->Unit == player->Unit)
+                return true;
+        }
+        return false;
+    }
+
+    void Life::PollRegroup(bool enabled, std::uint64_t now)
+    {
+        auto* controls = foundry::GetRuntime().GetFeatures().GetControls();
+        const bool active = enabled && controls && controls->GetInput().IsFocused() && !controls->GetWindow().IsMenu() &&
+                            !controls->GetWindow().IsInputReserved() && CanRegroup();
+        binding.SetActive(active);
+        if (!active)
+        {
+            shortcut = {};
+            return;
+        }
+        // Observe physical clicks together without taking either stick
+        // from BLACK's button layout or the user's own bindings.
+        constexpr auto Sticks = runner::ControllerPad::LeftThumb | runner::ControllerPad::RightThumb;
+        const auto buttons = controls->GetPorts().GetActivePad().Buttons;
+        if (shortcut.Step(binding.IsHeld(), (buttons & Sticks) == Sticks, now))
+            Regroup();
+    }
+
     void Life::Reset()
     {
+        binding.SetActive(false);
+        shortcut = {};
         spectator.Stop();
         rally.Reset();
         down = supported = regroup = false;
@@ -177,6 +218,7 @@ namespace multiplayer::campaign
             return;
         }
         supported |= room.Members != (1u << room.Local);
+        PollRegroup(local.Playing && body.LifeState == Character::Alive && !game->Paused && !world->Transition, now);
         if (body.LifeState != 2 && body.LifeState != 3)
         {
             if (body.LifeState == Character::Alive)

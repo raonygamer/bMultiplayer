@@ -170,6 +170,8 @@ namespace multiplayer::ui
             else
                 Prompt(painter, "WAITING FOR REVIVE");
         }
+        else if (life.RegroupProgress() > 0)
+            Prompt(painter, "REGROUPING", life.RegroupProgress());
         else if (wounded > 1)
             Prompt(painter, std::format("HOLD INTERACT TO REVIVE {} TEAMMATES", wounded), progress);
         else if (nearby != Unassigned)

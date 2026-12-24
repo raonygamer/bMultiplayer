@@ -33,7 +33,17 @@ def regroup(host, guest):
                     "request regroup from the pause menu", 8)
         client.wait(lambda: not client.probe()["paused"] and facing(client, other),
                     "face the teammate after resuming", 5)
-        print(f"{client.name} regrouped and faced {other.name}", flush=True)
+        before = client.lines().count("multiplayer: regrouped ")
+        key = "j" if client is guest else "h"
+        if client is guest:
+            client.key("h", 1.25)  # The guest has moved the action to J.
+        client.key(key, .55)
+        assert client.lines().count("multiplayer: regrouped ") == before
+        client.look(math.remainder(heading(client, other) + math.pi, math.tau))
+        client.key(key, 2.25)
+        assert client.lines().count("multiplayer: regrouped ") == before + 1
+        client.wait(lambda: facing(client, other), "face the teammate after holding regroup", 3)
+        print(f"{client.name} regrouped by menu and {key.upper()}, facing {other.name}", flush=True)
 
 
 def open_lobby(client):

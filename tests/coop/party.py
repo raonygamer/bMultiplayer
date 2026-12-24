@@ -63,10 +63,10 @@ class Party:
             else:
                 os.environ["BRUNNER_DEBUG_TOKEN"] = self.token
 
-    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None):
+    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None, bindings=None):
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc)
+        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc, bindings)
         return client
 
 
@@ -84,7 +84,7 @@ class Client:
         self.display = None
         self.log = self.root / "runner.log"
 
-    def prepare(self, host, lobby, port):
+    def prepare(self, host, lobby, port, bindings):
         mods = self.root / "mods"
         mods.mkdir()
         # Copy unpacked build outputs only. Do not enable mods from the user's installed collection.
@@ -99,6 +99,8 @@ class Client:
                         "fps_cap": 30, "color_depth": 8, "width": 800, "height": 600, "render_percent": 35},
             "interface": {"fps_counter": False, "pause_unfocused": True},
         }
+        if bindings:
+            config["input_bmultiplayer"] = bindings
         session = {"role": "host" if host else "guest", "address": "127.0.0.1",
                    "port": port, "name": self.name}
         if lobby:
@@ -110,8 +112,8 @@ class Client:
         enabled = {json.loads(m.read_text())["uuid"]: True for m in mods.glob("*/mod.json")}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port, settings, disc):
-        self.prepare(host, lobby, port)
+    def start(self, host, lobby, port, settings, disc, bindings):
+        self.prepare(host, lobby, port, bindings)
         if settings is not None:
             assert self.party.gameplay
             path = self.root / "mods/data/gameplay-enhancements/settings.json"

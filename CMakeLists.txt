@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.40 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.41 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -78,14 +78,14 @@ endif()
 foundry_add_mod(bMultiplayer ID bmultiplayer LIBRARY bMultiplayer UUID db196f8c-a167-409e-90fd-be46fad97684
     NAME "bMultiplayer" AUTHOR rydev DESCRIPTION "Campaign networking and mod channels over UDP."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
-foreach(file LICENSE licenses/BLACK-XBEMultiplayer.txt licenses/black-seamless-coop.txt)
+foreach(file LICENSE licenses/BLACK-XBEMultiplayer.txt licenses/black-seamless-coop.txt assets/translations/menu.json)
     configure_file("${file}" "${package}/${file}" COPYONLY)
     set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/${file}")
 endforeach()
 set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/mod.json")
 add_custom_command(TARGET bMultiplayer POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bmultiplayer@${PROJECT_VERSION}.bmod"
-        --format=zip mod.json lib LICENSE licenses
+        --format=zip mod.json lib LICENSE licenses assets
     WORKING_DIRECTORY "${package}" VERBATIM)
 
 option(BMULTIPLAYER_BUILD_SCENARIOS "Include the local integration test driver in bMultiplayer" OFF)

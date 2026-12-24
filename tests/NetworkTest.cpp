@@ -2,6 +2,7 @@
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
+#include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stage.hpp>
@@ -149,6 +150,20 @@ namespace
     /// Tests vertical separation, stale input and a new player using a vacated slot.
     void TestRescue()
     {
+        campaign::RegroupHold hold;
+        REQUIRE(!hold.Step(true, false, 0));
+        REQUIRE(!hold.Step(true, false, 500) && hold.Progress() == .5f);
+        REQUIRE(!hold.Step(false, false, 900) && hold.Progress() == 0);
+        REQUIRE(!hold.Step(false, true, 1100));
+        REQUIRE(!hold.Step(false, true, 2099));
+        REQUIRE(hold.Step(false, true, 2100) && hold.Progress() == 0);
+        REQUIRE(!hold.Step(false, true, 3100));
+        REQUIRE(!hold.Step(false, false, 3150));
+        REQUIRE(!hold.Step(true, false, 3200));
+        REQUIRE(!hold.Step(false, true, 4010));
+        REQUIRE(!hold.Step(false, true, 4200));
+        REQUIRE(hold.Step(false, true, 5010));
+
         Player body = {};
         body.Ready = body.Down = body.Unit = 1;
         Player helper = body;

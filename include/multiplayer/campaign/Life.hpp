@@ -1,11 +1,13 @@
 #pragma once
 
 #include <multiplayer/campaign/Rally.hpp>
+#include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Spectator.hpp>
 
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Physics.hpp>
+#include <foundry/input/controls/ModAction.hpp>
 
 namespace multiplayer::campaign
 {
@@ -24,6 +26,15 @@ namespace multiplayer::campaign
         /// @param local Current sample.
         /// @param now Monotonic milliseconds.
         void Update(const Player& local, std::uint64_t now);
+
+        /// @return Whether a living teammate can be reached in the same unit.
+        bool CanRegroup() const;
+
+        /// @return Fraction of the one-second quick regroup hold.
+        float RegroupProgress() const noexcept
+        {
+            return shortcut.Progress();
+        }
 
         /// Request a safe regroup when the pause menu closes.
         void Regroup() noexcept
@@ -53,10 +64,16 @@ namespace multiplayer::campaign
         /// @return Whether the player could be revived here.
         bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint, std::uint64_t now);
 
+        /// @param enabled Whether the local player has control this frame.
+        /// @param now Monotonic milliseconds.
+        void PollRegroup(bool enabled, std::uint64_t now);
+
         /// Clears state on leaving a mission or disconnecting.
         void Reset();
 
         API& network;                              ///< Party and samples.
+        foundry::input::ModAction binding;         ///< Rebindable quick regroup action.
+        RegroupHold shortcut;                      ///< Current keyboard or controller hold.
         Spectator spectator;                       ///< Camera during the down state.
         std::array<Rescue, Capacity> rescues = {}; ///< Independent Interact holds, keyed by seat and participant.
         std::array<std::uint32_t, 2> name = {};    ///< Script identity before the death callback clears it.
