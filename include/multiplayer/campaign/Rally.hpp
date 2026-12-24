@@ -64,12 +64,14 @@ namespace multiplayer::campaign
         API& network;                           ///< Borrowed party state.
         foundry::GPointer<Arguments> arguments; ///< One aligned block for the title lifetime.
         std::array<Vector, 12> trail = {};      ///< Recent walkable positions of the host.
+        Vector origin = {};                     ///< Last proposed landing. Never move the guest again after they walk away.
         std::size_t points = 0;                 ///< Next trail entry.
         std::uint32_t owner = 0;                ///< Host incarnation.
         std::uint64_t retry = 0;                ///< Rate limit for blocked landings.
         std::uint8_t generation = 0;            ///< Last observed host mission load.
         std::uint8_t unit = 0;                  ///< Unit occupied by the trail.
         std::uint8_t attempts = 0;              ///< Stop searching once the guest has had time to move.
+        bool settling = false;                  ///< Recheck simultaneous placements after the other slots report theirs.
         bool pending = false;                   ///< Awaiting local mission readiness.
     };
 }

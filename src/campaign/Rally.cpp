@@ -45,7 +45,7 @@ namespace multiplayer::campaign
         points = owner = 0;
         generation = unit = attempts = 0;
         retry = 0;
-        pending = false;
+        pending = settling = false;
     }
 
     bool Rally::Trace(World& world, const Vector& from, const Vector& to)
@@ -143,6 +143,18 @@ namespace multiplayer::campaign
             target[2] -= 1.25f * std::sin(angle);
             found = Clear(world, helper.Feet, target);
         }
+        // A wall can block most of the near circle at a mission start.
+        // Check the approach as well as the landing on the wider circle.
+        for (unsigned step = 0; !found && step < 16; ++step)
+        {
+            const float angle = heading + (step * 5 + offset * 7) * (.125f * std::numbers::pi_v<float>);
+            const float x = 1.125f * std::cos(angle), z = -1.125f * std::sin(angle);
+            const Vector middle = { helper.Feet[0] + x, helper.Feet[1], helper.Feet[2] + z };
+            target = { middle[0] + x, middle[1], middle[2] + z };
+            if (!Clear(world, helper.Feet, target) || !Trace(world, At(middle, .6f), At(middle, -.6f)))
+                continue;
+            found = arguments->Hit.Normal[1] >= .6f;
+        }
         if (!found)
             return {};
         return Vector4{ target[0], target[1], target[2], heading };
@@ -179,16 +191,45 @@ namespace multiplayer::campaign
         if (unit != local.Unit)
         {
             unit = local.Unit;
+            attempts = 0;
+            settling = false;
             points = 0;
         }
         if (!points || Distance(trail[(points - 1) % trail.size()], host->Feet) > .25f)
             trail[points++ % trail.size()] = host->Feet;
         if (local.Joining || local.Down || !local.Playing || world.Transition || now < retry || !world.Local.Brain || world.Local.Brain.GetAddress() != GPointer<LookController>::Of(&world.Local.Controls).GetAddress())
             return;
+        if (attempts && Distance(local.Feet, origin) > .25f)
+        {
+            pending = false;
+            return;
+        }
+        if (settling)
+        {
+            // Two peers can both choose the same clear patch before the
+            // first packet arrives. Only the later slot should yield.
+            bool occupied = false;
+            for (std::uint8_t other = 0; other < room.Local; ++other)
+            {
+                const auto* peer = network.GetPlayer(other);
+                if (peer && peer->Ready && !peer->Down && !peer->Joining && peer->Level == local.Level && peer->Unit == local.Unit && Distance(peer->Feet, local.Feet) < .64f)
+                    occupied = true;
+            }
+            if (!occupied)
+            {
+                pending = false;
+                return;
+            }
+        }
         retry = now + (attempts < 5 ? 500 : 2000);
         if (attempts < 5)
             ++attempts;
-        if (Place(world, *host))
-            pending = false;
+        origin = local.Feet;
+        if (const auto start = Landing(world, *host))
+        {
+            Move(world, *host, *start);
+            std::copy_n(start->begin(), 3, origin.begin());
+            settling = true;
+        }
     }
 }

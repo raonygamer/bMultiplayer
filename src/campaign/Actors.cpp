@@ -286,6 +286,11 @@ namespace multiplayer::campaign
         }
         if (!body && now >= state.Retry)
         {
+            // The loading screen places every guest at the same campaign
+            // spawn. Do not create a soldier through the local camera.
+            const auto& p = player->Feet;
+            if (player->Joining || Distance(world.Local.Position, { p[0], p[1], p[2], 0 }) < .25f)
+                return;
             state.Retry = now + 1000;
             Spawn(world, slot, *player);
             body = Partner(slot);
