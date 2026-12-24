@@ -18,7 +18,7 @@
 /// Campaign networking shared with native bFoundry mods.
 namespace multiplayer
 {
-    inline constexpr std::uint32_t ABIVersion = 5;      ///< Revision of this SDK.
+    inline constexpr std::uint32_t ABIVersion = 6;      ///< Revision of this SDK.
     inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
     inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Campaign UDP service.
@@ -41,16 +41,26 @@ namespace multiplayer
         std::array<char, 64> Name = {};    ///< Room name, null terminated.
         std::uint16_t Port = 0;            ///< UDP port to join.
         bool Full = false;                 ///< The host has no vacant slot.
+        bool Different = false;            ///< The server uses a different retail release.
+    };
+
+    /// Why a guest has not been admitted. Attempts continue until the player leaves.
+    enum class JoinError : std::uint8_t
+    {
+        None,       ///< No rejection or timeout.
+        Full,       ///< No free player slots.
+        Revision,   ///< Different retail executable.
+        Unanswered, ///< No recent admission reply.
     };
 
     /// Latest confirmed membership.
     struct Room
     {
-        Role Mode = Role::Offline;       ///< Local role.
-        std::uint8_t Local = Unassigned; ///< Slot to use for this instance.
-        std::uint8_t Members = 0;        ///< One bit per connected slot.
-        std::uint16_t Port = 0;          ///< Bound UDP port.
-        bool Full = false;               ///< Last join attempt rejected for lack of slots.
+        Role Mode = Role::Offline;         ///< Local role.
+        std::uint8_t Local = Unassigned;   ///< Slot to use for this instance.
+        std::uint8_t Members = 0;          ///< One bit per connected slot.
+        std::uint16_t Port = 0;            ///< Bound UDP port.
+        JoinError Error = JoinError::None; ///< Current guest admission issue.
     };
 
     /// Sample of one participant, in the sender's campaign.

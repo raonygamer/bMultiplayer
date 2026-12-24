@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/protocol/Mission.hpp>
+#include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
 #include <foundry/Runtime.hpp>
@@ -36,9 +37,11 @@ namespace multiplayer::tests
         if (action == "lobby")
         {
             result["port"] = room.Port;
+            if (room.Mode == Role::Guest && room.Local == Unassigned)
+                result["admission"] = ui::Admission(room.Error);
             result["offers"] = JSON::array();
             for (const auto& offer : service.GetOffers())
-                result["offers"].push_back({ { "address", offer.Address.data() }, { "name", offer.Name.data() }, { "full", offer.Full } });
+                result["offers"].push_back({ { "address", offer.Address.data() }, { "name", offer.Name.data() }, { "full", offer.Full }, { "different", offer.Different } });
             return result;
         }
         if (action == "ordnance")

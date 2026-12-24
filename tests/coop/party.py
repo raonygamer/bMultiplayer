@@ -63,10 +63,10 @@ class Party:
             else:
                 os.environ["BRUNNER_DEBUG_TOKEN"] = self.token
 
-    def add(self, name, host=False, lobby=False, port=None, settings=None):
+    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None):
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port, settings)
+        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc)
         return client
 
 
@@ -110,7 +110,7 @@ class Client:
         enabled = {json.loads(m.read_text())["uuid"]: True for m in mods.glob("*/mod.json")}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port, settings):
+    def start(self, host, lobby, port, settings, disc):
         self.prepare(host, lobby, port)
         if settings is not None:
             assert self.party.gameplay
@@ -129,7 +129,7 @@ class Client:
         exe = self.party.runner / "out/build/linux-release/bin/brunner"
         command = ["gamescope", "--backend", "headless", "-W", "800", "-H", "600",
                    "-w", "800", "-h", "600", "-r", "30", "--", sys.executable, str(Path(__file__).resolve()),
-                   str(exe), f"--game={self.party.disc}", f"--mods={self.root / 'mods'}",
+                   str(exe), f"--game={disc}", f"--mods={self.root / 'mods'}",
                    f"--hdd={self.root / 'storage'}", "--gpu-threads=2", f"--debug-http={self.port}", "--debug-write"]
         with self.log.open("w") as log:
             self.server = subprocess.Popen(command, env=self.env, cwd=self.root,

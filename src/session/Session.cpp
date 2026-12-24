@@ -75,7 +75,7 @@ namespace multiplayer::session
 
     void Session::RecordOffer(Endpoint from, std::uint32_t id, Bytes body) noexcept
     {
-        if (from.Port != server.Port || std::memcmp(body.data(), identity.data(), 40) || body[104] > 1)
+        if (from.Port != server.Port || body[104] > 1)
             return;
         Offer entry = {};
         auto* cursor = entry.Address.data();
@@ -87,6 +87,7 @@ namespace multiplayer::session
         }
         entry.Port = from.Port;
         entry.Full = body[104] != 0;
+        entry.Different = std::memcmp(body.data(), identity.data(), 40) != 0;
         for (unsigned i = 0; i < 63 && body[40 + i]; ++i)
             entry.Name[i] = body[40 + i] >= 32 ? static_cast<char>(body[40 + i]) : ' ';
         for (std::size_t i = 0; i < offerCount; ++i)
@@ -125,7 +126,7 @@ namespace multiplayer::session
         }
         offerCount = 0;
         room.Local = Unassigned;
-        room.Full = false;
+        room.Error = JoinError::None;
         if (room.Mode == Role::Host)
         {
             room.Local = 0;

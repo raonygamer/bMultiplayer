@@ -13,6 +13,10 @@ namespace multiplayer::ui
     /// @return Bounded text in BLACK's menu alphabet.
     std::string Caption(std::string_view raw);
 
+    /// @param error Last server response or timeout.
+    /// @return Status line for a pending guest.
+    std::string_view Admission(JoinError error) noexcept;
+
     /// Connection settings kept between native page transitions.
     struct Lobby
     {

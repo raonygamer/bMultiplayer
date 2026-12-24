@@ -67,8 +67,8 @@ def start_mission(host, guest):
     assert host.probe()["level"] == guest.probe()["level"]
 
 
-def lobby(party):
-    """Create, discover, leave and rejoin by address without session configuration."""
+def create(party):
+    """Host a campaign using the native room editor."""
     host = party.add("Host", host=True, lobby=True)
     open_lobby(host)
     press(host, "Return")
@@ -77,6 +77,36 @@ def lobby(party):
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
     assert host.probe("lobby")["port"] == 45410
 
+    return host
+
+
+def revision(party, other):
+    """Discover the other retail revision and show why it cannot be joined."""
+    host = create(party)
+    guest = party.add("Guest", lobby=True, disc=other)
+    open_lobby(guest)
+    press(guest, "Down", "Return")
+    offers = guest.wait(lambda: guest.probe("lobby")["offers"], "discover the other release", 7)
+    assert len(offers) == 1 and offers[0]["different"], offers
+    time.sleep(2)
+    press(guest, "Return")
+    direct(guest)
+    guest.wait(lambda: guest.probe("lobby").get("admission") == "DIFFERENT REGION", "explain mismatch", 6)
+    assert guest.probe()["members"] == 0 and host.probe()["members"] == 1
+    host.close()
+    guest.wait(lambda: guest.probe("lobby").get("admission") == "NO RESPONSE", "age out the reply", 9)
+    print("Different release identified on LAN and direct join, seat free, stale response expired", flush=True)
+
+
+def direct(guest):
+    """Enter the loopback address with the keyboard."""
+    time.sleep(1.6)
+    press(guest, "Return", *"127000000001", "Return", "Down", "Down", "Return")
+
+
+def lobby(party):
+    """Create, discover, leave and rejoin by address without session configuration."""
+    host = create(party)
     guest = party.add("Guest", lobby=True)
     open_lobby(guest)
     press(guest, "Down", "Return")
@@ -92,8 +122,7 @@ def lobby(party):
     assert guest.probe()["members"] == 0
     time.sleep(2)
     press(guest, "Down", "Down", "Return")
-    time.sleep(1.6)
-    press(guest, "Return", *"127000000001", "Return", "Down", "Down", "Return")
+    direct(guest)
     guest.wait(lambda: guest.probe()["members"] == 3, "rejoin by address", 6)
     assert guest.probe()["slot"] == 1
     time.sleep(3)

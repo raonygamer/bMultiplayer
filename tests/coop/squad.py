@@ -59,7 +59,7 @@ def squad(party, host, ready):
     formation(clients)
     waiting = party.add("Reserve")
     waiting.boot()
-    waiting.logged("members 0x00 full true", 8)
+    waiting.logged("members 0x00 admission SERVER FULL", 8)
     assert waiting.probe()["members"] == 0
     assert host.probe()["members"] == 255
     clients[3].close()

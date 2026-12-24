@@ -591,7 +591,7 @@ namespace
         }
         REQUIRE(browser->GetOffers().size() == 1 && host->GetRoom().Members == 1);
         const auto room = browser->GetOffers().front();
-        REQUIRE(!room.Full && std::string_view(room.Name.data()) == "Campaign" && std::string_view(room.Address.data()) == Loopback);
+        REQUIRE(!room.Full && !room.Different && std::string_view(room.Name.data()) == "Campaign" && std::string_view(room.Address.data()) == Loopback);
         Tick(*browser, 1501, {});
         Tick(*browser, 3502, {});
         REQUIRE(browser->GetOffers().empty());
@@ -602,6 +602,38 @@ namespace
         Tick(*host, 4000, {});
         Tick(*browser, 4010, {});
         REQUIRE(browser->GetRoom().Local == 1);
+    }
+
+    /// Report an incompatible host without consuming a seat. Keep retrying if the server goes away.
+    void TestRevision()
+    {
+        auto host = std::make_unique<Session>(Image);
+        auto guest = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
+        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->GetRoom().Port;
+        REQUIRE(guest->Start(Role::Discover, Loopback, port, "Browser"));
+        Tick(*guest, 40000, {});
+        Tick(*host, 40000, {});
+        Tick(*guest, 40010, {});
+        REQUIRE(guest->GetOffers().size() == 1 && guest->GetOffers().front().Different);
+        guest->Stop();
+        REQUIRE(guest->Start(Role::Guest, Loopback, port, "Guest"));
+        Tick(*guest, 60000, {});
+        REQUIRE(guest->GetRoom().Error == JoinError::None);
+        Tick(*host, 60000, {});
+        Tick(*guest, 60010, {});
+        REQUIRE(guest->GetRoom().Error == JoinError::Revision && guest->GetRoom().Local == Unassigned);
+        REQUIRE(host->GetRoom().Members == 1);
+        host->Stop();
+        Tick(*guest, 65100, {});
+        REQUIRE(guest->GetRoom().Error == JoinError::Unanswered);
+        host = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
+        REQUIRE(host->Start(Role::Host, Loopback, port, "Compatible"));
+        Tick(*guest, 66000, {});
+        Tick(*host, 66000, {});
+        Tick(*guest, 66010, {});
+        REQUIRE(guest->GetRoom().Error == JoinError::None && guest->GetRoom().Local == 1);
+        REQUIRE(host->GetRoom().Members == 3);
     }
 
     /// Verifies admission at capacity and recovery after the first guest leaves.
@@ -619,13 +651,13 @@ namespace
         Tick(*host, 2, {});
         for (auto& guest : guests)
             Tick(*guest, 3, {});
-        REQUIRE(host->GetRoom().Members == 255 && guests.back()->GetRoom().Full);
+        REQUIRE(host->GetRoom().Members == 255 && guests.back()->GetRoom().Error == JoinError::Full);
         guests.front()->Stop();
         Tick(*host, 4, {});
         Tick(*guests.back(), 510, {});
         Tick(*host, 511, {});
         Tick(*guests.back(), 512, {});
-        REQUIRE(!guests.back()->GetRoom().Full && guests.back()->GetRoom().Local == 1);
+        REQUIRE(guests.back()->GetRoom().Error == JoinError::None && guests.back()->GetRoom().Local == 1);
         host->Stop();
         Tick(*guests.back(), 514, {});
         REQUIRE(guests.back()->GetRoom().Local == Unassigned);
@@ -641,11 +673,6 @@ namespace
         REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
         const auto port = host->GetRoom().Port;
         REQUIRE(port && !first->Start(Role::Host, Loopback, port, "duplicate"));
-        auto other = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
-        REQUIRE(other->Start(Role::Guest, Loopback, port, "mismatch"));
-        Tick(*other, 0, {});
-        Tick(*host, 0, {});
-        REQUIRE(host->GetRoom().Members == 1);
         REQUIRE(first->Start(Role::Guest, Loopback, port, "First"));
         REQUIRE(second->Start(Role::Guest, Loopback, port, "Second"));
         std::uint64_t now = 0;
@@ -781,6 +808,7 @@ int main()
     TestWorldWindow();
     TestPopulation();
     TestDiscovery();
+    TestRevision();
     TestAdmission();
     TestRoom();
 }

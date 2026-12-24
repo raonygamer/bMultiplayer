@@ -11,7 +11,7 @@ from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
-from lobby import lobby, press, regroup
+from lobby import lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results
 from scenery import scenery
@@ -142,9 +142,10 @@ def main():
     parser.add_argument("--runner", type=Path, default=Path(__file__).resolve().parents[3] / "bRunner")
     parser.add_argument("--mods", type=Path, required=True, help="staging directory built with BMULTIPLAYER_BUILD_SCENARIOS")
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
+    parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -155,6 +156,11 @@ def main():
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
         with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
+            if args.scenario == "revision":
+                if not args.other_game or not args.other_game.is_file():
+                    parser.error("--scenario revision requires --other-game with the other release")
+                revision(party, args.other_game.resolve())
+                return
             if args.scenario == "lobby":
                 lobby(party)
                 return

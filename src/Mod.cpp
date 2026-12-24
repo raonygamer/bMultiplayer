@@ -121,11 +121,11 @@ namespace multiplayer
                     scenes.Remove(*hud);
                     hud = nullptr;
                 }
-                if (room.Members != members || room.Full != full)
+                if (room.Members != members || room.Error != joinError)
                 {
                     members = room.Members;
-                    full = room.Full;
-                    foundry::Logger::Info("multiplayer: slot {} members {:#04x} full {}", room.Local, members, full);
+                    joinError = room.Error;
+                    foundry::Logger::Info("multiplayer: slot {} members {:#04x} admission {}", room.Local, members, room.Mode == Role::Guest && room.Local == Unassigned ? ui::Admission(joinError) : "OK");
                 }
             }
 
@@ -146,7 +146,7 @@ namespace multiplayer
             campaign::PlayerSampler sampler;                       ///< Reads local state at the wire cadence.
             Player local;                                          ///< Most recent sample.
             std::uint8_t members = 0;                              ///< Last reported membership.
-            bool full = false;                                     ///< Last reported admission status.
+            JoinError joinError = JoinError::None;                 ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

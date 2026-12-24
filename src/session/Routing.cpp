@@ -34,9 +34,11 @@ namespace multiplayer::session
         {
             if (type == Kind::Discover || type == Kind::Hello)
             {
-                if (std::memcmp(body.data(), identity.data(), 40))
+                if (target || (source != Unassigned && (!source || source >= Capacity)))
                     return;
-                if (type == Kind::Discover)
+                // An offer already carries the retail identity. Report the other
+                // release to browsers and direct guests without admitting them.
+                if (type == Kind::Discover || std::memcmp(body.data(), identity.data(), 40))
                 {
                     auto offer = Output(outgoing).subspan(HeaderSize);
                     std::memcpy(offer.data(), identity.data(), 40);
@@ -45,8 +47,6 @@ namespace multiplayer::session
                     Transmit(Unassigned, Kind::Offer, 105, from);
                     return;
                 }
-                if (target || (source != Unassigned && (!source || source >= Capacity)))
-                    return;
                 std::uint8_t slot = Unassigned;
                 for (std::uint8_t i = 1; i < Capacity; ++i)
                 {
@@ -103,13 +103,22 @@ namespace multiplayer::session
             {
                 if (source)
                     return;
-                if (type == Kind::Full && target == Unassigned)
-                    room.Full = true;
+                if (target == Unassigned)
+                {
+                    if (type == Kind::Full)
+                        room.Error = JoinError::Full;
+                    else if (type == Kind::Offer && body[104] <= 1 && std::memcmp(body.data(), identity.data(), 40))
+                        room.Error = JoinError::Revision;
+                    else
+                        return;
+                    peers[0].Heard = now;
+                    return;
+                }
                 if (type != Kind::Welcome || !target || target >= Capacity)
                     return;
                 room.Local = target;
                 room.Members = 1 | (1 << target);
-                room.Full = false;
+                room.Error = JoinError::None;
                 peers[0].ID = header.Session;
                 peers[0].Heard = now;
                 peers[target].ID = incarnation;
@@ -312,7 +321,13 @@ namespace multiplayer::session
                         Transmit(0, Kind::Discover, 40, { { 127, 0, 0, 1 }, server.Port });
                 }
                 else
+                {
+                    if (!nextControl)
+                        peers[0].Heard = now;
+                    else if (now - peers[0].Heard >= 5000)
+                        room.Error = JoinError::Unanswered;
                     Transmit(0, Kind::Hello, 40);
+                }
                 nextControl = now + 500;
             }
             return;

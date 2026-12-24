@@ -27,6 +27,22 @@ namespace multiplayer::ui
         return result.empty() ? "PLAYER" : result;
     }
 
+    std::string_view Admission(JoinError error) noexcept
+    {
+        switch (error)
+        {
+        case JoinError::Full:
+            return "SERVER FULL";
+        case JoinError::Revision:
+            return "DIFFERENT REGION";
+        case JoinError::Unanswered:
+            return "NO RESPONSE";
+        case JoinError::None:
+            return "CONNECTING";
+        }
+        return {};
+    }
+
     Lobby::Lobby(API& service, campaign::Life& life) :
         Network(service)
     {
@@ -269,6 +285,8 @@ namespace multiplayer::ui
                 });
                 if (match == live.end())
                     SetValue(i + 2, "OFFLINE", false);
+                else if (match->Different)
+                    SetValue(i + 2, std::string(Admission(JoinError::Revision)), false);
                 else
                     SetValue(i + 2, match->Full ? "FULL" : server.Address.data(), !match->Full);
             }
@@ -277,10 +295,12 @@ namespace multiplayer::ui
         case Page::Room: {
             const bool hosting = room.Mode == Role::Host;
             const unsigned base = hosting ? 2 : 1;
-            SetValue(base, hosting ? std::format("HOSTING {}", room.Port) : room.Full              ? "SERVER FULL"
-                                                                        : room.Local == Unassigned ? "CONNECTING"
-                                                                                                   : "WAITING FOR HOST",
-                     false);
+            if (hosting)
+                SetValue(base, std::format("HOSTING {}", room.Port), false);
+            else if (room.Local == Unassigned)
+                SetValue(base, std::string(Admission(room.Error)), false);
+            else
+                SetValue(base, "WAITING FOR HOST", false);
             SetValue(base - 1, std::format("{} / {}", std::popcount(room.Members), Capacity), true);
             for (std::uint8_t i = 0; i < Capacity; ++i)
             {
