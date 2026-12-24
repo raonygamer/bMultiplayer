@@ -44,6 +44,8 @@ namespace multiplayer::tests
         {
             std::uint32_t Attempts = 0; ///< Requests made by this voice slot.
             std::uint32_t Accepted = 0; ///< Successful non-muted play calls.
+            float Duration = 0;         ///< End of the last nonzero mono sample in seconds.
+            bool Quiet = false;         ///< Per-voice suppressor selection passed to the accepted play call.
             std::uint64_t Sample = 0;   ///< Last wave key.
             float Gain = 0.f;           ///< Last request's gain.
         };

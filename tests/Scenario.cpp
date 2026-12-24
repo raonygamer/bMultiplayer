@@ -323,6 +323,8 @@ namespace multiplayer::tests
                         const auto channel = held && held->Primary ? held->Primary->Sound : nullptr;
                         if (!channel || !channel->Claimed || !channel->Definition || !held->Definition || !held->Definition->Optics || !WeaponSound::Fire)
                             return { { "fired", false } };
+                        if (request.Arguments.contains("suppressed") && partner == Unassigned)
+                            held->Suppressed = request.Arguments.at("suppressed").get<bool>();
                         WeaponSound::Fire(channel, GPointer<const Vector4>::Of(&actor.Position), held->Definition->Optics->Player.ShotInterval);
                         return { { "fired", true } };
                     }
@@ -345,6 +347,7 @@ namespace multiplayer::tests
                     {
                         auto& sample = result["actors"].back();
                         sample["weapon"] = weapon->ID;
+                        sample["suppressed"] = weapon->Suppressed != 0;
                         if (weapon->Definition)
                             sample["held"] = ResourceKey::Decode(weapon->Definition->Name);
                         if (weapon->Primary && weapon->Primary->Sound)
@@ -360,6 +363,8 @@ namespace multiplayer::tests
                             sample["audible"] = calls.Accepted;
                             sample["sample"] = calls.Sample ? ResourceKey::Decode(calls.Sample) : "";
                             sample["gain"] = calls.Gain;
+                            sample["quiet"] = calls.Quiet;
+                            sample["duration"] = calls.Duration;
                         }
                         sample["weapon_state"] = weapon->State;
                         sample["animation"] = partner < Capacity ? gestures[partner].Current : actor.FireRequest;
@@ -427,6 +432,7 @@ namespace multiplayer::tests
             result["rounds"] = weapon->Primary->Rounds;
         }
         result["animation"] = body.FireRequest;
+        result["suppressed"] = body.Carried.Weapon && body.Carried.Weapon->Suppressed;
         result["kills"] = kills;
         result["explosive_kills"] = blasts;
         result["collision_kills"] = collisions;
@@ -570,6 +576,12 @@ namespace multiplayer::tests
                 if ((cpu.GetRegister(Register::EAX) & 255u) && request->Sample && request->Sample->Data && request->Gain > 0.f)
                 {
                     calls.Sample = request->Sample->Key;
+                    calls.Quiet = (cpu.GetRegister(Register::EBX) & 0xffu) != 0;
+                    const auto wave = request->Sample->Data;
+                    auto pcm = wave->GetSamples();
+                    while (!pcm.empty() && !pcm.back())
+                        pcm = pcm.first(pcm.size() - 1);
+                    calls.Duration = wave->Format.Rate ? static_cast<float>(pcm.size()) / static_cast<float>(wave->Format.Rate) : 0.f;
                     ++calls.Accepted;
                 }
             });

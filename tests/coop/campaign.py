@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes, voices
+from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes, suppressors, voices
 from focus import focus
 from inventory import inventory
 from link import Link, reconnect, replace_host, silence
@@ -154,7 +154,7 @@ def main():
     scenarios = (
         "recovery", "inventory", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike",
-        "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "scenery",
+        "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
@@ -302,6 +302,9 @@ def main():
             elif args.scenario == "pause":
                 ready(host, guest)
                 paused_shots(host, guest)
+            elif args.scenario == "suppressors":
+                ready(host, guest)
+                suppressors(host, guest, args.gameplay)
             elif args.scenario in ("voices", "squad-voices"):
                 ready(host, guest)
                 voices(host, guest, args.scenario == "squad-voices")

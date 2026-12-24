@@ -550,6 +550,55 @@ def loadouts(host, guest):
     print(f"Verified {len(models)} distinct third-person attachments", flush=True)
 
 
+def suppressors(host, guest, gameplay):
+    """Toggle the real guest attachment and the AI gun independently of the squad flag."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+
+    def actors(client):
+        return client.probe("actors")["actors"]
+
+    def partner():
+        return next(a for a in actors(host) if a["partner"] == 1)
+
+    def heard(actor, before, quiet):
+        host.wait(lambda: actor().get("audible", 0) > before, "positional report", 5)
+        report = actor()
+        assert report["quiet"] == quiet, report
+        if gameplay:
+            # Check the accepted PCM too. Some banks use the same sample key either way.
+            assert report["duration"] > 0 and (report["duration"] <= .25) == quiet, report
+        time.sleep(.45)
+
+    for quiet in (True, False, True):
+        if guest.probe()["suppressed"] != quiet:
+            guest.key("t", .14)
+        guest.wait(lambda: guest.probe()["suppressed"] == quiet and guest.probe()["animation"] == 0
+                   and partner()["suppressed"] == quiet, "fit or remove suppressor", 7)
+        time.sleep(.4)
+        before = partner()["audible"]
+        guest.key("Mouse1", .12)
+        heard(partner, before, quiet)
+
+    shared = {a["key"] for a in actors(guest) if a.get("held") and a["partner"] == 15}
+    enemy = next(a for a in actors(host) if a["key"] in shared and a["type"] >= 36 and a.get("held"))
+    key = enemy["key"]
+
+    def npc():
+        return next(a for a in actors(host) if a["key"] == key)
+
+    x, y, z = host.probe()["position"][:3]
+    assert host.call("enemy", action="move", slot=enemy["slot"], position=[x - 1.05, y, z + .5], heading=0)["ok"]
+    assert host.probe("arm", target=key, weapon="BG1_GK1")["armed"]
+    time.sleep(.8)
+    for quiet in (False, True, False):
+        before = npc()["audible"]
+        assert host.probe("report", target=key, suppressed=quiet)["fired"]
+        heard(npc, before, quiet)
+        guest.wait(lambda: any(a["key"] == key and a.get("suppressed") == quiet for a in actors(guest)),
+                   "mirror enemy attachment", 5)
+    print("Verified independent guest and enemy suppressors at positional playback", flush=True)
+
+
 def voices(host, guest, squad):
     """Require a successful positional play on each weapon, including imported sound banks."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
