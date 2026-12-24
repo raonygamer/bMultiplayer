@@ -102,9 +102,16 @@ namespace multiplayer::session
         std::array<Records, 2> Incoming; ///< Shots and world events for the consumer.
         protocol::Receipts Remote = {};  ///< Most recent remote receipts.
         Baseline Mission;                ///< Host-to-guest transfer.
-        protocol::Buffer Actors;         ///< Latest NPC rows.
-        std::size_t ActorBytes = 0;      ///< Pending bytes.
-        std::uint32_t ActorSerial = 0;   ///< Most recent NPC datagram.
+        using ArmSample = std::array<std::uint8_t, protocol::ArmsSize>;
+        ArmSample OutgoingArms{};      ///< Staged local animation for the next state update.
+        ArmSample IncomingArms{};      ///< Latest remote sample, overwritten when a packet is skipped.
+        std::uint32_t ArmSerial = 0;   ///< Most recent accepted arm sequence.
+        bool SendArms = false;         ///< A fresh local pose is available.
+        bool HaveArms = false;         ///< A remote pose is waiting for the title.
+        bool SeenArms = false;         ///< The incoming sequence is initialized.
+        protocol::Buffer Actors;       ///< Latest NPC rows.
+        std::size_t ActorBytes = 0;    ///< Pending bytes.
+        std::uint32_t ActorSerial = 0; ///< Most recent NPC datagram.
         /// @param stream Kind of record.
         /// @param data Payload without sequence.
         /// @param identity Transfer number for mission snapshots.

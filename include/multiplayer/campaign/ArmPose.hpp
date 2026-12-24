@@ -1,0 +1,111 @@
+#pragma once
+
+#include <multiplayer/protocol/Packet.hpp>
+
+/// Retargeting of first-person hands to a campaign soldier.
+namespace multiplayer::campaign
+{
+    /// One rigid transform, expressed in the parent's axes.
+    struct Joint
+    {
+        Vector Right{ 1, 0, 0 };   ///< Positive local X.
+        Vector Up{ 0, 1, 0 };      ///< Positive local Y.
+        Vector Forward{ 0, 0, 1 }; ///< Positive local Z.
+        Vector Position{};         ///< Origin in metres.
+
+        /// @param local Direction expressed in these axes.
+        /// @return Direction expressed in the parent.
+        Vector Rotate(Vector local) const noexcept;
+
+        /// @param direction Direction in the parent.
+        /// @return Components along these axes.
+        Vector Inverse(Vector direction) const noexcept;
+
+        /// @param child Local child.
+        /// @return Child in parent space.
+        Joint Transform(const Joint& child) const noexcept;
+
+        /// @param from First orientation and position.
+        /// @param to Second orientation and position.
+        /// @param t Fraction between zero and one.
+        /// @return Orthonormal frame between both poses.
+        static Joint Blend(const Joint& from, const Joint& to, float t) noexcept;
+    };
+
+    /// A pair of live view-space joints including the weapon root motion.
+    struct ArmPose
+    {
+        Joint Gun;               ///< Trigger wrist with the barrel's basis.
+        Joint Support;           ///< Free hand including magazine changes and cycling the action.
+        bool Aiming = false;     ///< Local sight state.
+        std::uint8_t Action = 0; ///< Received pose's action, independent of the latest gameplay sample.
+        float Raised = 0;        ///< Shoulder lift as the player takes aim.
+        float Released = 0;      ///< Free hand released for a weapon action.
+        Joint Magazine{};        ///< Detachable part relative to its latched pose.
+    };
+
+    /// Fixed-width camera-relative transform. The third axis follows from the first two.
+    struct PackedJoint
+    {
+        using Axis = std::array<std::int16_t, 3>; ///< Signed fixed-point components.
+        Axis Up{};                                ///< Vertical axis in signed normalized coordinates.
+        Axis Forward{};                           ///< Longitudinal axis in signed normalized coordinates.
+        Axis Position{};                          ///< Translation in units of 1/8192 metre.
+    };
+
+    /// Unreliable arm sample. A late packet must never carry over to a different gun or spawn.
+    struct ArmSample
+    {
+        std::uint8_t Level = 0;                     ///< Campaign level.
+        std::uint8_t Unit = 0;                      ///< Streaming unit.
+        std::uint8_t Load = 0;                      ///< Mission incarnation.
+        std::uint8_t Weapon = 0;                    ///< One-based active weapon.
+        static constexpr std::uint8_t Sights = 1;   ///< Looking through the raised sights.
+        static constexpr std::uint8_t FreeHand = 2; ///< The hand left its grip during this action.
+        std::uint8_t Flags = 0;                     ///< Upper body transitions.
+        std::uint8_t Action = 0;                    ///< Action at capture time.
+        std::uint16_t Time = 0;                     ///< Sender clock in milliseconds, modulo 65536.
+        PackedJoint Gun;                            ///< Camera-relative weapon pose.
+        PackedJoint Support;                        ///< Camera-relative support hand.
+        PackedJoint Magazine;                       ///< Relative magazine motion, identity when seated.
+
+        /// @param player Local campaign snapshot.
+        /// @param pose Live first-person joints.
+        /// @param now Sender's clock.
+        /// @return False when either transform is unavailable or out of range.
+        bool Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept;
+
+        /// @param player Latest published state of the sender.
+        /// @param pose Destination updated only for valid samples.
+        /// @return True for a valid sample from this mission and weapon.
+        bool Decode(const Player& player, ArmPose& pose) const noexcept;
+    };
+
+    static_assert(sizeof(ArmSample) == protocol::ArmsSize);
+
+    /// Two consecutive first-person samples. Delivery and rendering have independent clocks.
+    class ArmTrack
+    {
+    public:
+        /// @param player Sender's latest campaign state.
+        /// @param sample Newest pose in sequence.
+        /// @param now Local receive time in milliseconds.
+        /// @return Whether the sample was adopted.
+        bool Push(const Player& player, const ArmSample& sample, std::uint64_t now) noexcept;
+
+        /// @param now Local render time in milliseconds.
+        /// @param pose Interpolated joints.
+        /// @return False when the original animation should take over.
+        bool Read(std::uint64_t now, ArmPose& pose) const noexcept;
+
+    private:
+        ArmPose previous;           ///< Source of the current blend.
+        ArmPose current;            ///< Last accepted pose.
+        std::uint64_t received = 0; ///< Local origin of the blend.
+        std::uint16_t sent = 0;     ///< Previous wrapping sender timestamp.
+        std::uint16_t duration = 0; ///< Length of the incoming frame.
+        std::uint8_t weapon = 0;    ///< Zero until the first sample arrives.
+        std::uint8_t load = 0;      ///< Current load generation.
+        std::uint8_t unit = 0;      ///< Current streaming unit.
+    };
+}

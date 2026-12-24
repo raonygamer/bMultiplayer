@@ -37,6 +37,8 @@ namespace multiplayer::protocol
                 return body.empty();
             case Kind::Roster:
                 return body.size() == 33 && (body[32] & 1);
+            case Kind::Arms:
+                return body.size() == ArmsSize;
             case Kind::State:
                 return body.size() == StateSize;
             case Kind::NPC:

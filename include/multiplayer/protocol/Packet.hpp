@@ -13,6 +13,7 @@ namespace multiplayer::protocol
     inline constexpr std::size_t BatchLimit = 1170;         ///< Original BKCO limit for reliable batches.
     inline constexpr std::size_t HeaderSize = 20;           ///< Routing envelope.
     inline constexpr std::size_t StateSize = 179;           ///< Player and acknowledgements after the header.
+    inline constexpr std::size_t ArmsSize = 62;             ///< Wrist, support and magazine frames with campaign context.
     inline constexpr std::size_t ChunkSize = 1100;          ///< Full mission fragment.
     inline constexpr std::size_t MissionLimit = 256 * 1024; ///< Maximum baseline.
     inline constexpr std::size_t NPCSize = 76;              ///< Single actor record.
@@ -47,6 +48,7 @@ namespace multiplayer::protocol
         Roster,      ///< Current session IDs.
         Full,        ///< No free slot.
         Value = 128, ///< bMultiplayer extension for host-owned mod channels.
+        Arms,        ///< Optional first-person pose, separate from the retail-sized player record.
     };
 
     /// Aligned copy of the little-endian routing header.

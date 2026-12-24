@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.62 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.63 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -11,9 +11,11 @@ foundry_mods_dir(mods)
 set(package "${mods}/bmultiplayer")
 
 add_library(CampaignNetwork STATIC
+    src/campaign/ArmPose.cpp
     src/campaign/Event.cpp
     src/campaign/Flight.cpp
     src/campaign/Grip.cpp
+    src/campaign/PlayerTrack.cpp
     src/campaign/Launch.cpp
     src/campaign/Loadouts.cpp
     src/campaign/Rescue.cpp

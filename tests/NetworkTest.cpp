@@ -1,9 +1,11 @@
+#include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Flight.hpp>
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
+#include <multiplayer/campaign/PlayerTrack.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
@@ -76,6 +78,75 @@ namespace
             REQUIRE(!host->IsSampleDue(15010));
             REQUIRE(host->IsSampleDue(15033));
         }
+    }
+
+    /// Keep the aim on the short arc through north and never sweep a stale body through a level.
+    void TestPlayerTrack()
+    {
+        Player sample;
+        sample.Playing = 1;
+        sample.Yaw = 179.f;
+        sample.Movement = { 1, 0, 0 };
+        sample.Speed = 4.5f;
+        campaign::PlayerTrack track;
+        track.Update(sample, 100, 100, 5);
+        sample.Yaw = -179.f;
+        sample.Feet[0] = .18f;
+        track.Update(sample, 140, 160, 5);
+        const auto& frame = track.GetFrame();
+        REQUIRE(std::abs(frame.Feet[0] - .09f) < .0001f && std::abs(frame.Yaw) == 180.f);
+        REQUIRE(frame.Speed == 4.5f && frame.GaitSpeed() == 2.8f);
+        sample.Feet[0] = 10;
+        sample.Movement = { 0, 0, -1 };
+        track.Update(sample, 180, 180, 5);
+        REQUIRE(frame.Feet[0] == 10.f && frame.GaitSpeed() == 4.5f);
+        sample.Feet[0] = 11.f;
+        track.Update(sample, 210, 210, 6);
+        REQUIRE(frame.Feet[0] == 11.f);
+        track.Update(sample, 210, 400, 6);
+        REQUIRE(frame.Speed == 0.f);
+    }
+
+    /// Exercise packet rejection, wrapping timestamps and expiry of the interpolated arms.
+    void TestArmPose()
+    {
+        Player player{};
+        player.Weapon = 5;
+        campaign::ArmPose pose;
+        campaign::ArmSample sample;
+        campaign::ArmTrack track;
+        pose.Gun.Position = { -.09f, -.22f, .12f };
+        pose.Support.Position = { .09f, -.06f, .42f };
+        REQUIRE(sample.Encode(player, pose, 65520));
+        REQUIRE(track.Push(player, sample, 10));
+        pose.Aiming = true;
+        pose.Gun.Position[0] = .09f;
+        pose.Magazine.Position = { .05f, -.14f, .22f };
+        pose.Released = 1.f;
+        player.Stance = Player::Reloading;
+        pose.Support.Forward = { 1.f, 0.f, 0.f };
+        REQUIRE(sample.Encode(player, pose, 65554));
+        REQUIRE(track.Push(player, sample, 44));
+        REQUIRE(track.Read(61, pose) && pose.Aiming && std::abs(pose.Gun.Position[0]) < .0001f);
+        REQUIRE(std::abs(pose.Support.Forward[0] - .7071f) < .0001f);
+        REQUIRE(std::abs(pose.Magazine.Position[1] + .07f) < .0001f);
+        REQUIRE(pose.Action == Player::Reloading && pose.Released > 0 && pose.Released < 1);
+        REQUIRE(track.Read(80, pose) && std::abs(pose.Gun.Position[0] - .09f) < .0001f);
+        REQUIRE(std::abs(pose.Magazine.Position[2] - .22f) < .0001f);
+        auto invalid = sample;
+        invalid.Magazine.Up = invalid.Magazine.Forward;
+        REQUIRE(!track.Push(player, invalid, 82));
+        invalid = sample;
+        invalid.Flags |= 0x80;
+        REQUIRE(!track.Push(player, invalid, 84));
+        ++player.Load;
+        REQUIRE(!track.Push(player, sample, 90));
+        --player.Load;
+        sample.Gun.Forward = sample.Gun.Up;
+        REQUIRE(!track.Push(player, sample, 96));
+        REQUIRE(!track.Read(245, pose));
+        pose.Gun.Up[0] = std::numeric_limits<float>::quiet_NaN();
+        REQUIRE(!sample.Encode(player, pose, 65596));
     }
 
     /// The rifle skeleton releases its fore-end to support a sidearm. Keep the
@@ -1009,6 +1080,13 @@ namespace
         std::array<std::uint8_t, 42> event = {};
         event[4] = 2;
         REQUIRE(first->Send(2, Stream::World, event));
+        std::array<std::uint8_t, ArmsSize> arms{};
+        REQUIRE(!first->Send(2, Stream::Arms, Bytes(arms).subspan(1)));
+        REQUIRE(first->Send(2, Stream::Arms, arms));
+        arms.back() = 79;
+        REQUIRE(first->Send(2, Stream::Arms, arms));
+        REQUIRE(first->Send(0, Stream::Arms, arms));
+        REQUIRE(host->Send(1, Stream::Arms, arms));
         for (int i = 0; i < 12; ++i)
             advance();
         REQUIRE(std::ranges::equal(first->GetValue(9), rules));
@@ -1023,6 +1101,11 @@ namespace
         REQUIRE(follower.Get() == settings && follower.Unlimited() == false);
         REQUIRE(ServerRules::Decode(second->GetValue(ServerRules::Channel)) == settings);
         Buffer output = {};
+        REQUIRE(second->Receive(1, Stream::Arms, {}) == arms.size());
+        REQUIRE(second->Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
+        REQUIRE(!second->Receive(1, Stream::Arms, output));
+        REQUIRE(host->Receive(1, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
+        REQUIRE(first->Receive(0, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
         REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Receive(1, Stream::World, output));
         REQUIRE(second->Receive(0, Stream::NPC, output) == npc.size());
@@ -1087,6 +1170,8 @@ int main()
     TestEntry();
     TestMarkers();
     TestLoadouts();
+    TestPlayerTrack();
+    TestArmPose();
     TestGrip();
     TestRescue();
     TestMission();

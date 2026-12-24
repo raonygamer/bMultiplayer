@@ -166,6 +166,14 @@ namespace multiplayer::session
 
     bool Replication::Send(Stream stream, Bytes data, std::uint32_t identity, std::uint64_t now)
     {
+        if (stream == Stream::Arms)
+        {
+            if (data.size() != OutgoingArms.size())
+                return false;
+            std::memcpy(OutgoingArms.data(), data.data(), data.size());
+            SendArms = true;
+            return true;
+        }
         if (stream == Stream::Mission)
         {
             if (data.empty() || data.size() > MissionLimit)
@@ -198,6 +206,17 @@ namespace multiplayer::session
 
     std::size_t Replication::Receive(Stream stream, Output output, std::uint64_t now) noexcept
     {
+        if (stream == Stream::Arms)
+        {
+            if (!HaveArms)
+                return 0;
+            if (output.size() >= IncomingArms.size())
+            {
+                std::memcpy(output.data(), IncomingArms.data(), IncomingArms.size());
+                HaveArms = false;
+            }
+            return IncomingArms.size();
+        }
         if (stream == Stream::Mission)
             return Mission.Take(output);
         if (stream == Stream::NPC)
@@ -258,6 +277,8 @@ namespace multiplayer::session
             queue.Reset();
         Remote = {};
         Mission.Reset();
+        SendArms = HaveArms = SeenArms = false;
+        ArmSerial = 0;
         ActorBytes = ActorSerial = 0;
     }
 }

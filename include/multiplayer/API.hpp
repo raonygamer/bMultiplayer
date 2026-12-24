@@ -119,6 +119,7 @@ namespace multiplayer
         World,   ///< Ordered, acknowledged world events.
         NPC,     ///< Latest host actor snapshot.
         Mission, ///< Complete host baseline, reassembled before delivery.
+        Arms,    ///< Latest view-relative weapon and support-hand pose.
     };
 
     /// Services borrowed until the calling mod stops.

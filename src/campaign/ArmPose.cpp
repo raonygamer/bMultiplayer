@@ -1,0 +1,207 @@
+#include <multiplayer/campaign/ArmPose.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    namespace
+    {
+        constexpr float UnitScale = 32767.f; ///< Signed normalized direction.
+        constexpr float MetreScale = 8192.f; ///< 0.122 mm between representable wrist positions.
+
+        /// @param a Base vector.
+        /// @param b Direction.
+        /// @param factor Multiplier.
+        /// @return Base plus the displacement.
+        Vector Add(Vector a, Vector b, float factor = 1.f) noexcept
+        {
+            return { a[0] + b[0] * factor, a[1] + b[1] * factor, a[2] + b[2] * factor };
+        }
+
+        /// @param a First vector.
+        /// @param b Second vector.
+        /// @return Scalar product.
+        float Dot(Vector a, Vector b) noexcept
+        {
+            return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        }
+
+        /// @param a First vector.
+        /// @param b Second vector.
+        /// @return Perpendicular axis.
+        Vector Cross(Vector a, Vector b) noexcept
+        {
+            return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        }
+
+        /// @param value Axis to normalize.
+        /// @return Whether the axis was usable.
+        bool Normalize(Vector& value) noexcept
+        {
+            const float squared = Dot(value, value);
+            if (!(squared > .00001f && squared < 4.f))
+                return false;
+            value = Add({}, value, 1.f / std::sqrt(squared));
+            return true;
+        }
+
+        /// @param frame Joint with independent up and forward axes.
+        /// @return False for a degenerate orientation.
+        bool Complete(Joint& frame) noexcept
+        {
+            frame.Right = Cross(frame.Up, frame.Forward);
+            if (!Normalize(frame.Right) || !Normalize(frame.Forward))
+                return false;
+            frame.Up = Cross(frame.Forward, frame.Right);
+            return true;
+        }
+
+        /// @param joint Decoded pose or live animation.
+        /// @return True for two finite, nearly orthogonal unit axes within reach of a view model.
+        bool Valid(const Joint& joint) noexcept
+        {
+            return std::abs(Dot(joint.Up, joint.Up) - 1.f) < .04f && std::abs(Dot(joint.Forward, joint.Forward) - 1.f) < .04f &&
+                   std::abs(Dot(joint.Up, joint.Forward)) < .04f && Dot(joint.Position, joint.Position) < 4.f;
+        }
+
+        /// @param frame Normalized orientation and translation.
+        /// @return Signed fixed-point record.
+        PackedJoint Pack(const Joint& frame) noexcept
+        {
+            PackedJoint result;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                result.Up[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Up[i], -1.f, 1.f) * UnitScale));
+                result.Forward[i] = static_cast<std::int16_t>(std::round(std::clamp(frame.Forward[i], -1.f, 1.f) * UnitScale));
+                result.Position[i] = static_cast<std::int16_t>(std::round(frame.Position[i] * MetreScale));
+            }
+            return result;
+        }
+
+        /// @param record Fixed-width wire sample.
+        /// @param frame Reconstructed joint.
+        /// @return Whether the sample is safe for the skinning palette.
+        bool Unpack(const PackedJoint& record, Joint& frame) noexcept
+        {
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                frame.Up[i] = record.Up[i] / UnitScale;
+                frame.Forward[i] = record.Forward[i] / UnitScale;
+                frame.Position[i] = record.Position[i] / MetreScale;
+            }
+            return Valid(frame) && Complete(frame);
+        }
+    }
+
+    Vector Joint::Rotate(Vector local) const noexcept
+    {
+        return Add(Add(Add({}, Right, local[0]), Up, local[1]), Forward, local[2]);
+    }
+
+    Vector Joint::Inverse(Vector direction) const noexcept
+    {
+        return { Dot(Right, direction), Dot(Up, direction), Dot(Forward, direction) };
+    }
+
+    Joint Joint::Transform(const Joint& child) const noexcept
+    {
+        return { Rotate(child.Right), Rotate(child.Up), Rotate(child.Forward), Add(Position, Rotate(child.Position)) };
+    }
+
+    Joint Joint::Blend(const Joint& from, const Joint& to, float t) noexcept
+    {
+        Joint result;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            result.Position[i] = std::lerp(from.Position[i], to.Position[i], t);
+            result.Up[i] = std::lerp(from.Up[i], to.Up[i], t);
+            result.Forward[i] = std::lerp(from.Forward[i], to.Forward[i], t);
+        }
+        if (!Complete(result))
+            return t < .5f ? from : to;
+        return result;
+    }
+
+    bool ArmSample::Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept
+    {
+        if (!player.Weapon || !Valid(pose.Gun) || !Valid(pose.Support))
+            return false;
+        Level = player.Level;
+        Unit = player.Unit;
+        Load = player.Load;
+        Weapon = player.Weapon;
+        Flags = (pose.Aiming ? Sights : 0) | (pose.Released > 0.f ? FreeHand : 0);
+        Action = player.Stance & Player::Action;
+        Time = static_cast<std::uint16_t>(now);
+        Gun = Pack(pose.Gun);
+        Support = Pack(pose.Support);
+        Magazine = Pack(Valid(pose.Magazine) ? pose.Magazine : Joint{});
+        return true;
+    }
+
+    bool ArmSample::Decode(const Player& player, ArmPose& pose) const noexcept
+    {
+        if (!Weapon || Weapon != player.Weapon || Level != player.Level || Unit != player.Unit || Load != player.Load || (Flags & ~(Sights | FreeHand)) ||
+            (Action & ~Player::Action) || (Action & (Action - 1)))
+            return false;
+        ArmPose result;
+        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine))
+            return false;
+        result.Aiming = (Flags & Sights) != 0;
+        result.Action = Action;
+        result.Raised = result.Aiming ? 1.f : 0.f;
+        result.Released = (Flags & FreeHand) ? 1.f : 0.f;
+        pose = result;
+        return true;
+    }
+
+    bool ArmTrack::Push(const Player& player, const ArmSample& sample, std::uint64_t now) noexcept
+    {
+        ArmPose next;
+        if (!sample.Decode(player, next))
+            return false;
+        const auto step = static_cast<std::uint16_t>(sample.Time - sent);
+        duration = 0;
+        if (weapon == sample.Weapon && load == sample.Load && unit == sample.Unit && now - received < 150 && step && step < 150)
+            duration = std::clamp<std::uint16_t>(step, 8, 60);
+        // The animation has already moved the wrists. Fade the additional
+        // shoulder lift and grip constraints over the same transition.
+        if (duration)
+        {
+            const auto follow = [step](float value, float target, float milliseconds)
+            {
+                const float change = step / milliseconds;
+                return value + std::clamp(target - value, -change, change);
+            };
+            next.Raised = follow(current.Raised, next.Raised, 155.f);
+            next.Released = follow(current.Released, next.Released, 140.f);
+        }
+        previous = duration ? current : next;
+        current = next;
+        weapon = sample.Weapon;
+        load = sample.Load;
+        unit = sample.Unit;
+        received = now;
+        sent = sample.Time;
+        return true;
+    }
+
+    bool ArmTrack::Read(std::uint64_t now, ArmPose& pose) const noexcept
+    {
+        const auto elapsed = now - received;
+        if (!weapon || elapsed > 200)
+            return false;
+        pose = current;
+        if (elapsed < duration)
+        {
+            const auto t = static_cast<float>(elapsed) / duration;
+            pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
+            pose.Support = Joint::Blend(previous.Support, current.Support, t);
+            pose.Magazine = Joint::Blend(previous.Magazine, current.Magazine, t);
+            pose.Raised = std::lerp(previous.Raised, current.Raised, t);
+            pose.Released = std::lerp(previous.Released, current.Released, t);
+        }
+        return true;
+    }
+}

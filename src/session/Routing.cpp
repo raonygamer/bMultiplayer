@@ -78,7 +78,7 @@ namespace multiplayer::session
                 return;
             }
             if (!source || source >= Capacity || from != peers[source].Address || header.Session != peers[source].ID ||
-                (type != Kind::State && type != Kind::Bye && type != Kind::Shots && type != Kind::World))
+                (type != Kind::State && type != Kind::Bye && type != Kind::Shots && type != Kind::World && type != Kind::Arms))
                 return;
             if (target)
             {
@@ -127,7 +127,7 @@ namespace multiplayer::session
             }
             if (target != room.Local || source == room.Local || header.Session != peers[source].ID)
                 return;
-            if (source && type != Kind::State && type != Kind::Shots && type != Kind::World)
+            if (source && type != Kind::State && type != Kind::Shots && type != Kind::World && type != Kind::Arms)
                 return;
         }
 
@@ -147,6 +147,13 @@ namespace multiplayer::session
         case Kind::Roster:
         case Kind::Value:
             Control(header, body);
+            break;
+        case Kind::Arms:
+            if (replication.SeenArms && !IsNewer(header.Sequence, replication.ArmSerial))
+                return;
+            replication.ArmSerial = header.Sequence;
+            replication.SeenArms = replication.HaveArms = true;
+            std::copy(body.begin(), body.end(), replication.IncomingArms.begin());
             break;
         case Kind::State: {
             Player sample;
@@ -226,6 +233,12 @@ namespace multiplayer::session
         }
         EncodeState(body, local, replication.GetReceipts());
         Transmit(slot, Kind::State, StateSize);
+        if (replication.SendArms)
+        {
+            replication.SendArms = false;
+            std::copy(replication.OutgoingArms.begin(), replication.OutgoingArms.end(), body.begin());
+            Transmit(slot, Kind::Arms, ArmsSize);
+        }
         for (unsigned i = 0; i < 2; ++i)
         {
             const auto size = replication.Outgoing[i].Pack(body, now);

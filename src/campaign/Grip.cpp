@@ -60,6 +60,32 @@ namespace multiplayer::campaign
         return Offset(Offset(axis, delta, 1.f), Cross(cross, delta), factor);
     }
 
+    bool Grip::Reach(Vector shoulder, Vector elbow, Vector wrist, Vector destination, Vector pole) noexcept
+    {
+        const auto upper = Subtract(elbow, shoulder);
+        const auto lower = Subtract(wrist, elbow);
+        const float a = std::sqrt(Dot(upper, upper));
+        const float b = std::sqrt(Dot(lower, lower));
+        const auto chord = Subtract(destination, shoulder);
+        const float wanted = std::sqrt(Dot(chord, chord));
+        if (!(a > .05f && a < .65f && b > .05f && b < .65f && wanted > .001f && wanted < 3.f))
+            return false;
+        // Keep a little bend at full reach. A straight arm changes the elbow
+        // plane discontinuously when the weapon crosses the reach boundary.
+        const float distance = std::clamp(wanted, std::abs(a - b) + .012f, a + b - .006f);
+        const auto direction = Offset({}, chord, 1.f / wanted);
+        const float along = (a * a - b * b + distance * distance) / (2.f * distance);
+        auto bend = Offset(pole, direction, -Dot(pole, direction));
+        if (Dot(bend, bend) < .0001f)
+            bend = Offset(upper, direction, -Dot(upper, direction));
+        const float length = Dot(bend, bend);
+        if (!(length > .00001f))
+            return false;
+        Wrist = Offset(shoulder, direction, distance);
+        Elbow = Offset(Offset(shoulder, direction, along), bend, std::sqrt(std::max(0.f, a * a - along * along) / length));
+        return Upper.Fit(upper, Subtract(Elbow, shoulder)) && Lower.Fit(lower, Subtract(Wrist, Elbow));
+    }
+
     bool Grip::Solve(Vector shoulder, Vector elbow, Vector wrist, Vector firing, Vector right, Vector up, Vector forward) noexcept
     {
         // The shared rifle idle puts the support wrist about 31 cm ahead

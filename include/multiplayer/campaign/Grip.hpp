@@ -21,7 +21,7 @@ namespace multiplayer::campaign
         float factor = 0;  ///< Reciprocal of one plus the cosine.
     };
 
-    /// Two-link support arm, solved in character space for the three pistols.
+    /// Two-link arm with a fixed-length shoulder and forearm, solved in character space.
     struct Grip
     {
         Vector Elbow = {}; ///< New elbow preserving both segment lengths.
@@ -29,6 +29,14 @@ namespace multiplayer::campaign
         Swing Upper;       ///< Shoulder rotation.
         Swing Lower;       ///< Elbow rotation.
         Swing Hand;        ///< Palm rotation around the grip.
+
+        /// @param shoulder Root of the animated upper arm.
+        /// @param elbow Animated elbow.
+        /// @param wrist Animated palm.
+        /// @param destination Desired wrist in character space.
+        /// @param pole Anatomical elbow direction away from the ribs.
+        /// @return True when both bone rotations and the reachable wrist were found.
+        bool Reach(Vector shoulder, Vector elbow, Vector wrist, Vector destination, Vector pole) noexcept;
 
         /// @param shoulder Animated shoulder.
         /// @param elbow Original elbow.
