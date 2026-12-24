@@ -15,13 +15,15 @@ namespace multiplayer::campaign
 
     WorldEvents::WorldEvents(API& service, Actors& characters) :
         network(service),
-        actors(characters)
+        actors(characters),
+        events(service),
+        objectives(service, events)
     {
     }
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        if (!Character::Die || !Character::DeathManager)
+        if (!Character::Die || !Character::DeathManager || !objectives.Install(hooks))
             return false;
         hooks.HookFunction(Character::Die, [this](auto& original, std::uint32_t noise, GPointer<void> manager, GPointer<Character> victim, std::uint32_t part, GPointer<const Vector4> direction, float damage, GPointer<Character> shooter)
         {
@@ -29,7 +31,7 @@ namespace multiplayer::campaign
             {
                 const auto room = network.GetRoom();
                 if (room.Mode == Role::Host && room.Members != 1 && !Actors::IsPartner(victim->Object.Key))
-                    Send(victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
+                    Send(shooter.Get(), victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
                 else if (actors.IsFollowing() && !Actors::IsPartner(victim->Object.Key))
                 {
                     victim->Health = std::max(1.f, victim->Health);
@@ -41,34 +43,28 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void WorldEvents::Send(Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
+    void WorldEvents::Send(Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
     {
         const auto* host = network.GetPlayer(0);
         if (!host || !host->Ready)
             return;
-        Record event{};
-        event[4] = 1;
-        event[5] = host->Level;
-        event[6] = host->Load;
-        event[7] = static_cast<std::uint8_t>(part);
-        Write(event, 10, key);
-        event[20] = 1;
-        event[21] = static_cast<std::uint8_t>(noise);
-        Write(event, 22, direction);
-        Write(event, 38, damage);
-        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
-        {
-            const auto* peer = network.GetPlayer(slot);
-            if (!peer || !peer->Ready || peer->Level != host->Level)
-                continue;
-            event[8] = slot;
-            if (!network.Send(slot, Stream::World, event))
-                foundry::Logger::Warn("multiplayer: death queue full for {}", slot);
-        }
+        Event event(Operation::Death);
+        event.Data[7] = static_cast<std::uint8_t>(part);
+        auto* world = World::Get();
+        event.Data[9] = world && shooter == &world->Local ? 0 : Unassigned;
+        for (std::uint8_t slot = 1; shooter && slot < Capacity; ++slot)
+            if (actors.Partner(slot) == shooter)
+                event.Data[9] = slot;
+        Write(event.Data, 10, key);
+        event.Data[20] = 1;
+        event.Data[21] = static_cast<std::uint8_t>(noise);
+        Write(event.Data, 22, direction);
+        Write(event.Data, 38, damage);
+        events.Post(event);
         foundry::Logger::Info("multiplayer: kill {:x} {:x} part {} noise {}", key[0], key[1], part, noise);
     }
 
-    void WorldEvents::Apply(const Record& record, World& world)
+    void WorldEvents::Apply(Bytes record, World& world)
     {
         const auto key = Read<Identity>(record, 10);
         if (Actors::IsPartner(key) || !*Character::DeathManager)
@@ -99,32 +95,44 @@ namespace multiplayer::campaign
         const auto part = record[7] < 16 ? record[7] : 0;
         applying = true;
         body->Health = 0;
-        Character::Die(noise, *Character::DeathManager, GPointer<Character>::Of(body), part, ray, power, GPointer<Character>::Of(&world.Local));
+        auto* shooter = (record[20] & 2) ? &world.Local : actors.Partner(record[9]);
+        Character::Die(noise, *Character::DeathManager, GPointer<Character>::Of(body), part, ray, power, GPointer<Character>::Of(shooter));
         applying = false;
         foundry::Logger::Info("multiplayer: applied death {:x} {:x}", key[0], key[1]);
     }
 
-    void WorldEvents::Update(const Player& local)
+    void WorldEvents::Prepare(Player& local)
+    {
+        objectives.Prepare(local);
+    }
+
+    void WorldEvents::Update(const Player& local, std::uint64_t now)
     {
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = Game::Get();
         if (!world || !game || game->Next || !game->IsInMission() || world->Transition || world->LoadState != UnitSlot::Ready)
             return;
         const auto room = network.GetRoom();
-        if (room.Mode != Role::Guest || room.Local >= Capacity)
+        if (room.Local >= Capacity || !objectives.Update(local, *world, now))
             return;
-        const auto* host = network.GetPlayer(0);
-        if (!host || !host->Ready || host->Level != world->Level)
-            return;
-        std::array<std::uint8_t, 134> buffer;
-        for (unsigned i = 0; i < 16; ++i)
+        for (std::uint8_t source = 0; source < Capacity; ++source)
         {
-            const auto length = network.Receive(0, Stream::World, buffer);
-            if (!length)
-                break;
-            if (length != sizeof(Record) || buffer[4] != 1 || buffer[5] != local.Level || buffer[6] != host->Load)
-                continue;
-            Apply(Read<Record>(buffer, 0), *world);
+            Event event;
+            for (unsigned i = 0; i < 16 && events.Take(source, local, event); ++i)
+            {
+                switch (event.Type())
+                {
+                case Operation::Death:
+                    Apply(event.Data, *world);
+                    break;
+                case Operation::Objective:
+                    if (objectives.Apply(event, *world) && room.Mode == Role::Host)
+                        events.Post(event, true);
+                    break;
+                default:
+                    break;
+                }
+            }
         }
     }
 }

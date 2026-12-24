@@ -153,6 +153,11 @@ namespace multiplayer::session
         return room;
     }
 
+    std::uint32_t Session::GetParticipant(std::uint8_t slot) const noexcept
+    {
+        return slot < Capacity ? peers[slot].ID : 0;
+    }
+
     const Player* Session::GetPlayer(std::uint8_t slot) const noexcept
     {
         if (slot >= Capacity || !peers[slot].Sample || now - peers[slot].Sampled > Stale)

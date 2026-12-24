@@ -32,9 +32,9 @@ namespace multiplayer::campaign
         sample.Playing = loaded || current != time;
         sample.Unit = static_cast<std::uint8_t>(world->Unit);
         sample.Difficulty = static_cast<std::uint8_t>(game->Difficulty);
-        sample.Stage = game->Stage;
+        sample.Stage = world->Stage ? world->Stage : game->Stage;
         sample.Variant = world->SilverWeapons;
-        sample.Unlimited = world->SilverWeapons;
+        sample.Unlimited = world->BonusM16A2;
         for (const auto& slot : world->Slots)
             if (slot.Resident == world->Unit + 1 && slot.Active)
                 sample.NextActive = 1;
@@ -42,6 +42,7 @@ namespace multiplayer::campaign
             sample.Waiting = sample.Unit + 1;
 
         const auto& player = world->Local;
+        sample.Stance = player.Crouch != 0;
         const auto& view = player.View;
         sample.View = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
         std::copy_n(player.Position.begin(), 3, sample.Feet.begin());

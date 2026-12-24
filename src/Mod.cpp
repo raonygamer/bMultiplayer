@@ -74,11 +74,12 @@ namespace multiplayer
                     local = sampler.Sample();
                     nextSample = now + 33;
                 }
+                Effects.Prepare(local);
                 Network.Tick(now, local);
                 progression.Update(Network, local, now);
                 Characters.Update(local, now);
                 Shots.Update(local, now);
-                Effects.Update(local);
+                Effects.Update(local, now);
                 const auto room = Network.GetRoom();
                 if (room.Members != members || room.Full != full)
                 {

@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Shot.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
@@ -27,6 +28,40 @@ namespace
     }
 
 #define REQUIRE(test) Check((test), __LINE__)
+
+    /// Exercises typed mission data and the opaque bits shared with death vectors.
+    void TestMission()
+    {
+        Mission state = {};
+        state.Scores[5] = 14;
+        state.Rows = { { 42, 2, 2 }, { 109, 0, 3 } };
+        state.Actions = { 11, 58 };
+        state.Pickups = { 0x7FC000007FC00000ull };
+        auto bytes = state.Encode();
+        REQUIRE(bytes.size() == 80);
+        const auto copy = Mission::Decode(bytes);
+        REQUIRE(copy && copy->Rows.size() == 2 && copy->Rows[1].ID == 109 && copy->Rows[0].Progress == 2);
+        REQUIRE(copy->Scores == state.Scores && copy->Actions == state.Actions && copy->Pickups == state.Pickups);
+        for (std::size_t size = 0; size < bytes.size(); ++size)
+            REQUIRE(!Mission::Decode(Bytes(bytes).first(size)));
+        for (const auto offset : { 0, 4, 8, 12, 32, 36, 48, 52 })
+        {
+            auto invalid = bytes;
+            Write(invalid, offset, 0xFFFFFFFFu);
+            REQUIRE(!Mission::Decode(invalid));
+        }
+        Write(bytes, 40, std::uint64_t(42));
+        REQUIRE(!Mission::Decode(bytes));
+        bytes = state.Encode();
+        Write(bytes, 56, std::uint64_t(58));
+        REQUIRE(!Mission::Decode(bytes));
+        std::array<std::uint8_t, 46> event = {};
+        event[8] = 6;
+        Write(event, 38, *state.Pickups.begin());
+        REQUIRE(RecordSize(Kind::World, event) == event.size());
+        event[8] = 1;
+        REQUIRE(!RecordSize(Kind::World, event));
+    }
 
     /// Verifies that a pellet from another mission, incarnation or position cannot reach native replay.
     void TestShot()
@@ -228,6 +263,9 @@ namespace
             advance();
         REQUIRE(first->GetRoom().Local == 1 && second->GetRoom().Local == 2);
         REQUIRE(second->GetRoom().Members == 7 && first->GetRoom().Members == 7);
+        REQUIRE(host->GetParticipant(0) != 0 && host->GetParticipant(0) == first->GetParticipant(0));
+        REQUIRE(first->GetParticipant(1) != 0 && second->GetParticipant(1) == first->GetParticipant(1));
+        REQUIRE(host->GetParticipant(3) == 0 && !host->GetParticipant(Unassigned));
         REQUIRE(first->GetPlayer(2) && std::string_view(first->GetPlayer(2)->Name.data()) == "Second");
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
         REQUIRE(host->Publish(9, rules) && !first->Publish(9, rules));
@@ -274,6 +312,7 @@ namespace
 /// @return Zero after all transport checks complete.
 int main()
 {
+    TestMission();
     TestShot();
     TestWire();
     TestDelivery();

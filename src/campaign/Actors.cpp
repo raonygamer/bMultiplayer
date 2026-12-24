@@ -301,7 +301,7 @@ namespace multiplayer::campaign
                 return true;
             const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
             brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
-            brain.Crouch = player->Stance == 1;
+            brain.Crouch = player->Stance & 1;
             brain.Fire = brain.Melee = 0;
             brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
             brain.Rate = std::min(player->Speed, 6.5f);

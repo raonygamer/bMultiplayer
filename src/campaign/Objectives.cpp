@@ -1,0 +1,241 @@
+#include <multiplayer/campaign/Objectives.hpp>
+
+#include <foundry/Logger.hpp>
+#include <foundry/black/PickupManager.hpp>
+
+#include <algorithm>
+#include <map>
+
+namespace multiplayer::campaign
+{
+    using namespace black;
+    using protocol::Read;
+    using protocol::Write;
+
+    namespace
+    {
+        /// @param world Current mission.
+        /// @return The bounded objective table or an empty span before loading.
+        std::span<Objective> Rows(const World& world)
+        {
+            if (!world.Objectives || world.ObjectiveCount > protocol::Mission::Limit)
+                return {};
+            return { world.Objectives.Get(), world.ObjectiveCount };
+        }
+
+        /// @param world Current mission.
+        /// @param id Objective definition key.
+        /// @return Secondary objective for this action, if present.
+        Objective* Find(const World& world, std::uint64_t id)
+        {
+            for (auto& row : Rows(world))
+                if (row.Definition && row.Definition->ID() == id && (row.Definition->Flags & 0x3C))
+                    return &row;
+            return nullptr;
+        }
+    }
+
+    Objectives::Objectives(API& service, Events& channel) :
+        network(service),
+        events(channel)
+    {
+    }
+
+    bool Objectives::Install(foundry::HookGroup& hooks)
+    {
+        if (!ObjectiveAction::Trigger || !Objective::Advance || !MissionScore::Current || !Pickup::Update || !PickupManager::Current || !PickupManager::Remove)
+            return false;
+        hooks.HookFunction(ObjectiveAction::Trigger, [this](auto& original, GPointer<ObjectiveAction> action, GPointer<void> instigator)
+        {
+            if (!action || !owner || !Collect(*action))
+                original(action, instigator);
+        });
+        hooks.HookFunction(Pickup::Update, [this](auto& original, GPointer<Pickup> item, float seconds)
+        {
+            if (awaiting)
+                return;
+            const auto previous = pickup;
+            if (owner && item && item->Active)
+                pickup = item->Object.ID();
+            original(item, seconds);
+            pickup = previous;
+        });
+        return true;
+    }
+
+    bool Objectives::Collect(const ObjectiveAction& action)
+    {
+        const auto data = action.Data;
+        const auto id = action.Object.ID();
+        const auto* world = World::Get();
+        if (!data || data->Mode != 1 || !id || !world)
+            return false;
+        const auto* row = Find(*world, data->ID());
+        if (!row)
+            return false;
+        if (awaiting || state.Actions.contains(id))
+            return true;
+        if ((row->State != 1 && row->State != 2) || state.Actions.size() >= protocol::Mission::Limit)
+            return false;
+        state.Actions.insert(id);
+        if (pickup)
+            state.Pickups.insert(pickup);
+        Event event(Operation::Objective);
+        Write(event.Data, 10, id);
+        Write(event.Data, 22, data->ID());
+        Write(event.Data, 30, data->Message);
+        Write(event.Data, 34, pickup);
+        events.Post(event);
+        foundry::Logger::Info("multiplayer: collected action {:x} pickup {:x}", id, pickup);
+        return false;
+    }
+
+    bool Objectives::Apply(const Event& event, World& world)
+    {
+        auto* row = Find(world, Read<std::uint64_t>(event.Data, 22));
+        const auto id = event.ID();
+        if (!id || !row || state.Actions.size() >= protocol::Mission::Limit || !state.Actions.insert(id).second)
+            return false;
+        const auto item = Read<std::uint64_t>(event.Data, 34);
+        if (item)
+            dirty |= state.Pickups.insert(item).second;
+        if (row->State != 3)
+        {
+            if (!row->State)
+                row->State = 1;
+            Objective::Advance(GPointer<Objective>::Of(row), Read<std::uint32_t>(event.Data, 30));
+        }
+        foundry::Logger::Info("multiplayer: shared action {:x} pickup {:x}", id, item);
+        return true;
+    }
+
+    std::vector<std::uint8_t> Objectives::Capture(const World& world, const MissionStatistics& scores)
+    {
+        const auto rows = Rows(world);
+        if (rows.size() != world.ObjectiveCount)
+            return {};
+        state.Scores = scores.Counts;
+        state.Rows.clear();
+        state.Rows.reserve(rows.size());
+        for (const auto& row : rows)
+        {
+            if (!row.Definition)
+                return {};
+            state.Rows.push_back({ row.Definition->ID(), row.Progress, row.State });
+        }
+        return state.Encode();
+    }
+
+    bool Objectives::Restore(Bytes data, World& world, MissionStatistics& scores)
+    {
+        auto snapshot = protocol::Mission::Decode(data);
+        const auto rows = Rows(world);
+        if (!snapshot || snapshot->Rows.size() != world.ObjectiveCount || rows.size() != world.ObjectiveCount)
+            return false;
+        std::map<std::uint64_t, Objective*> index;
+        for (auto& row : rows)
+            if (!row.Definition || !index.emplace(row.Definition->ID(), &row).second)
+                return false;
+        for (const auto& row : snapshot->Rows)
+            if (!index.contains(row.ID))
+                return false;
+        for (const auto& row : snapshot->Rows)
+        {
+            auto& destination = *index.at(row.ID);
+            destination.Progress = row.Progress;
+            destination.State = row.State;
+        }
+        state = std::move(*snapshot);
+        scores.Counts = state.Scores;
+        dirty = true;
+        foundry::Logger::Info("multiplayer: restored {} objectives, {} actions, {} pickups", rows.size(), state.Actions.size(), state.Pickups.size());
+        return true;
+    }
+
+    void Objectives::Hide()
+    {
+        const auto manager = *PickupManager::Current;
+        if (!manager)
+            return;
+        dirty = false;
+        for (auto& item : manager->Items)
+            if (item.Active && !item.Removing && state.Pickups.contains(item.Object.ID()))
+                PickupManager::Remove(manager, GPointer<Pickup>::Of(&item), 0);
+    }
+
+    void Objectives::Prepare(Player& local)
+    {
+        const auto room = network.GetRoom();
+        const auto session = network.GetParticipant(0);
+        const auto* host = network.GetPlayer(0);
+        const bool guest = room.Mode == Role::Guest && room.Local < Capacity;
+        if (owner != session || local.Load != generation || (guest && host && host->Ready && host->Load != hostLoad))
+        {
+            state = {};
+            recipients = {};
+            owner = session;
+            generation = local.Load;
+            hostLoad = host ? host->Load : 0;
+            unit = 0;
+            awaiting = guest;
+            dirty = false;
+        }
+        if (!guest || !local.Ready)
+            awaiting = false;
+        local.Joining = 0;
+        if (guest && !local.Ready)
+            local.Joining = 1;
+        else if (awaiting)
+            local.Joining = 2;
+    }
+
+    bool Objectives::Update(const Player& local, World& world, std::uint64_t now)
+    {
+        const auto room = network.GetRoom();
+        const auto score = *MissionScore::Current;
+        if (!score || !score->Values || !owner)
+            return false;
+        if (room.Mode == Role::Host)
+        {
+            for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+            {
+                const auto* peer = network.GetPlayer(slot);
+                auto& target = recipients[slot];
+                if (!peer || !peer->Ready || peer->Joining != 2 || peer->Level != local.Level || peer->Difficulty != local.Difficulty)
+                {
+                    target = {};
+                    continue;
+                }
+                const auto participant = network.GetParticipant(slot);
+                if (target.Participant == participant && target.Load == peer->Load && now < target.Retry)
+                    continue;
+                target = { participant, peer->Load, now + 15000 };
+                const auto data = Capture(world, *score->Values);
+                if (data.empty() || !network.Send(slot, Stream::Mission, data))
+                {
+                    target.Retry = now + 1000;
+                    foundry::Logger::Warn("multiplayer: cannot capture {} objective rows", world.ObjectiveCount);
+                }
+                else
+                    foundry::Logger::Info("multiplayer: baseline for slot {} load {} with {} objectives, {} actions, {} pickups", slot, peer->Load, state.Rows.size(), state.Actions.size(), state.Pickups.size());
+            }
+        }
+        else if (awaiting)
+        {
+            const auto size = network.Receive(0, Stream::Mission, {});
+            if (!size)
+                return false;
+            std::vector<std::uint8_t> data(size);
+            if (network.Receive(0, Stream::Mission, data) != size || !Restore(data, world, *score->Values))
+            {
+                foundry::Logger::Warn("multiplayer: discarded incompatible mission snapshot");
+                return false;
+            }
+            awaiting = false;
+        }
+        if ((dirty || unit != local.Unit) && !state.Pickups.empty())
+            Hide();
+        unit = local.Unit;
+        return true;
+    }
+}
