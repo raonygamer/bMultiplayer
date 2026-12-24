@@ -1,12 +1,14 @@
 #include "Scenario.hpp"
 
 #include <multiplayer/campaign/Player.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 
 #include <foundry/Features.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/AI.hpp>
 #include <foundry/black/AreaTrigger.hpp>
 #include <foundry/black/MissionObjects.hpp>
+#include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
@@ -62,6 +64,23 @@ namespace multiplayer::tests
         result["stall_request"] = game->StallRequest;
         for (const auto& buffer : world->Slots)
             result["units"].push_back({ { "unit", buffer.Resident }, { "state", buffer.State }, { "active", buffer.Active } });
+        if (action == "objectives")
+        {
+            const auto score = *MissionScore::Current;
+            const auto manager = *PickupManager::Current;
+            if (!score || !score->Values || !manager || !world->Objectives || world->ObjectiveCount > protocol::Mission::Limit)
+                return { { "error", "objectives not ready" } };
+            result["counts"] = score->Values->Counts;
+            result["items"] = JSON::array();
+            result["rows"] = JSON::array();
+            for (const auto& item : manager->Items)
+                if (item.Active && !item.Removing)
+                    result["items"].push_back(item.Object.ID());
+            for (const auto& row : std::span(world->Objectives.Get(), world->ObjectiveCount))
+                if (row.Definition)
+                    result["rows"].push_back({ row.Definition->ID(), row.Progress, row.State });
+            return result;
+        }
         if (action == "areas")
         {
             result["areas"] = JSON::array();
