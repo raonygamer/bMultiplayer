@@ -37,8 +37,8 @@ namespace multiplayer::campaign
                 if (weapon->State >= 0x1B && weapon->State <= 0x1D)
                     sample.Actions |= 1;
             }
-            if (brain.Index < wounds.size() && wounds[brain.Index].Key == sample.Key)
-                sample.Hit = wounds[brain.Index].Hit;
+            if (!sample.Life && sample.Health > 0 && brain.Index < wounds.size())
+                sample.Hit = Observe(brain.Index, sample.Key);
             if (sample.IsValid())
                 ++size;
         }
@@ -55,9 +55,51 @@ namespace multiplayer::campaign
                 network.Send(slot, Stream::NPC, data);
     }
 
-    void Actors::Retire(Identity key) noexcept
+    Reaction& Actors::Observe(unsigned brain, Identity key) noexcept
     {
-        retired[nextRetired++ % retired.size()] = key;
+        auto& wound = wounds[brain];
+        if (wound.Key != key)
+        {
+            wound = { key };
+            wound.Hit.Flags = nextGeneration << 1;
+        }
+        return wound.Hit;
+    }
+
+    std::uint8_t Actors::Generation(Identity key) const noexcept
+    {
+        if (network.GetRoom().Mode == Role::Host)
+        {
+            for (const auto& wound : wounds)
+                if (wound.Key == key)
+                    return wound.Hit.Generation();
+            return nextGeneration;
+        }
+        const auto* pose = Lookup(key);
+        return pose ? pose->Hit.Generation() : 0;
+    }
+
+    std::uint8_t Actors::ConfirmDeath(Identity key) noexcept
+    {
+        const auto victim = Generation(key);
+        for (auto& wound : wounds)
+            if (wound.Key == key)
+                wound = {};
+        // A wave is assigned once, when the host first sees a live character.
+        // Reusing its brain or its spawn must not replay the previous wound.
+        do
+            nextGeneration = (nextGeneration + 1) & 31;
+        while (nextGeneration == victim);
+        return victim;
+    }
+
+    bool Actors::Retire(Identity key, std::uint8_t generation) noexcept
+    {
+        const auto* current = Lookup(key);
+        if (current && !current->Life && current->Health > 0 && current->Hit.Generation() != generation)
+            return false;
+        retired[nextRetired++ % retired.size()] = { key, generation };
+        return true;
     }
 
     void Actors::Restore()
@@ -94,9 +136,14 @@ namespace multiplayer::campaign
         auto* pool = black::CharacterPool::Get();
         if (!pool || !objects || (!objects->Spawns && !objects->OtherSpawns))
             return;
-        for (auto& key : retired)
-            if (key != Identity{} && !Lookup(key))
-                key = {};
+        for (auto& victim : retired)
+        {
+            if (victim.Key == Identity{})
+                continue;
+            const auto* pose = Lookup(victim.Key);
+            if (!pose || pose->Hit.Generation() != victim.Generation)
+                victim = {};
+        }
         for (auto& control : controls)
         {
             if (!control.Body)
@@ -124,7 +171,7 @@ namespace multiplayer::campaign
         for (std::size_t i = 0; i < count; ++i)
         {
             const auto& pose = poses[i];
-            if (pose.Life || pose.Health <= 0 || Find(pose.Key) || std::ranges::contains(retired, pose.Key))
+            if (pose.Life || pose.Health <= 0 || Find(pose.Key) || std::ranges::contains(retired, pose.Key, &Casualty::Key))
                 continue;
             const auto point = FindSpawn(*objects, pose.Key);
             if (!point || !point->Definition || !point->Definition->Profile || !point->Allowed || !point->Data || !point->Record ||

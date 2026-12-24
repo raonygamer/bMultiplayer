@@ -46,13 +46,11 @@ namespace multiplayer::campaign
             const auto key = brain.Body->Object.Key;
             if (IsPartner(key))
                 return;
-            auto& wound = wounds[brain.Index];
-            if (wound.Key != key)
-                wound = { key };
-            ++wound.Hit.Sequence;
-            wound.Hit.Clip = static_cast<std::uint8_t>(request.Clip);
-            wound.Hit.Part = static_cast<std::uint8_t>(request.Part);
-            wound.Hit.Back = request.Back != 0;
+            auto& hit = Observe(brain.Index, key);
+            ++hit.Sequence;
+            hit.Clip = static_cast<std::uint8_t>(request.Clip);
+            hit.Part = static_cast<std::uint8_t>(request.Part);
+            hit.Flags = (hit.Flags & ~1u) | (request.Back != 0);
             return;
         }
     }
@@ -83,7 +81,7 @@ namespace multiplayer::campaign
         const bool play = control.Known && hit.Sequence != control.Played;
         control.Known = true;
         control.Played = hit.Sequence;
-        if (!play || !body.Rig || hit.Clip < 0x29 || hit.Clip > 0x2B || hit.Part >= 16 || hit.Back > 1)
+        if (!play || !body.Rig || hit.Clip < 0x29 || hit.Clip > 0x2B || hit.Part >= 16)
             return;
         if (!reaction)
         {
@@ -96,7 +94,7 @@ namespace multiplayer::campaign
         reaction->Kind = black::AnimationRequest::Hit;
         reaction->Clip = hit.Clip;
         reaction->Part = hit.Part;
-        reaction->Back = hit.Back;
+        reaction->Back = hit.Flags & 1;
         body.Hit = 1;
         black::WeaponRig::Request(body.Rig, reaction);
     }

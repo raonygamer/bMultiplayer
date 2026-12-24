@@ -46,7 +46,7 @@ namespace multiplayer::campaign
 
     bool Pose::IsValid() const noexcept
     {
-        return Key != Identity{} && !IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
+        return Key != Identity{} && !IsPartner(Key) && Hit.Generation() <= 31 && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
                std::ranges::all_of(Angles, [](float value)
         {
             return std::abs(value) < 3600.f;
@@ -427,6 +427,11 @@ namespace multiplayer::campaign
             if (control.Key != key || control.Body != brain.Body)
                 control = { key, brain.Body, 0, body.Kinematic };
             const auto* pose = Lookup(key);
+            if (pose && control.Generation != pose->Hit.Generation())
+            {
+                control = { key, brain.Body, 0, control.Kinematic };
+                control.Generation = pose->Hit.Generation();
+            }
             brain.Fire = pose && pose->Fire;
             brain.Rate = pose ? pose->Rate : 0;
             if (pose)
@@ -470,6 +475,7 @@ namespace multiplayer::campaign
             controls = {};
             retired = {};
             wounds = {};
+            nextGeneration = 0;
             requested.reset();
             load = local.Load;
         }

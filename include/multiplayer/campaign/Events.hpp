@@ -38,6 +38,18 @@ namespace multiplayer::campaign
         /// @return Whether the operation is still valid for this attempt.
         bool Targets(std::uint8_t load) const noexcept;
 
+        /// @param generation Occupant of the target spawn at the time of a death or strike.
+        void SetGeneration(std::uint8_t generation) noexcept
+        {
+            Data[20] = static_cast<std::uint8_t>((Data[20] & (Hit | Credit | Stamped)) | (generation << 3));
+        }
+
+        /// @return Victim generation from the unused five upper flag bits.
+        std::uint8_t GetGeneration() const noexcept
+        {
+            return Data[20] >> 3;
+        }
+
         /// @return Original participant, preserved by host forwarding.
         std::uint8_t Actor() const noexcept;
 

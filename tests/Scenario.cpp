@@ -18,6 +18,7 @@
 
 #include <bit>
 #include <cmath>
+#include <numbers>
 
 namespace multiplayer::tests
 {
@@ -61,6 +62,18 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "look")
+        {
+            const auto yaw = request.Arguments.at("heading").get<float>();
+            const auto pitch = request.Arguments.at("pitch").get<float>();
+            if (body.Brain.GetAddress() != GPointer<LookController>::Of(&body.Controls).GetAddress() ||
+                !(std::abs(yaw) <= std::numbers::pi_v<float> && std::abs(pitch) <= 1.5f))
+                return { { "error", "invalid view or inactive controller" } };
+            constexpr float Degrees = 180.f / std::numbers::pi_v<float>;
+            body.Controls.Yaw = yaw * Degrees;
+            body.Controls.Pitch = -pitch * Degrees;
+            return { { "adjusted", true } };
+        }
         result["transition"] = world->Transition;
         result["stalled"] = game->Stalled;
         result["stall_request"] = game->StallRequest;

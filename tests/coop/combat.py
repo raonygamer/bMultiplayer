@@ -59,6 +59,8 @@ def explosives(host, guest):
     for shooter, expected in ((guest, (0, 1)), (host, (1, 0))):
         assert shooter.call("player", action="weapon", weapon="BG1_RPG", rounds=1)["ok"]
         time.sleep(3.5)
+        if shooter is guest:
+            guest.look(host.call("mission")["camera"]["heading"])
         actors = enemies(host)
         target = max(actors, key=lambda key: actors[key]["position"][2])
         position = shooter.probe()["position"]
@@ -141,6 +143,40 @@ def strikes(host, guest):
     print("Host accepted a nearby strike and credited the guest once", flush=True)
 
 
+def delayed_death(host, guest, link, replace):
+    """Hold only death traffic while Veblensk recycles an enemy's script key."""
+    guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),
+               "agree on the patrol", 15)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    actors = enemies(host)
+    target = max(actors, key=lambda key: (actors[key]["health"], -actors[key]["position"][0]))
+    initial = host.probe()["kills"], guest.probe()["kills"]
+    link.block = "world"
+    for _ in range(4):
+        victim = enemies(host).get(target)
+        if not victim:
+            break
+        x, y, z = victim["position"][:3]
+        guest.move([x, y, z - 1])
+        time.sleep(.3)
+        assert guest.probe("strike", target=target)["struck"] == target
+        time.sleep(.48)
+    assert target not in enemies(host)
+    guest.wait(lambda: target not in enemies(guest), "retire the missing victim before its death arrives", 5)
+    if replace:
+        guest.wait(lambda: target in enemies(host) and target in enemies(guest),
+                   "reuse the same spawn on both copies", 8)
+    assert link.filtered and (host.probe()["kills"], guest.probe()["kills"]) == initial
+    link.block = None
+    guest.wait(lambda: guest.probe()["kills"] > initial[1], "credit a victim already removed", 4)
+    time.sleep(.8)
+    assert (host.probe()["kills"], guest.probe()["kills"]) == (initial[0], initial[1] + 1)
+    if replace:
+        assert enemies(host)[target]["health"] == enemies(guest)[target]["health"]
+        print("Both replacements survived delivery of the previous occupant's death", flush=True)
+    print(f"Guest scored once after {link.filtered} blocked world packets", flush=True)
+
+
 def contact(host, guest):
     """Let an unscripted patrol find, shoot and down a guest while the host stays inside."""
     partner = next(a["slot"] for a in host.probe("actors")["actors"] if a["partner"] == 1)
@@ -219,10 +255,17 @@ def firefight(host, guest):
 
     guest.move([x, y, z])
     time.sleep(.6)
+    guest.look(host.call("mission")["camera"]["heading"])
     dx, _, dz = guest.call("mission")["camera"]["forward"][:3]
     point = [x + dx * 3.5, y, z + dz * 3.5]
     assert host.call("enemy", action="move", slot=slot, position=point, heading=math.pi)["ok"]
     time.sleep(.8)
+    # Aim at the centre of the torso. With a level camera the frozen
+    # soldier's shoulder can be outside the shot cone after a flinch.
+    enemy = enemies(guest)[target]["position"]
+    eye = guest.call("mission")["camera"]["position"]
+    dx, dy, dz = (enemy[i] - eye[i] for i in range(3))
+    guest.look(math.atan2(dx, dz), math.atan2(dy + 1.1, math.hypot(dx, dz)))
     kills = host.probe()["kills"], guest.probe()["kills"]
     before = guest.probe()["rounds"]
     for _ in range(5):

@@ -342,10 +342,13 @@ namespace
         death.Data[19] = 0x20;
         death.Data[20] = Event::Hit;
         REQUIRE(death.Targets(33));
+        REQUIRE(death.GetGeneration() == 0);
+        death.SetGeneration(31);
         for (std::uint8_t slot = 1; slot < Capacity; ++slot)
         {
             const std::uint8_t load = slot + 10;
             death.Address(slot, load);
+            REQUIRE(death.GetGeneration() == 31);
             REQUIRE(death.Targets(load));
             REQUIRE(!death.Targets(load + 1));
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));

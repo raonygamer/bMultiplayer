@@ -231,6 +231,11 @@ class Client:
         if not result.get("ok"):
             raise RuntimeError(result)
 
+    def look(self, heading, pitch=0):
+        """Turn the active player in radians, then let the native camera catch up."""
+        assert self.probe("look", heading=heading, pitch=pitch)["adjusted"]
+        time.sleep(.3)
+
     def shot(self, name):
         """Capture the headless compositor only."""
         assert self.display and self.env["XDG_RUNTIME_DIR"] == self.runtime.name

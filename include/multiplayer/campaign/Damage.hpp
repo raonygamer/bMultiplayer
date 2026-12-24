@@ -61,6 +61,7 @@ namespace multiplayer::campaign
         const Projectiles& projectiles;        ///< Guest ordnance before returning from the blast.
         std::uint8_t source = Unassigned;      ///< Partner responsible for a melee strike or delayed explosion.
         std::uint8_t kind = 0;                 ///< Native kill category awaiting the corresponding death.
+        Identity pending = {};                 ///< Physics victim not yet reported through the normal death path.
         bool applying = false;                 ///< Reentry guard during native death playback.
     };
 }

@@ -24,7 +24,13 @@ namespace multiplayer::campaign
         std::uint8_t Sequence; ///< Advances on each new hit, wrapping at 256.
         std::uint8_t Clip;     ///< Native reaction kind.
         std::uint8_t Part;     ///< Struck body region.
-        std::uint8_t Back;     ///< Direction flag.
+        std::uint8_t Flags;    ///< Back hit in bit zero, enemy generation in bits one through five.
+
+        /// @return Which occupant of a reusable spawn this reaction describes.
+        std::uint8_t Generation() const noexcept
+        {
+            return Flags >> 1;
+        }
     };
 
     /// Fixed actor sample in BKCO v19 order.
@@ -64,9 +70,16 @@ namespace multiplayer::campaign
         /// @param now Monotonic time in milliseconds.
         /// @param sample Capture the host's AI in the same frame as the player pose.
         void Update(const Player& local, std::uint64_t now, bool sample);
-        /// Clears the previous incarnation before an out-of-order pose can recreate a casualty.
+        /// @param key Script spawn shared by successive characters.
+        /// @return Host generation of its current occupant, or the guest's most recent observation.
+        std::uint8_t Generation(Identity key) const noexcept;
+        /// @param key Spawn whose current character died on the host.
+        /// @return Generation to include in the death record.
+        std::uint8_t ConfirmDeath(Identity key) noexcept;
         /// @param key Confirmed victim.
-        void Retire(Identity key) noexcept;
+        /// @param generation Host generation of the victim.
+        /// @return False when the guest has already seen a replacement.
+        bool Retire(Identity key, std::uint8_t generation) noexcept;
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
@@ -158,6 +171,18 @@ namespace multiplayer::campaign
             Reaction Hit = {}; ///< Most recent reaction.
         };
 
+        /// A death can arrive before or after the last pose of this character.
+        struct Casualty
+        {
+            Identity Key = {};           ///< Retired spawn.
+            std::uint8_t Generation = 0; ///< Occupant that died.
+        };
+
+        /// @param brain Index of the observed mission brain.
+        /// @param key Its current spawn.
+        /// @return Reaction state for this life, reset on reassignment.
+        Reaction& Observe(unsigned brain, Identity key) noexcept;
+
         /// State saved while a native brain follows the host.
         struct Control
         {
@@ -166,6 +191,7 @@ namespace multiplayer::campaign
             std::uint64_t Missing = 0;                ///< First confirmed absence from a complete snapshot.
             std::uint8_t Kinematic = 0;               ///< Controller mode before admission.
             std::uint8_t Played = 0;                  ///< Last reaction consumed by this copy.
+            std::uint8_t Generation = 0;              ///< Last observed life of this spawn.
             bool Known = false;                       ///< Has an initial reaction baseline.
             bool Swinging = false;                    ///< The previous sample requested a swing.
             Magazine Shots = {};                      ///< Host firing progress for this incarnation.
@@ -183,7 +209,8 @@ namespace multiplayer::campaign
         std::array<Wound, protocol::NPCCount> wounds = {};          ///< Last animation per host actor.
         foundry::GPointer<black::AnimationRequest> reaction;        ///< Title scratch for a hit request.
         std::array<Control, protocol::NPCCount> controls = {};      ///< Indexed by native brain slot.
-        std::array<Identity, protocol::NPCCount> retired = {};      ///< Suppress resurrection by packets already in flight.
+        std::uint8_t nextGeneration = 0;                            ///< Next character wave on the host.
+        std::array<Casualty, protocol::NPCCount> retired = {};      ///< Suppress resurrection by packets already in flight.
         std::size_t nextRetired = 0;                                ///< Next death entry.
         std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
         std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.

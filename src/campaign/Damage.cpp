@@ -69,8 +69,10 @@ namespace multiplayer::campaign
         if (origin)
             for (unsigned i = 0; i < 3; ++i)
                 direction[i] = body->Position[i] - (*origin)[i];
+        const auto previous = std::exchange(pending, key);
         hit();
-        if (body->LifeState != Character::Alive || body->Health <= 0)
+        const bool reported = std::exchange(pending, previous) != key;
+        if (!reported && (body->LifeState != Character::Alive || body->Health <= 0))
         {
             auto* world = World::Get();
             Send(player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
@@ -101,6 +103,7 @@ namespace multiplayer::campaign
                 return;
             Event event(Operation::Melee);
             Write(event.Data, 10, body->Object.Key);
+            event.SetGeneration(actors.Generation(body->Object.Key));
             Write(event.Data, 22, Vector4{ (*direction)[0], (*direction)[1], (*direction)[2], 0 });
             events.Post(event);
         });
@@ -154,6 +157,8 @@ namespace multiplayer::campaign
         const auto* host = network.GetPlayer(0);
         if (!host || !host->Ready)
             return;
+        if (pending == key)
+            pending = {};
         Event event(Operation::Death);
         event.Data[7] = static_cast<std::uint8_t>(part);
         event.Data[9] = GetAttacker();
@@ -170,6 +175,7 @@ namespace multiplayer::campaign
             event.Data[19] = std::exchange(kind, 0);
         Write(event.Data, 10, key);
         event.Data[20] = Event::Hit;
+        event.SetGeneration(actors.ConfirmDeath(key));
         event.Data[21] = static_cast<std::uint8_t>(noise);
         Write(event.Data, 22, Vector4{ direction[0], direction[1], direction[2], 0 });
         Write(event.Data, 38, damage);
@@ -206,6 +212,8 @@ namespace multiplayer::campaign
         auto* attacker = actors.Partner(event.Actor());
         if (!target || !attacker || target->LifeState != Character::Alive || IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
             return;
+        if (event.GetGeneration() != actors.Generation(key))
+            return;
         // Allow one snapshot of movement, but never a hit across the room.
         float gap = 0;
         for (unsigned i = 0; i < 3; ++i)
@@ -226,22 +234,11 @@ namespace multiplayer::campaign
     {
         const auto& record = event.Data;
         const auto key = Read<Identity>(record, 10);
-        if (IsPartner(key) || !*Character::DeathManager)
-            return;
-        actors.Retire(key);
-        auto* body = Actors::Find(key);
-        if (!body || body->LifeState != Character::Alive || !Direction(Read<Vector4>(record, 22)))
-            return;
         const auto damage = Read<float>(record, 38);
-        if (!std::isfinite(damage))
+        if (key == Identity{} || IsPartner(key) || !std::isfinite(damage) || !Direction(Read<Vector4>(record, 22)))
             return;
-        const auto power = std::clamp(damage, 1.f, 10000.f);
-        const auto noise = SelectNoise((record[20] & Event::Hit) ? record[21] : 0);
-        if (!noise)
-            return;
-        const auto part = record[7] < 16 ? record[7] : 0;
-        applying = true;
-        body->Health = 0;
+        // Deaths are ordered and delivered once. Score the host's decision
+        // even if the unreliable pose stream has already replaced the actor.
         const bool credited = (record[20] & Event::Credit) && record[9] == network.GetRoom().Local;
         if (auto score = *MissionScore::Current; credited && score && score->Values)
         {
@@ -250,6 +247,18 @@ namespace multiplayer::campaign
             MissionScore::RecordKill(score);
             score->KillFlags = flags;
         }
+        if (!actors.Retire(key, event.GetGeneration()) || !*Character::DeathManager)
+            return;
+        auto* body = Actors::Find(key);
+        if (!body || body->LifeState != Character::Alive)
+            return;
+        const auto power = std::clamp(damage, 1.f, 10000.f);
+        const auto noise = SelectNoise((record[20] & Event::Hit) ? record[21] : 0);
+        if (!noise)
+            return;
+        const auto part = record[7] < 16 ? record[7] : 0;
+        applying = true;
+        body->Health = 0;
         auto* shooter = credited ? &world.Local : actors.Partner(record[9]);
         // The native routine measures the attacker's distance unconditionally
         // (0x205DA3). Environmental deaths and departed peers have no local actor.
