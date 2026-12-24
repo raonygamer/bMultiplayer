@@ -16,6 +16,7 @@ from party import Party
 from progression import leave, page, results, street
 from scenery import scenery
 from squad import squad, team_rescue
+from story import story
 from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
@@ -148,8 +149,8 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
-    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
+                                               "travel", "story", "demolition", "street", "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
+    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run with Python assertions enabled")
@@ -177,7 +178,7 @@ def main():
             if args.scenario in ("scenery", "compound"):
                 scenery(party, host, args.scenario == "compound")
                 return
-            level = args.level if args.scenario == "travel" else 3
+            level = args.level if args.scenario in ("travel", "story") else 3
             if args.scenario in ("street", "finish", "crossing", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "grenades":
@@ -236,6 +237,12 @@ def main():
             elif args.scenario in ("street", "finish"):
                 ready(host, guest)
                 street(host, guest, args.scenario == "finish")
+            elif args.scenario == "demolition":
+                ready(host, guest)
+                story(host, guest, level, late_join=ready)
+            elif args.scenario == "story":
+                ready(host, guest)
+                story(host, guest, level)
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)

@@ -156,12 +156,14 @@ def late(party, host, guest, ready):
     print("All three arrived in unit three after joining at the boundary", flush=True)
 
 
-def travel(host, guest, level):
+def travel(host, guest, level, visit=None):
     """Cross every boundary without using a direct unit switch."""
     loads = [pose(c)["load"] for c in (host, guest)]
     for unit in range(1, LEVELS[level]):
         leader, other = (host, guest) if unit % 2 else (guest, host)
         activate(leader, other, unit)
+        if visit:
+            visit(unit)
         if unit + 1 == LEVELS[level] and not any(
                 a["operation"] == 2 and a["unit"] == unit + 1 for a in triggers(leader).values()):
             # Some final areas stay resident beside the previous one. Verify
@@ -171,7 +173,7 @@ def travel(host, guest, level):
                 assert not any(item["operation"] == 2 and item["unit"] == unit + 1
                                for item in triggers(client).values())
                 assert any(slot["unit"] == unit + 1 and slot["active"] for slot in client.probe()["units"])
-            if level == 3:
+            if level == 3 and not visit:
                 scripts(host, guest, current=False)
             print(f"Level {level} final unit {unit + 1} stays active alongside {unit}", flush=True)
             return

@@ -84,11 +84,11 @@ namespace multiplayer::campaign
         {
             const auto areas = objects.Triggers[list];
             const auto& spare = world.Slots[1 - world.GetSlot()];
-            // A mission's final area can stay active beside the penultimate
-            // unit for the entire finale, with no further advance volume.
-            const bool finalArea = spare.Active && spare.State == UnitSlot::Ready && spare.Resident == world.Definition->UnitCount &&
-                                   world.Unit + 1 == spare.Resident && spare.Triggers.Get() == areas.Get();
-            const bool current = finalArea || areas.Get() == world.Slots[world.GetSlot()].Triggers.Get();
+            // BLACK can arm the next unit's scripts before the party crosses
+            // the door. Spetriniv starts its last objective in that overlap.
+            const bool adjacent = spare.Active && spare.State == UnitSlot::Ready &&
+                                  world.Unit + 1 == spare.Resident && spare.Triggers.Get() == areas.Get();
+            const bool active = adjacent || areas.Get() == world.Slots[world.GetSlot()].Triggers.Get();
             for (unsigned index = 0; areas && index < objects.TriggerCounts[list]; ++index)
             {
                 const auto area = areas[index];
@@ -97,7 +97,7 @@ namespace multiplayer::campaign
                 const bool advance = area->Operation == AreaTrigger::Action::Advance;
                 if (key && (advance || area->Object.ID() != key))
                     continue;
-                if (!advance && (!current || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
+                if (!advance && (!active || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
                     continue;
 
                 const Volume box(area->Inverse, area->Half);

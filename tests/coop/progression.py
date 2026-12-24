@@ -92,31 +92,55 @@ def street(host, guest, host_leads, link=None):
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 
-    def final_counts():
-        counts = host.probe("objectives").get("counts")
-        return counts if counts and counts[0] == 1 else None
-
-    totals = host.wait(final_counts, "finish the last primary through BLACK's script", 6)
+    totals = final_counts(host, guest, 6)
     assert totals[1] == 2, totals
-    guest.wait(lambda: guest.probe("objectives").get("counts") == totals, "share the final totals", 4)
     assert math.dist(start, observer.probe()["position"][:3]) < 1
     position = leader.probe()["position"][:3]
     assert math.dist(start, position) > 140
     if link:
         assert math.dist(centre(areas[route[-1]]), position) > 15
         print(f"Recovered a crossing after losing {link.filtered} packets and leaving the volume", flush=True)
+    finish(host, guest, totals)
+    print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
+
+
+def final_counts(host, guest, limit):
+    """Read the host's native primary completion and compare the guest's live counters."""
+    def complete():
+        counts = host.probe("objectives").get("counts")
+        return counts if counts and counts[0] == 1 else None
+
+    totals = host.wait(complete, "finish the last primary through BLACK's script", limit)
+    guest.wait(lambda: guest.probe("objectives").get("counts") == totals, "share the final totals", 4)
+    return totals
+
+
+def skip_ending(client):
+    """Confirm the ending and credits independently on each peer."""
+    def results_visible():
+        current = page(client)
+        if current == "FMVPlayer":
+            press(client, "Return")
+            time.sleep(.5)
+        return current.startswith("Results")
+
+    client.wait(results_visible, "show the results")
+
+
+def finish(host, guest, totals, *others):
+    """Require one shared result and a successful save on each copy."""
     # Replaying the host's last area after the result used to credit it twice.
     time.sleep(.5)
-    for client in (host, guest):
+    for client in (host, guest, *others):
         assert client.probe("objectives")["counts"] == totals
-    for client in (host, guest):
-        client.wait(lambda: page(client).startswith("Results"), "show the results")
+    for client in (host, guest, *others):
+        skip_ending(client)
     time.sleep(2)
-    save(guest)
-    title(guest)
+    for client in (guest, *others):
+        save(client)
+        title(client)
     save(host)
     host.wait(lambda: page(host) == "MissionModeSelect", "return to the mission list")
-    print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
 
 
 def results(host, guest, host_first):

@@ -17,6 +17,7 @@
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <numbers>
@@ -188,16 +189,21 @@ namespace multiplayer::tests
                 const auto model = item.Model.As<PropModel>();
                 if (!id || !model || !model->Parts || !std::isfinite(health) || state >= model->StateCount)
                     return false;
+                const bool damageable = state >= 0 && (model->Parts[state].Flags & 3) != 0;
                 if (action == "break")
-                    return id == target && state >= 0 && (model->Parts[state].Flags & 3) != 0;
-                if (!target && (state < 0 || !(model->Parts[state].Flags & 3) || health < 1 || health > 10000 || result["props"].size() >= limit))
+                    return id == target && damageable;
+                if (!target && (!damageable || health < 1 || health > 10000 || result["props"].size() >= limit))
                     return false;
-                result["props"].push_back({ { "id", id }, { "part", part }, { "health", health }, { "state", state }, { "next", state < 0 ? -1 : model->Parts[state].Next } });
+                result["props"].push_back({ { "id", id }, { "part", part }, { "health", health }, { "state", state }, { "damageable", damageable }, { "next", state < 0 ? -1 : model->Parts[state].Next } });
                 return false;
             };
             if (world->Transition)
                 return result;
-            const auto& unit = world->Slots[world->GetSlot()];
+            const auto resident = request.Arguments.value("unit", static_cast<int>(world->Unit));
+            const auto slot = std::ranges::find(world->Slots, resident, &UnitSlot::Resident);
+            if (slot == world->Slots.end() || !slot->Active || slot->State != UnitSlot::Ready)
+                return result;
+            const auto& unit = *slot;
             for (int i = 0; unit.Compact && i < unit.CompactCount; ++i)
             {
                 auto& prop = unit.Compact[i];
