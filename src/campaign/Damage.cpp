@@ -1,0 +1,221 @@
+#include <multiplayer/campaign/Damage.hpp>
+#include <multiplayer/protocol/Packet.hpp>
+
+#include <foundry/GAllocator.hpp>
+#include <foundry/Logger.hpp>
+#include <foundry/black/Weapon.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    using namespace black;
+    using protocol::Read;
+    using protocol::Write;
+
+    namespace
+    {
+        /// @param requested Hit sound class sent by the host.
+        /// @return A noise mapped to a loaded weapon, or zero before the armoury is ready.
+        unsigned SelectNoise(unsigned requested)
+        {
+            const auto* database = WeaponDatabase::Get();
+            const auto usable = [database](unsigned id)
+            {
+                if (id == 0 || id > 18 || !database)
+                    return false;
+                const auto type = WeaponDatabase::NoiseWeapons[id];
+                return type >= 0 && database->Definition(type);
+            };
+            if (usable(requested))
+                return requested;
+            const auto types = *WeaponDatabase::NoiseClasses;
+            const auto fallback = types ? types[0] : 0;
+            return usable(fallback) ? fallback : 0;
+        }
+    }
+
+    Damage::Damage(API& service, Actors& characters, Events& channel) :
+        network(service),
+        actors(characters),
+        events(channel)
+    {
+    }
+
+    template <typename Hit>
+    void Damage::Impact(GPointer<Character> body, Hit hit, const Vector4* origin, float power, bool player)
+    {
+        if (body && actors.IsRemote(*body))
+            return;
+        const auto room = network.GetRoom();
+        if (!body || room.Mode != Role::Host || room.Members == 1 || body->Type == Character::Player || !body->Brain || body->LifeState != Character::Alive || body->Object.Key == Identity{})
+            return hit();
+
+        // The blast and physics death paths can clear the script key before
+        // returning. Save the identity first, then publish only actual deaths.
+        const auto key = body->Object.Key;
+        Vector4 direction = { 0, 0, 1, 0 };
+        if (origin)
+            for (unsigned i = 0; i < 3; ++i)
+                direction[i] = body->Position[i] - (*origin)[i];
+        hit();
+        if (body->LifeState != Character::Alive || body->Health <= 0)
+        {
+            auto* world = World::Get();
+            Send(player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
+        }
+    }
+
+    bool Damage::Install(foundry::HookGroup& hooks)
+    {
+        if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
+            !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
+            return false;
+        hooks.HookFunction(Character::Strike, [this](auto& original, GPointer<Character> body, unsigned first, GPointer<const Vector4> direction, unsigned third, GPointer<Character> attacker)
+        {
+            if (!body || !actors.IsRemote(*body))
+                return original(body, first, direction, third, attacker);
+            const auto* world = World::Get();
+            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{} || Actors::IsPartner(body->Object.Key))
+                return;
+            Event event(Operation::Melee);
+            Write(event.Data, 10, body->Object.Key);
+            Write(event.Data, 22, Vector4{ (*direction)[0], (*direction)[1], (*direction)[2], 0 });
+            events.Post(event);
+        });
+        hooks.HookFunction(Character::Blast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, GPointer<const Vector4> origin, unsigned fifth, unsigned side, unsigned last)
+        {
+            Impact(body, [&]
+            {
+                original(body, first, second, power, origin, fifth, side, last);
+            }, origin.Get(), power, side == 3);
+        });
+        hooks.HookFunction(Character::Impact, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float impulse, GPointer<void> object)
+        {
+            Impact(body, [&]
+            {
+                original(body, first, second, impulse, object);
+            }, nullptr, impulse, false);
+        });
+        hooks.HookFunction(Character::Crush, [this](auto& original, GPointer<Character> body, GPointer<void> object, float impulse)
+        {
+            Impact(body, [&]
+            {
+                original(body, object, impulse);
+            }, nullptr, impulse, false);
+        });
+        hooks.HookFunction(Character::Die, [this](auto& original, std::uint32_t noise, GPointer<void> manager, GPointer<Character> victim, std::uint32_t part, GPointer<const Vector4> direction, float damage, GPointer<Character> shooter)
+        {
+            if (!applying && victim && victim->Brain && victim->Type != Character::Player && victim->Object.Key != Identity{})
+            {
+                const auto room = network.GetRoom();
+                if (room.Mode == Role::Host && room.Members != 1 && !Actors::IsPartner(victim->Object.Key))
+                    Send(shooter.Get(), victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
+                else if (actors.IsFollowing() && !Actors::IsPartner(victim->Object.Key))
+                {
+                    victim->Health = std::max(1.f, victim->Health);
+                    return;
+                }
+            }
+            original(noise, manager, victim, part, direction, damage, shooter);
+        });
+        return true;
+    }
+
+    void Damage::Send(Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
+    {
+        const auto* host = network.GetPlayer(0);
+        if (!host || !host->Ready)
+            return;
+        Event event(Operation::Death);
+        event.Data[7] = static_cast<std::uint8_t>(part);
+        auto* world = World::Get();
+        event.Data[9] = world && shooter == &world->Local ? 0 : Unassigned;
+        for (std::uint8_t slot = 1; shooter && slot < Capacity; ++slot)
+            if (actors.Partner(slot) == shooter)
+                event.Data[9] = slot;
+        Write(event.Data, 10, key);
+        event.Data[20] = 1;
+        event.Data[21] = static_cast<std::uint8_t>(noise);
+        Write(event.Data, 22, Vector4{ direction[0], direction[1], direction[2], 0 });
+        Write(event.Data, 38, damage);
+        events.Post(event);
+        foundry::Logger::Debug("multiplayer: kill {:x} {:x} part {} noise {}", key[0], key[1], part, noise);
+    }
+
+    bool Damage::Direction(const Vector4& vector)
+    {
+        if (!ray)
+        {
+            const auto block = foundry::GAllocator::Allocate(31);
+            if (!block)
+                return false;
+            ray = GPointer<Vector4>((block.GetAddress() + 15) & ~15u);
+        }
+        const auto length = std::hypot(vector[0], vector[1], vector[2]);
+        if (!(length < 4096))
+            return false;
+        if (length > .01f)
+            *ray = { vector[0] / length, vector[1] / length, vector[2] / length, 0 };
+        else
+            *ray = { 0, 0, 1, 0 };
+        return true;
+    }
+
+    void Damage::Strike(const Event& event, World& world)
+    {
+        const auto* player = network.GetPlayer(event.Actor());
+        if (network.GetRoom().Mode != Role::Host || !player || !player->Ready || player->Down || player->Joining || player->Unit != world.Unit)
+            return;
+        const auto key = Read<Identity>(event.Data, 10);
+        auto* target = Actors::Find(key);
+        auto* attacker = actors.Partner(event.Actor());
+        if (!target || !attacker || target->LifeState != Character::Alive || Actors::IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
+            return;
+        // Allow one snapshot of movement, but never a hit across the room.
+        float gap = 0;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            const float delta = target->Position[i] - player->Feet[i];
+            gap += delta * delta;
+        }
+        if (gap <= 9 && Direction(Read<Vector4>(event.Data, 22)))
+            Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));
+    }
+
+    void Damage::Apply(const Event& event, World& world)
+    {
+        const auto& record = event.Data;
+        const auto key = Read<Identity>(record, 10);
+        if (Actors::IsPartner(key) || !*Character::DeathManager)
+            return;
+        actors.Retire(key);
+        auto* body = Actors::Find(key);
+        if (!body || body->LifeState != Character::Alive || !Direction(Read<Vector4>(record, 22)))
+            return;
+        const auto damage = Read<float>(record, 38);
+        if (!std::isfinite(damage))
+            return;
+        const auto power = std::clamp(damage, 1.f, 10000.f);
+        const auto noise = SelectNoise((record[20] & 1) ? record[21] : 0);
+        if (!noise)
+            return;
+        const auto part = record[7] < 16 ? record[7] : 0;
+        applying = true;
+        body->Health = 0;
+        const bool credited = (record[20] & 2) != 0;
+        if (auto score = *MissionScore::Current; credited && score && score->Values)
+        {
+            MissionScore::RecordKill(score);
+            score->KillFlags = 0;
+        }
+        auto* shooter = credited ? &world.Local : actors.Partner(record[9]);
+        // The native routine measures the attacker's distance unconditionally
+        // (0x205DA3). Environmental deaths and departed peers have no local actor.
+        Character::Die(noise, *Character::DeathManager, GPointer<Character>::Of(body), part, ray, power, GPointer<Character>::Of(shooter ? shooter : &world.Local));
+        applying = false;
+        foundry::Logger::Debug("multiplayer: applied death {:x} {:x}", key[0], key[1]);
+    }
+
+}

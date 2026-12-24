@@ -53,7 +53,7 @@ namespace multiplayer::campaign
         {
             if (enabled && target)
             {
-                if (Actors::IsPartner(target->Object.Key) || (actors.IsFollowing() && target->Type != Character::Player && target->Brain && target->Brain->IsRunning()))
+                if (actors.IsRemote(*target))
                     return 0u;
                 if (source != Unassigned)
                 {

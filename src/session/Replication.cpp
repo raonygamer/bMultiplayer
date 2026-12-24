@@ -6,7 +6,20 @@ namespace multiplayer::session
 {
     using namespace protocol;
 
-    bool Records::Push(Bytes data, bool assign) noexcept
+    void Records::Record::Copy(Output output, std::uint64_t now) const noexcept
+    {
+        std::memcpy(output.data(), Data.data() + 4, Size - 4);
+        // Only projectile records have this length. Recompute from the original
+        // age on each retransmission so that retry intervals are counted once.
+        if (Size == 138 && Data[8] == 3 && now > Queued)
+        {
+            const auto delay = std::min<std::uint64_t>(now - Queued, 65535);
+            const auto age = Read<std::uint16_t>(Data, 48) + delay;
+            Write(output, 44, static_cast<std::uint16_t>(std::min<std::uint64_t>(age, 65535)));
+        }
+    }
+
+    bool Records::Push(Bytes data, bool assign, std::uint64_t now) noexcept
     {
         if (count == entries.size() || data.size() > entries.front().Data.size() || data.size() < 4)
             return false;
@@ -14,6 +27,7 @@ namespace multiplayer::session
             return false;
         auto& record = entries[(first + count) % entries.size()];
         record.Size = data.size();
+        record.Queued = now;
         std::memcpy(record.Data.data(), data.data(), data.size());
         Write(record.Data, 0, ++last);
         ++count;
@@ -31,7 +45,7 @@ namespace multiplayer::session
         }
     }
 
-    std::size_t Records::Pack(Output output) const noexcept
+    std::size_t Records::Pack(Output output, std::uint64_t now) const noexcept
     {
         std::size_t size = 8;
         output[4] = 0;
@@ -40,14 +54,15 @@ namespace multiplayer::session
             const auto& entry = entries[(first + i) % entries.size()];
             if (entry.Size > output.size() - size)
                 break;
-            std::memcpy(output.data() + size, entry.Data.data(), entry.Size);
+            Write(output, size, Read<std::uint32_t>(entry.Data, 0));
+            entry.Copy(output.subspan(size + 4), now);
             size += entry.Size;
             ++output[4];
         }
         return output[4] ? size : 0;
     }
 
-    std::size_t Records::Take(Output output) noexcept
+    std::size_t Records::Take(Output output, std::uint64_t now) noexcept
     {
         if (!count)
             return 0;
@@ -55,7 +70,7 @@ namespace multiplayer::session
         const auto size = record.Size - 4;
         if (output.size() >= size)
         {
-            std::memcpy(output.data(), record.Data.data() + 4, size);
+            record.Copy(output, now);
             first = (first + 1) % entries.size();
             --count;
         }
@@ -141,7 +156,7 @@ namespace multiplayer::session
         buffer.clear();
     }
 
-    bool Replication::Send(Stream stream, Bytes data, std::uint32_t identity)
+    bool Replication::Send(Stream stream, Bytes data, std::uint32_t identity, std::uint64_t now)
     {
         if (stream == Stream::Mission)
         {
@@ -165,10 +180,10 @@ namespace multiplayer::session
         Write(record, 0, 0u);
         const auto wire = Bytes(record).first(4 + data.size());
         const auto type = stream == Stream::Shots ? Kind::Shots : Kind::World;
-        return RecordSize(type, wire) == wire.size() && Outgoing[static_cast<unsigned>(stream)].Push(wire, true);
+        return RecordSize(type, wire) == wire.size() && Outgoing[static_cast<unsigned>(stream)].Push(wire, true, now);
     }
 
-    std::size_t Replication::Receive(Stream stream, Output output) noexcept
+    std::size_t Replication::Receive(Stream stream, Output output, std::uint64_t now) noexcept
     {
         if (stream == Stream::Mission)
             return Mission.Take(output);
@@ -184,10 +199,10 @@ namespace multiplayer::session
         }
         if (stream != Stream::Shots && stream != Stream::World)
             return 0;
-        return Incoming[static_cast<unsigned>(stream)].Take(output);
+        return Incoming[static_cast<unsigned>(stream)].Take(output, now);
     }
 
-    void Replication::Accept(Kind type, Bytes body) noexcept
+    void Replication::Accept(Kind type, Bytes body, std::uint64_t now) noexcept
     {
         const unsigned index = type == Kind::Shots ? 0 : 1;
         Outgoing[index].Acknowledge(Read<std::uint32_t>(body, 0));
@@ -197,7 +212,7 @@ namespace multiplayer::session
             const auto length = RecordSize(type, body);
             if (!length)
                 break;
-            Incoming[index].Push(body.first(length), false);
+            Incoming[index].Push(body.first(length), false, now);
             body = body.subspan(length);
         }
     }

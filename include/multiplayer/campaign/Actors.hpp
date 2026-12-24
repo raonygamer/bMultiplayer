@@ -63,12 +63,22 @@ namespace multiplayer::campaign
         static std::uint8_t PartnerSlot(Identity key) noexcept;
         /// @return True while a guest is following the host's AI.
         bool IsFollowing() const noexcept;
+        /// @param body Native victim of a hit.
+        /// @return True for a partner or an AI whose damage belongs to the host.
+        bool IsRemote(const black::Character& body) const noexcept;
 
     private:
         /// @param world Ready level.
         /// @param slot Network slot.
         /// @param player Validated sender.
         void Spawn(black::World& world, std::uint8_t slot, const Player& player);
+        /// @param manager Loaded character controllers.
+        /// @return Remaining behaviour slots, independent of the character pool.
+        static unsigned Free(const black::AIManager& manager);
+        /// @param objects Both resident script tables.
+        /// @param key Name of the missing actor.
+        /// @return The native spawn to use, or null while its unit is absent.
+        static foundry::GPointer<black::CharacterSpawn> FindSpawn(const black::MissionObjects& objects, Identity key);
         /// @param world Current level.
         /// @param slot Member slot.
         /// @param player Last peer sample, null on timeout.

@@ -28,19 +28,6 @@ namespace multiplayer::campaign
             return { 0xC0FFEE00u + slot, 0x00C00B0Du };
         }
 
-        /// @param manager Live AI controller table.
-        /// @return Remaining behaviour capacity, separate from the controller free list.
-        /// @note 0x1899F0 assumes the search always succeeds and uses the result unconditionally.
-        unsigned Free(const AIManager& manager)
-        {
-            if (!manager.Free || !manager.Used || !manager.Behaviours || manager.Count > 64)
-                return 0;
-            unsigned free = 0;
-            for (unsigned i = 0; i < manager.Count; ++i)
-                free += !manager.Used[i] && manager.Behaviours[i];
-            return free;
-        }
-
         /// @param a Native position.
         /// @param b Target position.
         /// @return Squared separation in world units.
@@ -107,6 +94,22 @@ namespace multiplayer::campaign
     bool Actors::IsFollowing() const noexcept
     {
         return active && following && network.GetRoom().Mode == Role::Guest && network.GetPlayer(0);
+    }
+
+    bool Actors::IsRemote(const Character& body) const noexcept
+    {
+        return active && (IsPartner(body.Object.Key) || (IsFollowing() && body.Type != Character::Player && body.Brain && body.Brain->IsRunning()));
+    }
+
+    /// @note 0x1899F0 assumes the search always succeeds and uses the result unconditionally.
+    unsigned Actors::Free(const AIManager& manager)
+    {
+        if (!manager.Free || !manager.Used || !manager.Behaviours || manager.Count > 64)
+            return 0;
+        unsigned free = 0;
+        for (unsigned i = 0; i < manager.Count; ++i)
+            free += !manager.Used[i] && manager.Behaviours[i];
+        return free;
     }
 
     bool Actors::Install(foundry::HookGroup& hooks)

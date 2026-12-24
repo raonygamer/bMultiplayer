@@ -13,16 +13,19 @@ namespace multiplayer::session
     public:
         /// @param data Complete wire record.
         /// @param assign Assign a sequence on the sending side.
+        /// @param now Monotonic time in milliseconds.
         /// @return Whether the record was appended.
-        bool Push(Bytes data, bool assign) noexcept;
+        bool Push(Bytes data, bool assign, std::uint64_t now = 0) noexcept;
         /// @param sequence Last contiguous record taken by the remote.
         void Acknowledge(std::uint32_t sequence) noexcept;
         /// @param output Destination including the eight-byte batch prefix.
+        /// @param now Monotonic send time.
         /// @return Number of bytes in the batch or zero for no records.
-        std::size_t Pack(protocol::Output output) const noexcept;
+        std::size_t Pack(protocol::Output output, std::uint64_t now = 0) const noexcept;
         /// @param output Destination without the sequence field.
+        /// @param now Monotonic delivery time.
         /// @return Required byte count, consuming only if the record fits.
-        std::size_t Take(protocol::Output output) noexcept;
+        std::size_t Take(protocol::Output output, std::uint64_t now = 0) noexcept;
 
         /// @return Last accepted sequence.
         std::uint32_t GetSequence() const noexcept
@@ -39,6 +42,11 @@ namespace multiplayer::session
         {
             std::array<std::uint8_t, 544> Data; ///< Sequence and payload.
             std::size_t Size;                   ///< Valid bytes.
+            std::uint64_t Queued;               ///< Local time of initial enqueue.
+
+            /// @param output Destination without the sequence number.
+            /// @param now Monotonic time, including any retries.
+            void Copy(protocol::Output output, std::uint64_t now) const noexcept;
         };
 
         std::array<Record, 32> entries; ///< Circular buffer.
@@ -93,15 +101,18 @@ namespace multiplayer::session
         /// @param stream Kind of record.
         /// @param data Payload without sequence.
         /// @param identity Transfer number for mission snapshots.
+        /// @param now Monotonic time in milliseconds.
         /// @return Whether this payload fits the selected channel.
-        bool Send(Stream stream, Bytes data, std::uint32_t identity);
+        bool Send(Stream stream, Bytes data, std::uint32_t identity, std::uint64_t now = 0);
         /// @param stream Requested channel.
         /// @param output Caller storage.
+        /// @param now Monotonic time in milliseconds.
         /// @return Bytes needed to read the pending record, or zero for none.
-        std::size_t Receive(Stream stream, protocol::Output output) noexcept;
+        std::size_t Receive(Stream stream, protocol::Output output, std::uint64_t now = 0) noexcept;
         /// @param type Validated batch type.
         /// @param body Batch including receipts.
-        void Accept(protocol::Kind type, Bytes body) noexcept;
+        /// @param now Monotonic time in milliseconds.
+        void Accept(protocol::Kind type, Bytes body, std::uint64_t now = 0) noexcept;
         /// @param receipts Peer state acknowledgements.
         void Acknowledge(protocol::Receipts receipts) noexcept;
         /// @return Acknowledgements for an outgoing state packet.

@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/protocol/Mission.hpp>
@@ -160,6 +161,55 @@ namespace
         REQUIRE(Decode(Bytes(packet).first(1134)).has_value());
         Write(body, 4, 262145u);
         REQUIRE(!Decode(Bytes(packet).first(1134)));
+    }
+
+    /// Validates player launch ranges, elapsed time and the host-only AI sides.
+    void TestLaunch()
+    {
+        campaign::Launch shot = {};
+        Player player = {};
+        player.Ready = player.InMission = 1;
+        shot.Type = campaign::Launch::Kind::Hand;
+        shot.Side = 3;
+        shot.Transform[3] = { 1, 2, 3, 1 };
+        shot.Velocity = { 57, 0, -18, 0 };
+        REQUIRE(shot.Matches(player, 1));
+        shot.Age = 401;
+        REQUIRE(!shot.Matches(player, 1));
+        shot.Age = 400;
+        shot.Transform[3][0] = 200;
+        REQUIRE(!shot.Matches(player, 1));
+        shot.Side = 0;
+        REQUIRE(!shot.Matches(player, 1) && shot.Matches(player, 0));
+        shot.Side = 1;
+        REQUIRE(!shot.Matches(player, 1) && shot.Matches(player, 0));
+        shot.Side = 2;
+        REQUIRE(!shot.Matches(player, 0));
+        shot.Side = 0;
+        shot.Velocity[0] = std::numeric_limits<float>::quiet_NaN();
+        REQUIRE(!shot.Matches(player, 0));
+    }
+
+    /// Projectile age includes both send and receive queues. Retries cannot extend a grenade's life.
+    void TestAge()
+    {
+        session::Replication sender;
+        session::Replication receiver;
+        std::array<std::uint8_t, 134> grenade = {};
+        grenade[4] = 3;
+        Write(grenade, 44, std::uint16_t{ 27 });
+        REQUIRE(sender.Send(Stream::World, grenade, 0, 1200));
+        Buffer packet = {};
+        auto& queue = sender.Outgoing[1];
+        REQUIRE(queue.Pack(packet, 1240) == 146);
+        REQUIRE(Read<std::uint16_t>(packet, 56) == 67);
+        REQUIRE(queue.Pack(packet, 1470) == 146);
+        REQUIRE(Read<std::uint16_t>(packet, 56) == 297);
+        receiver.Accept(Kind::World, Bytes(packet).first(146), 2000);
+        REQUIRE(receiver.Receive(Stream::World, grenade, 2110) == 134);
+        REQUIRE(Read<std::uint16_t>(grenade, 44) == 407);
+        REQUIRE(queue.Pack(packet, 120000) == 146);
+        REQUIRE(Read<std::uint16_t>(packet, 56) == 65535);
     }
 
     /// Exercises packet loss, reordering, duplicate suppression and backpressure.
@@ -346,6 +396,8 @@ int main()
     TestMission();
     TestShot();
     TestWire();
+    TestLaunch();
+    TestAge();
     TestDelivery();
     TestDiscovery();
     TestAdmission();

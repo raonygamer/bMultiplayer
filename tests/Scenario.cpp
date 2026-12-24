@@ -4,6 +4,7 @@
 
 #include <foundry/Features.hpp>
 #include <foundry/Runtime.hpp>
+#include <foundry/black/AI.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -40,6 +41,29 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "actors" || action == "strike")
+        {
+            const auto target = request.Arguments.value("target", std::uint64_t{});
+            result["actors"] = JSON::array();
+            if (auto* ai = AIManager::Get())
+            {
+                for (const auto& brain : ai->Brains)
+                {
+                    if (!brain.IsRunning() || brain.Remove)
+                        continue;
+                    auto& actor = *brain.Body;
+                    const auto id = actor.Object.ID();
+                    const auto partner = campaign::Actors::PartnerSlot(actor.Object.Key);
+                    if (action == "strike" && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy)
+                    {
+                        Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
+                        return { { "struck", id } };
+                    }
+                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire } });
+                }
+            }
+            return result;
+        }
         if (action == "down" && body.LifeState == Character::Alive)
         {
             body.Health = 0;
@@ -52,6 +76,21 @@ namespace multiplayer::tests
         else if (action != "status")
             return { { "error", "invalid operation for the current state" } };
 
+        if (auto pool = *ProjectilePool::Current)
+        {
+            const auto collect = [&](const auto& items, const auto& active, const auto& sides, bool rocket)
+            {
+                for (std::size_t i = 0; i < items.size(); ++i)
+                {
+                    if (!active[i])
+                        continue;
+                    const auto& shot = items[i];
+                    result["projectiles"].push_back({ { "rocket", rocket }, { "side", sides[i] }, { "position", shot.Position }, { "velocity", shot.Velocity }, { "ai", shot.AILaunch }, { "flag", shot.Flag } });
+                }
+            };
+            collect(pool->GrenadePool, pool->Grenades, pool->GrenadeSides, false);
+            collect(pool->RocketPool, pool->Rockets, pool->RocketSides, true);
+        }
         result["level"] = world->Level;
         result["unit"] = world->Unit;
         result["stage"] = world->Stage;

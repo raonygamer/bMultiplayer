@@ -66,11 +66,24 @@ namespace multiplayer::campaign
         count = 0;
     }
 
+    foundry::GPointer<black::CharacterSpawn> Actors::FindSpawn(const black::MissionObjects& objects, Identity key)
+    {
+        for (const auto& [list, size] : { std::pair{ objects.Spawns, objects.SpawnCount }, std::pair{ objects.OtherSpawns, objects.OtherSpawnCount } })
+        {
+            if (!list)
+                continue;
+            for (unsigned j = 0; j < size; ++j)
+                if (list[j] && list[j]->Object.Key == key)
+                    return list[j];
+        }
+        return {};
+    }
+
     void Actors::Reconcile(black::World& world, std::uint64_t now)
     {
         const auto* objects = black::MissionObjects::Get();
         auto* pool = black::CharacterPool::Get();
-        if (!pool || !objects || !objects->Spawns)
+        if (!pool || !objects || (!objects->Spawns && !objects->OtherSpawns))
             return;
         for (auto& key : retired)
             if (key != Identity{} && !Lookup(key))
@@ -93,32 +106,40 @@ namespace multiplayer::campaign
                 black::CharacterPool::Release(foundry::GPointer<black::CharacterPool>::Of(pool), control.Body);
             control = {};
         }
-        if (now < nextSpawn || !world.GunSounds || !world.GunSounds->Characters)
+        if (now < nextSpawn || !world.GunSounds)
             return;
         nextSpawn = now + 250;
+        const auto* ai = black::AIManager::Get();
+        if (!ai)
+            return;
         for (std::size_t i = 0; i < count && pool->Count < pool->Capacity; ++i)
         {
             const auto& pose = poses[i];
             if (pose.Life || pose.Health <= 0 || Find(pose.Key) || std::ranges::contains(retired, pose.Key))
                 continue;
-            for (unsigned j = 0; j < objects->SpawnCount; ++j)
+            const auto point = FindSpawn(*objects, pose.Key);
+            if (!point || !point->Definition || !point->Definition->Profile || !point->Allowed || !point->Data || !point->Record ||
+                (point->Actor && point->Actor->LifeState <= 1 && point->Actor->Object.Key == pose.Key))
+                continue;
+            const auto kind = point->Definition->Kind;
+            if (kind > black::CharacterDefinition::LastEnemy)
+                continue;
+            if (kind >= black::CharacterDefinition::FirstEnemy)
             {
-                auto point = objects->Spawns[j];
-                if (!point || point->Object.Key != pose.Key || !point->Definition || !point->Definition->Profile ||
-                    !point->Allowed || !point->Data || !point->Record || (point->Actor && point->Actor->LifeState <= 1))
-                    continue;
-                const auto kind = point->Definition->Kind;
-                if (kind > black::CharacterDefinition::LastEnemy)
-                    break;
-                if (kind >= black::CharacterDefinition::FirstEnemy)
+                const auto type = black::AIBrain::FirstEnemy + kind - black::CharacterDefinition::FirstEnemy;
+                // The pool retains old entries after a unit is released. Check
+                // the resident dictionaries before trusting its body pointer.
+                const auto shared = world.GunSounds->Characters;
+                const bool resident = std::ranges::any_of(world.Slots, [type](const black::UnitSlot& slot)
                 {
-                    const auto type = black::AIBrain::FirstEnemy + kind - black::CharacterDefinition::FirstEnemy;
-                    if (!world.GunSounds->Characters->Has(type) || !pool->Types[type].Body)
-                        break;
-                }
-                black::CharacterSpawn::Spawn(point);
-                break;
+                    return slot.State == black::UnitSlot::Ready && slot.Active && slot.Stage && slot.Stage->Models && slot.Stage->Models->Has(type);
+                });
+                if (!pool->Types[type].Body || (!resident && (!shared || !shared->Has(type))))
+                    continue;
             }
+            if (!Free(*ai))
+                return;
+            black::CharacterSpawn::Spawn(point);
         }
     }
 

@@ -1,12 +1,13 @@
 #pragma once
 
-#include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Damage.hpp>
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
+#include <multiplayer/campaign/Projectiles.hpp>
 
 namespace multiplayer::campaign
 {
-    /// Applies each authoritative death once through BLACK's normal death handler.
+    /// Coordinates ordered campaign operations after a joining guest restores the baseline.
     class WorldEvents
     {
     public:
@@ -35,24 +36,12 @@ namespace multiplayer::campaign
         }
 
     private:
-        /// @param shooter Source of the fatal hit.
-        /// @param key Name of the victim's spawn.
-        /// @param noise Native noise class.
-        /// @param part Hit part.
-        /// @param direction Incoming ray.
-        /// @param damage Fatal hit.
-        void Send(black::Character* shooter, Identity key, unsigned noise, unsigned part, const black::Vector4& direction, float damage);
-        /// @param record Validated host world event.
-        /// @param world Live mission.
-        void Apply(Bytes record, black::World& world);
-
-        API& network;                          ///< Reliable event transport.
-        Actors& actors;                        ///< Character ownership.
-        Events events;                         ///< Campaign event channel.
-        Life life;                             ///< Team recovery.
-        Outcome outcome;                       ///< Mission outcome and retry.
-        Objectives objectives;                 ///< Mission progress.
-        foundry::GPointer<black::Vector4> ray; ///< Reusable aligned title argument.
-        bool applying = false;                 ///< Reentry guard during native death playback.
+        API& network;            ///< Reliable event transport.
+        Events events;           ///< Campaign event channel.
+        Damage damage;           ///< Host decisions for AI casualties.
+        Life life;               ///< Team recovery.
+        Outcome outcome;         ///< Mission outcome and retry.
+        Projectiles projectiles; ///< Native grenades and rockets.
+        Objectives objectives;   ///< Mission progress.
     };
 }

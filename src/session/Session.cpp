@@ -218,14 +218,14 @@ namespace multiplayer::session
             if (stream == Stream::Mission && !++transfer)
                 ++transfer;
         }
-        return traffic[slot].Send(stream, data, transfer);
+        return traffic[slot].Send(stream, data, transfer, now);
     }
 
     std::size_t Session::Receive(std::uint8_t slot, Stream stream, Output output) noexcept
     {
         if (slot >= Capacity || slot == room.Local || !peers[slot].ID || ((stream == Stream::Mission || stream == Stream::NPC) && slot != 0))
             return 0;
-        return traffic[slot].Receive(stream, output);
+        return traffic[slot].Receive(stream, output, now);
     }
 
     void Session::Transmit(std::uint8_t index, Kind type, std::size_t size, Endpoint endpoint) noexcept

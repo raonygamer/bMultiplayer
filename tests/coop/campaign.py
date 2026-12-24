@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 import time
 
+from combat import launch, strikes
 from party import Party
 
 
@@ -79,6 +80,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
+    parser.add_argument("--scenario", choices=("recovery", "launch", "strike"), default="recovery")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run with Python assertions enabled")
@@ -88,11 +90,23 @@ def main():
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
         with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
             host = party.add("Host", host=True)
-            host.enter(3)
+            host.enter(0 if args.scenario == "strike" else 3)
             guest = party.add("Guest")
             guest.join()
-            rescue(host, guest)
-            outcome(host, guest)
+            if args.scenario == "recovery":
+                rescue(host, guest)
+                outcome(host, guest)
+            elif args.scenario == "strike":
+                ready(host, guest)
+                strikes(host, guest)
+            elif args.scenario == "launch":
+                ready(host, guest)
+                ally = party.add("Ally")
+                ally.join()
+                ready(host, ally)
+                launch(guest, (host, ally))
+                launch(host, (guest, ally), "BG1_GRL")
+                launch(ally, (host, guest), "BG1_RPG")
 
 
 if __name__ == "__main__":

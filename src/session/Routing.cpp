@@ -151,7 +151,7 @@ namespace multiplayer::session
         }
         case Kind::Shots:
         case Kind::World:
-            replication.Accept(type, body);
+            replication.Accept(type, body, now);
             break;
         case Kind::Mission:
         case Kind::NPC: {
@@ -202,7 +202,7 @@ namespace multiplayer::session
         Transmit(slot, Kind::State, StateSize);
         for (unsigned i = 0; i < 2; ++i)
         {
-            const auto size = replication.Outgoing[i].Pack(body);
+            const auto size = replication.Outgoing[i].Pack(body, now);
             if (!size)
                 continue;
             Write(body, 0, replication.Incoming[i].GetSequence());

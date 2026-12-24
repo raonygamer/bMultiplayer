@@ -1,0 +1,34 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+#include <cstddef>
+
+namespace multiplayer::campaign
+{
+    /// Extension of the reliable world record for thrown and fired projectiles.
+    struct Launch
+    {
+        /// Projectile class used in a BKCO launch.
+        enum class Kind : std::uint8_t
+        {
+            Launcher, ///< Grenade launcher.
+            Rocket,   ///< RPG.
+            Hand,     ///< Thrown grenade.
+        };
+
+        Kind Type;                                     ///< Native spawn path.
+        std::uint8_t Side;                             ///< Player or host-controlled AI.
+        std::uint16_t Age;                             ///< Milliseconds spent in transit queues.
+        std::array<std::uint32_t, 2> Effect;           ///< Rocket trail key or grenade flag.
+        std::array<std::array<float, 4>, 4> Transform; ///< Local axes and origin.
+        std::array<float, 4> Velocity;                 ///< Initial velocity.
+
+        /// @param shooter Snapshot of the originating player.
+        /// @param actor Original network slot, zero for the host.
+        /// @return True for a fresh launch at a plausible position by an authorized actor.
+        bool Matches(const Player& shooter, std::uint8_t actor) const noexcept;
+    };
+
+    static_assert(sizeof(Launch) == 92 && offsetof(Launch, Transform) == 12 && offsetof(Launch, Velocity) == 76);
+}
