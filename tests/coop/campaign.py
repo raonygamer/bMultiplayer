@@ -8,6 +8,7 @@ from pathlib import Path
 import time
 
 from combat import firefight, gunfire, launch, loadouts, strikes
+from lobby import lobby
 from party import Party
 from scenery import scenery
 from travel import LEVELS, checkpoint, scripts, travel
@@ -82,7 +83,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "firefight", "gunfire", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "gunfire", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -93,6 +94,9 @@ def main():
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
         with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
+            if args.scenario == "lobby":
+                lobby(party)
+                return
             host = party.add("Host", host=True)
             if args.scenario in ("scenery", "compound"):
                 scenery(party, host, args.scenario == "compound")

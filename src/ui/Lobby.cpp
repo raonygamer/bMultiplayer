@@ -211,11 +211,24 @@ namespace multiplayer::ui
             SetValue(current == Page::Host ? 1 : 2, lobby.Error, true);
             break;
         }
-        case Page::Browse:
-            SetValue(1, servers.empty() ? "NO GAMES" : std::to_string(servers.size()), true);
+        case Page::Browse: {
+            const auto live = lobby.Network.GetOffers();
+            SetValue(1, live.empty() ? "NO GAMES" : std::to_string(live.size()), true);
+            // Keep the address under the cursor fixed until an explicit refresh.
             for (std::size_t i = 0; i < servers.size(); ++i)
-                SetValue(i + 2, servers[i].Full ? "FULL" : servers[i].Address.data(), !servers[i].Full);
+            {
+                const auto& server = servers[i];
+                const auto match = std::ranges::find_if(live, [&](const Offer& offer)
+                {
+                    return offer.Address == server.Address && offer.Port == server.Port && offer.Name == server.Name;
+                });
+                if (match == live.end())
+                    SetValue(i + 2, "OFFLINE", false);
+                else
+                    SetValue(i + 2, match->Full ? "FULL" : server.Address.data(), !match->Full);
+            }
             break;
+        }
         case Page::Room: {
             const bool hosting = room.Mode == Role::Host;
             const unsigned base = hosting ? 2 : 1;
@@ -223,7 +236,7 @@ namespace multiplayer::ui
                                                                         : room.Local == Unassigned ? "CONNECTING"
                                                                                                    : "WAITING FOR HOST",
                      false);
-            SetValue(base - 1, std::format("{} / {}", std::popcount(room.Members), Capacity), false);
+            SetValue(base - 1, std::format("{} / {}", std::popcount(room.Members), Capacity), true);
             for (std::uint8_t i = 0; i < Capacity; ++i)
             {
                 const auto* peer = lobby.Network.GetPlayer(i);

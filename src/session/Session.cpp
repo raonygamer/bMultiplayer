@@ -72,7 +72,7 @@ namespace multiplayer::session
         return { offers.data(), offerCount };
     }
 
-    void Session::RecordOffer(Endpoint from, Bytes body) noexcept
+    void Session::RecordOffer(Endpoint from, std::uint32_t id, Bytes body) noexcept
     {
         if (from.Port != server.Port || std::memcmp(body.data(), identity.data(), 40) || body[104] > 1)
             return;
@@ -89,15 +89,19 @@ namespace multiplayer::session
         for (unsigned i = 0; i < 63 && body[40 + i]; ++i)
             entry.Name[i] = body[40 + i] >= 32 ? static_cast<char>(body[40 + i]) : ' ';
         for (std::size_t i = 0; i < offerCount; ++i)
-            if (offers[i].Address == entry.Address)
+            if (sources[i].ID == id || offers[i].Address == entry.Address)
             {
-                seen[i] = now;
+                // A wildcard host also answers loopback. Keep the first working
+                // address stable unless it misses two discovery rounds.
+                if (offers[i].Address != entry.Address && now - sources[i].Seen <= 1000)
+                    return;
+                sources[i] = { id, now };
                 offers[i] = entry;
                 return;
             }
         if (offerCount < offers.size())
         {
-            seen[offerCount] = now;
+            sources[offerCount] = { id, now };
             offers[offerCount++] = entry;
         }
     }

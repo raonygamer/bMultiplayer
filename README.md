@@ -32,7 +32,7 @@ The host runs AI. Guests drive corresponding native actors from 30 Hz snapshots 
 
 ## Live campaign tests
 
-Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. It copies an existing player profile, uses private displays and binds both games to loopback.
+Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. It copies an existing player profile, uses private displays and defaults to loopback. The opt-in `--scenario lobby` test exercises the real title, LAN browser, direct address editor, leave, rejoin and mission selection. Run it alone on an isolated network with port 45410 free. It binds the host to all interfaces and broadcasts like a player hosting from the menu. It needs a profile with a mission to continue.
 
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
@@ -43,7 +43,7 @@ The second command also loads the local Gameplay+ multiplayer branch. The defaul
 
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.12`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.13`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 

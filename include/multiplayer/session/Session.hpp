@@ -70,9 +70,17 @@ namespace multiplayer::session
             std::array<std::uint8_t, protocol::MaxValue> Data = {}; ///< Payload owned by the room.
         };
 
+        /// Host identity is shared by replies from different network interfaces.
+        struct Advertisement
+        {
+            std::uint32_t ID = 0;   ///< Hosting incarnation.
+            std::uint64_t Seen = 0; ///< Last reply on the selected interface.
+        };
+
         /// @param from Physical sender.
+        /// @param id Hosting incarnation.
         /// @param body Validated offer payload.
-        void RecordOffer(platform::Endpoint from, Bytes body) noexcept;
+        void RecordOffer(platform::Endpoint from, std::uint32_t id, Bytes body) noexcept;
         /// @param index Participant whose lifetime ended.
         void Clear(std::uint8_t index) noexcept;
         /// Forgets peer identities and snapshots.
@@ -96,7 +104,7 @@ namespace multiplayer::session
         Value* Find(std::uint32_t channel) noexcept;
 
         std::array<Offer, 32> offers = {};            ///< Deduplicated LAN responses.
-        std::array<std::uint64_t, 32> seen = {};      ///< Discovery timestamps in offer order.
+        std::array<Advertisement, 32> sources = {};   ///< Discovery metadata in offer order.
         std::size_t offerCount = 0;                   ///< Occupied entries.
         std::string_view identity;                    ///< Revision used by Hello.
         platform::Socket socket;                      ///< Open only in an active room.

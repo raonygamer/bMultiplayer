@@ -18,7 +18,7 @@ namespace multiplayer::session
         if (room.Mode == Role::Discover)
         {
             if (type == Kind::Offer)
-                RecordOffer(from, body);
+                RecordOffer(from, header.Session, body);
             return;
         }
         const std::uint8_t source = header.Route & 15;
@@ -261,10 +261,10 @@ namespace multiplayer::session
         if (room.Mode == Role::Discover)
         {
             for (auto i = offerCount; i > 0; --i)
-                if (now - seen[i - 1] > 2000)
+                if (now - sources[i - 1].Seen > 2000)
                 {
                     --offerCount;
-                    seen[i - 1] = seen[offerCount];
+                    sources[i - 1] = sources[offerCount];
                     offers[i - 1] = offers[offerCount];
                 }
         }

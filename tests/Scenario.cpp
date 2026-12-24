@@ -28,6 +28,14 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.Local }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "lobby")
+        {
+            result["port"] = room.Port;
+            result["offers"] = JSON::array();
+            for (const auto& offer : service.GetOffers())
+                result["offers"].push_back({ { "address", offer.Address.data() }, { "name", offer.Name.data() }, { "full", offer.Full } });
+            return result;
+        }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
         if (action == "stop")
