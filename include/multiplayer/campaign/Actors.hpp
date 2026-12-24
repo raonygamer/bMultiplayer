@@ -188,7 +188,7 @@ namespace multiplayer::campaign
         using Palette = std::array<black::MuzzleTransform, Joints>;           ///< One skinning buffer.
         std::array<foundry::GPointer<Palette>, Capacity> palettes = {};       ///< Two render poses per pistol user on the title heap.
 
-        std::bitset<256> requested = {}; ///< Donor model lookups attempted during this mission.
+        std::bitset<256> requested = {}; ///< Weapon resources requested in this mission.
 
         /// Host animation state indexed by brain slot. Keys change on slot reuse.
         struct Wound

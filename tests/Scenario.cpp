@@ -5,7 +5,13 @@
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
+#include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
+#include <foundry/debug/MissionTools.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
+
+#include <bjit/hook/Manager.hpp>
 #include <foundry/black/AI.hpp>
 #include <foundry/black/AreaTrigger.hpp>
 #include <foundry/black/Collision.hpp>
@@ -240,7 +246,7 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "actors" || action == "strike")
+        if (action == "actors" || action == "strike" || action == "arm" || action == "report")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
@@ -279,6 +285,25 @@ namespace multiplayer::tests
                     auto& actor = *character;
                     const auto id = actor.Object.ID();
                     const auto partner = PartnerSlot(actor.Object.Key);
+                    if (action == "arm" && id && id == target && partner == Unassigned)
+                    {
+                        const auto name = ResourceKey::Encode(request.Arguments.value("weapon", ""));
+                        const auto* database = WeaponDatabase::Get();
+                        if (database && database->Table && name)
+                            for (unsigned i = 0; i < database->Table->Count; ++i)
+                                if (const auto* definition = database->Definition(i); definition && definition->Name == *name)
+                                    return { { "armed", foundry::GetRuntime().GetMissionTools().GetEnemies().Arm(brain.Index, i) } };
+                        return { { "armed", false } };
+                    }
+                    if (action == "report" && id && id == target)
+                    {
+                        const auto held = actor.Carried.Weapon;
+                        const auto channel = held && held->Primary ? held->Primary->Sound : nullptr;
+                        if (!channel || !channel->Claimed || !channel->Definition || !held->Definition || !held->Definition->Optics || !WeaponSound::Fire)
+                            return { { "fired", false } };
+                        WeaponSound::Fire(channel, GPointer<const Vector4>::Of(&actor.Position), held->Definition->Optics->Player.ShotInterval);
+                        return { { "fired", true } };
+                    }
                     if (action == "strike" && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy)
                     {
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
@@ -305,6 +330,14 @@ namespace multiplayer::tests
                             sample["claimed"] = weapon->Primary->Sound->Claimed;
                             sample["voice"] = weapon->Primary->Sound->Definition.GetAddress();
                             sample["phase"] = weapon->Primary->Sound->State;
+                            const auto sound = weapon->Primary->Sound;
+                            const auto gun = foundry::GetRuntime().GetMissionTools().GetWeapons().GetWeapon(sound->Definition.As<const GunVoice>());
+                            sample["voice_weapon"] = gun ? ResourceKey::Decode(gun) : "";
+                            const auto& calls = playback[sound.GetAddress()];
+                            sample["attempted"] = calls.Attempts;
+                            sample["audible"] = calls.Accepted;
+                            sample["sample"] = calls.Sample ? ResourceKey::Decode(calls.Sample) : "";
+                            sample["gain"] = calls.Gain;
                         }
                         sample["weapon_state"] = weapon->State;
                         sample["animation"] = partner < Capacity ? gestures[partner].Current : actor.FireRequest;
@@ -498,6 +531,25 @@ namespace multiplayer::tests
             if (pool->Lifetime != before)
                 ++tracers;
         });
+        // After the positional Play call, ESP points at the saved WeaponSound
+        // from ESI. The request is still on the stack at ESP+0x20 (0x14AFD5).
+        constexpr foundry::game::CodeSite Played[] = { { { 0x0014B05B }, "5E 8B E5 5D C2 0C 00" } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "positional shot results", Played))
+            hooks.HookInstruction(Played[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                using bjit::guest::Register;
+                const auto stack = cpu.GetRegister(Register::ESP);
+                const auto sound = bjit::guest::Load<std::uint32_t>(stack);
+                auto& calls = playback[sound];
+                ++calls.Attempts;
+                const GPointer<const PlayRequest> request(stack + 0x20);
+                calls.Gain = request->Gain;
+                if ((cpu.GetRegister(Register::EAX) & 255u) && request->Sample && request->Sample->Data && request->Gain > 0.f)
+                {
+                    calls.Sample = request->Sample->Key;
+                    ++calls.Accepted;
+                }
+            });
         hooks.HookFunction(WeaponSound::Fire, [this](auto& original, GPointer<WeaponSound> sound, GPointer<const Vector4> origin, float interval)
         {
             original(sound, origin, interval);

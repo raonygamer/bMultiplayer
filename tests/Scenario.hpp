@@ -5,6 +5,7 @@
 #include <foundry/debug/http/ModCommand.hpp>
 #include <foundry/events/EventBus.hpp>
 
+#include <map>
 #include <string>
 
 /// Integration testing on a private pair of game instances.
@@ -37,6 +38,17 @@ namespace multiplayer::tests
         };
 
         std::array<GripSample, Capacity> grips{}; ///< Most recent partner draw.
+
+        /// Positional play calls at the return from SoundChannel::Play.
+        struct Playback
+        {
+            std::uint32_t Attempts = 0; ///< Requests made by this voice slot.
+            std::uint32_t Accepted = 0; ///< Successful non-muted play calls.
+            std::uint64_t Sample = 0;   ///< Last wave key.
+            float Gain = 0.f;           ///< Last request's gain.
+        };
+
+        std::map<std::uint32_t, Playback> playback; ///< Per-slot counts, observed only in scenario builds.
 
         /// Tracks one-frame requests even between debugger polls.
         struct GestureSample

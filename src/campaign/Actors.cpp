@@ -378,14 +378,14 @@ namespace multiplayer::campaign
             return;
         const auto name = entry->Name;
         state.Action = 0;
-        Character::SetWeaponModel(state.Body, name);
-        if (!attachments->Weapon && !requested.test(weapon))
+        // Models and voices live in different dictionaries. A level can
+        // contain a pickup without a matching AI voice (e.g. Veblensk's M249).
+        if (!requested.test(weapon))
         {
             requested.set(weapon);
-            // A source can supply the held model even if it lacks the pickup or sound.
             foundry::GetRuntime().GetMissionTools().GetWeapons().Require(name);
-            Character::SetWeaponModel(state.Body, name);
         }
+        Character::SetWeaponModel(state.Body, name);
         state.Model = attachments->Weapon;
         state.Sidearm = name == *black::ResourceKey::Encode("BG1_PST") || name == *black::ResourceKey::Encode("BG1_GK1") || name == *black::ResourceKey::Encode("BG1_MGN");
         if (state.Model && state.Sidearm)
