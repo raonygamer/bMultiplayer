@@ -327,6 +327,11 @@ namespace multiplayer::tests
             body.Health = 0;
             LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
         }
+        else if (action == "health_pack" && body.LifeState == Character::Alive)
+        {
+            if (!body.HealthPacks && !Character::TakeHealthPack(GPointer<Character>::Of(&body)))
+                return { { "error", "could not take a health pack" } };
+        }
         else if (action == "complete")
             GameState::Complete(GPointer<GameState>::Of(&game->MissionState), 0);
         else if (action == "fail")
@@ -354,6 +359,7 @@ namespace multiplayer::tests
         result["stage"] = world->Stage;
         result["state"] = body.LifeState;
         result["health"] = body.Health;
+        result["health_packs"] = body.HealthPacks;
         if (auto weapon = body.Carried.Weapon; weapon && weapon->Primary)
         {
             result["weapon_state"] = weapon->State;

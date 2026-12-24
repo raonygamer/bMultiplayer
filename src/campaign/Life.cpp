@@ -50,7 +50,7 @@ namespace multiplayer::campaign
 
     Life::Life(API& service, Travel& travel) :
         network(service),
-        binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("H"), -1 }),
+        binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }),
         rally(service, travel)
     {
         binding.SetActive(false);

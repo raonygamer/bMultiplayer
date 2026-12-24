@@ -23,6 +23,16 @@ def regroup(host, guest):
     guest.wait(lambda: facing(guest, host), "face the host after the first landing", 5)
     for client, other in ((guest, host), (host, guest)):
         before = client.lines().count("multiplayer: regrouped ")
+        # Mod actions consume a key on press, even before their hold completes.
+        # H must still reach BLACK while a teammate is available for regroup.
+        assert client.call("player", action="health", fraction=.35)["ok"]
+        wounded = client.probe("health_pack")
+        assert wounded["health_packs"] > 0
+        press(client, "h")
+        client.wait(lambda: client.probe()["health_packs"] == wounded["health_packs"] - 1,
+                    "spend one health pack with H while regroup is available", 4)
+        assert client.probe()["health"] > wounded["health"]
+        assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
         assert not facing(client, other)
         press(client, "Escape")
@@ -34,9 +44,9 @@ def regroup(host, guest):
         client.wait(lambda: not client.probe()["paused"] and facing(client, other),
                     "face the teammate after resuming", 5)
         before = client.lines().count("multiplayer: regrouped ")
-        key = "j" if client is guest else "h"
+        key = "k" if client is guest else "j"
         if client is guest:
-            client.key("h", 1.25)  # The guest has moved the action to J.
+            client.key("j", 1.25)  # The guest has moved the action to K.
         client.key(key, .55)
         assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
