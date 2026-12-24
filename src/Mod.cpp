@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Combat.hpp>
+#include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
@@ -108,8 +109,11 @@ namespace multiplayer
                 const bool sample = Network.IsSampleDue(now);
                 if (sample)
                     local = sampler.Sample();
+                if (Pause.HasMenu() || Pause.IsLocked())
+                    local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
                 Network.BeginFrame(now, local);
+                Pause.Update(Network, local);
                 Missions.Update(Network, local, now);
                 lobby.Update();
                 Characters.Update(local, now, sample);
@@ -123,12 +127,13 @@ namespace multiplayer
                 const auto* game = black::Game::Get();
                 const bool connected = room.Local < Capacity && (room.Members != (1u << room.Local) || local.Down);
                 const bool retrying = room.Mode == Role::Guest && room.Local == Unassigned;
-                const bool visible = (connected || retrying) && local.Ready &&
+                const bool playing = (connected || retrying) && local.Ready &&
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
+                const bool visible = !Pause.HasMenu() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
-                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters);
+                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause);
                 else if (hud && !visible)
                 {
                     scenes.Remove(*hud);
@@ -146,6 +151,7 @@ namespace multiplayer
             std::unique_ptr<foundry::I18n::Source> texts; ///< Owned until all lobby and input callbacks are gone.
 
         public:
+            campaign::Pause Pause;                                       ///< Host simulation lock and guest menus.
             campaign::Progression Missions;                              ///< Guest mission transitions.
             session::Session Network;                                    ///< Shared service.
             campaign::Actors Characters{ Network };                      ///< Native partner and AI controllers.
@@ -184,7 +190,7 @@ namespace multiplayer
             // reach BLACK after the campaign hooks have run.
             campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
 #endif
-            if (!campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;

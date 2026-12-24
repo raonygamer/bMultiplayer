@@ -389,30 +389,59 @@ def firefight(host, guest):
 
 
 def paused_shots(host, guest):
-    """Keep transport live while stopping remote simulation, then resume without a burst."""
+    """A guest menu consumes local input. A host pause actually stops the team."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-    for viewer, shooter in ((host, guest), (guest, host)):
-        viewer.key("Escape")
-        viewer.wait(lambda: viewer.probe()["paused"], "stop the world", 5)
-        time.sleep(.55)
+    host.look(0, .6)
+    guest.look(1.6, .4)
+
+    def live_fire(shooter, viewer):
         baseline = viewer.probe("gunfire")
         before = shooter.probe()["rounds"]
-        shooter.key("Mouse1", .48)
-        time.sleep(.7)
-        assert shooter.probe()["rounds"] < before
-        assert viewer.probe("gunfire") == baseline
-        viewer.key("Escape")
-        viewer.wait(lambda: viewer.probe()["control"], "resume the world", 7)
+        shooter.key("Mouse1", .42)
         time.sleep(.6)
-        assert viewer.probe("gunfire") == baseline
-        before = shooter.probe()["rounds"]
-        shooter.key("Mouse1", .48)
-        time.sleep(.7)
-        shots = before - shooter.probe()["rounds"]
+        fired = before - shooter.probe()["rounds"]
         counts = viewer.probe("gunfire")
-        assert 0 < shots == counts["sounds"] - baseline["sounds"] == counts["flashes"] - baseline["flashes"]
-        assert counts["noises"] - baseline["noises"] == (shots if viewer is host else 0)
-        print(f"{viewer.name} skipped paused shots and replayed {shots} fresh shots", flush=True)
+        assert 0 < fired == counts["sounds"] - baseline["sounds"] == counts["flashes"] - baseline["flashes"], counts
+
+    def menu(opened):
+        guest.key("Escape")
+        guest.wait(lambda: (guest.call("pages").get("current") == "PauseMenu") == opened, "toggle private menu", 6)
+        time.sleep(.6)
+
+    def lock(paused):
+        host.key("Escape")
+        for peer in (host, guest):
+            peer.wait(lambda: bool(peer.probe()["paused"]) == paused, f"host pause {paused}", 6)
+        time.sleep(.55)
+
+    menu(True)
+    before = guest.probe()
+    live_fire(host, guest)
+    guest.key("w", .55)
+    after = guest.probe()
+    assert not after["paused"] and after["world_time"] > before["world_time"] + .5
+    assert math.dist(after["position"][:3], before["position"][:3]) < .05
+    assert guest.call("pages").get("current") == "PauseMenu"
+    menu(False)
+    print("Guest menu stayed live, relayed host shots and blocked movement", flush=True)
+    for nested in (False, True):
+        if nested:
+            menu(True)
+        lock(True)
+        start = [c.probe() for c in (host, guest)]
+        baseline = host.probe("gunfire")
+        guest.key("Escape")
+        guest.key("w", .4)
+        guest.key("Mouse1", .36)
+        time.sleep(.4)
+        for client, previous in zip((host, guest), start):
+            now = client.probe()
+            assert now["paused"] and now["world_time"] == previous["world_time"], now
+            assert now["rounds"] == previous["rounds"]
+        lock(False)
+        assert host.probe("gunfire") == baseline
+        live_fire(guest, host)
+        print(f"Host lock held, resume restored live fire, prior menu {nested}", flush=True)
 
 
 def gestures(host, guest):

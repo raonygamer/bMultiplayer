@@ -102,7 +102,8 @@ namespace multiplayer::ui
         }
     }
 
-    HUD::HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters) :
+    HUD::HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock) :
+        pause(clock),
         network(service),
         actors(characters),
         life(recovery)
@@ -114,6 +115,11 @@ namespace multiplayer::ui
 
     void HUD::Draw(Painter& painter, const FrameTime& time)
     {
+        if (pause.IsLocked())
+        {
+            helping = {};
+            return Prompt(painter, "PAUSED BY HOST");
+        }
         const auto room = network.GetRoom();
         if (room.Mode == Role::Guest && room.Local == Unassigned)
         {

@@ -416,6 +416,7 @@ namespace multiplayer::tests
         result["spectating"] = campaign.GetLife().Watching();
         result["rescue"] = campaign.GetLife().Progress();
         result["paused"] = game->Paused;
+        result["world_time"] = world->Timer.Time;
         result["flags"] = game->MissionState.Flags;
         result["step"] = game->MissionState.Step;
         result["failed"] = game->MissionState.Phase.Get() == &game->Failed;

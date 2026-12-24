@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 
 #include <foundry/ui/scene/Scene.hpp>
@@ -15,13 +16,15 @@ namespace multiplayer::ui
         /// @param service Current mission samples.
         /// @param recovery Local downed player and camera state.
         /// @param characters Remote simulation availability.
-        HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters);
+        /// @param pause State of the host's mission clock.
+        HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& pause);
 
     private:
         /// @param painter Game canvas recorder.
         /// @param time Local scene clock.
         void Draw(foundry::ui::scene::Painter& painter, const foundry::ui::scene::FrameTime& time) override;
 
+        const campaign::Pause& pause;                        ///< Shared mission pause.
         const API& network;                                  ///< Borrowed while the campaign is active.
         const campaign::Actors& actors;                      ///< Current host stream.
         const campaign::Life& life;                          ///< Local revive and spectate state.

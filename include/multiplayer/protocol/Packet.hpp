@@ -25,6 +25,7 @@ namespace multiplayer::protocol
     inline constexpr std::uint32_t CrossingChannel = 0x43525353; ///< CRSS, optional one-shot area crossing format.
     inline constexpr std::uint32_t GrenadeChannel = 0x47524E44;  ///< GRND, host grenade impact support.
     inline constexpr std::uint32_t LoadoutChannel = 0x52414547;  ///< GEAR, weapons assigned to mission characters.
+    inline constexpr std::uint32_t PauseChannel = 0x53554150;    ///< PAUS, host pause keyed to the current attempt.
     inline constexpr std::uint32_t Magic = 0x4F434B42;           ///< BKCO on the wire.
     inline constexpr std::uint16_t Version = 19;                 ///< Includes equipped weapon.
     using Buffer = std::array<std::uint8_t, DatagramSize>;       ///< Reusable wire storage.

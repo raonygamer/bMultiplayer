@@ -167,6 +167,8 @@ namespace multiplayer::session
             return &values[ModChannels + 4];
         if (channel == LoadoutChannel)
             return &values[ModChannels + 5];
+        if (channel == PauseChannel)
+            return &values[ModChannels + 6];
         Value* empty = nullptr;
         for (auto& value : std::span(values).first(ModChannels))
         {

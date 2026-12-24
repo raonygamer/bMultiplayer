@@ -16,6 +16,8 @@ Import the resulting bmultiplayer .bmod through MODS. With no configuration it s
 
 The lobby starts with your operator name. Edit **CALLSIGN** to change it for this session. The title demo stays off while this menu is open. If players share a callsign, both the roster and mission markers add their seat numbers. Guests appear beside the host or on a clear part of the host’s trail, facing their teammate. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. In play, hold **J** or both stick clicks for one second. Rebind **REGROUP (HOLD)** in the keyboard or controller options. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. One hold can revive several teammates in reach. Each helper has independent progress, so stepping away only cancels your own hold. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry. Quitting as a guest leaves the party. When the host quits a mission, everyone returns to the room. After a win the host sends the final objective totals before each player finishes the normal results and save screens. Personal statistics stay local. The host can choose the next mission while the guests finish saving.
 
+The host's pause stops the mission for the entire squad. Guests see **PAUSED BY HOST** until the host resumes. A guest's own pause menu leaves the mission running. Other players and enemies can still move and shoot while you use it.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json
@@ -103,7 +105,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
-| `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check that paused games skip stale shots. |
+| `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
