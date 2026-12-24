@@ -60,7 +60,20 @@ namespace multiplayer::campaign
         /// @param reach Native distance to the first impact.
         static void Trace(Replay& block, float reach);
 
-        std::array<Binding, Capacity> voices = {}; ///< Bind only when the model or weapon changes.
+        /// Replays belong to an individual participant in one load, even when a slot is reassigned.
+        struct Shooter
+        {
+            foundry::GPointer<Replay> Block = {}; ///< Lazily allocated once for this slot.
+            Binding Voice = {};                   ///< Current partner weapon binding.
+            std::uint32_t Participant = 0;        ///< Session identity or zero when vacant.
+            std::uint8_t Load = 0;                ///< Shooter's mission epoch.
+
+            /// Drops in-flight shots and borrowed sound state on departure or reload.
+            void Reset();
+        };
+
+        /// Drains shots and advances live pellets once per native simulation step.
+        void Advance();
 
         /// @param slot Shooter.
         /// @param shot Validated trigger pull.
@@ -72,15 +85,14 @@ namespace multiplayer::campaign
         /// Forwards the current pull to members of this level.
         void Send();
 
-        API& network;                                            ///< Borrowed title-thread session.
-        Actors& actors;                                          ///< Native body ownership.
-        std::array<foundry::GPointer<Replay>, Capacity> pools{}; ///< Lazily allocated for each remote shooter.
-        std::array<std::uint8_t, Capacity> epochs{};             ///< Detect remote restarts.
-        Shot pending{};                                          ///< Pellets captured during a local fire call.
-        std::uint32_t clock = 0;                                 ///< Timestamp of the current frame.
-        std::uint8_t load = 0;                                   ///< Local mission epoch.
-        std::uint8_t source = Unassigned;                        ///< Shooter while stepping a remote projectile.
-        bool enabled = false;                                    ///< Active only with other peers in a mission.
-        bool capturing = false;                                  ///< Inside local primary fire.
+        API& network;                                ///< Borrowed title-thread session.
+        Actors& actors;                              ///< Native body ownership.
+        std::array<Shooter, Capacity> shooters = {}; ///< Reusable state for remote shooters.
+        Shot pending{};                              ///< Pellets captured during a local fire call.
+        std::uint32_t clock = 0;                     ///< Timestamp of the current frame.
+        std::uint8_t load = 0;                       ///< Local mission epoch.
+        std::uint8_t source = Unassigned;            ///< Shooter while stepping a remote projectile.
+        bool enabled = false;                        ///< Active only with other peers in a mission.
+        bool capturing = false;                      ///< Inside local primary fire.
     };
 }

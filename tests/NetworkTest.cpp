@@ -282,6 +282,37 @@ namespace
         REQUIRE(!sender.Send(Stream::World, event, 0));
     }
 
+    /// Expiring shots during a local pause preserves confirmations, fresh shots and world events.
+    void TestPausedShots()
+    {
+        session::Replication sender;
+        session::Replication receiver;
+        Buffer packet = {};
+        std::array<std::uint8_t, 60> shot = {};
+        shot[7] = 1;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            shot[4] = i;
+            REQUIRE(sender.Send(Stream::Shots, shot, 0));
+            receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing[0].Pack(packet)), 500 + i);
+            sender.Acknowledge(receiver.GetReceipts());
+        }
+        REQUIRE(receiver.Receive(Stream::Shots, {}, 751) == shot.size());
+        REQUIRE(receiver.Receive(Stream::Shots, shot, 751) == shot.size() && shot[4] == 1);
+        REQUIRE(receiver.Receive(Stream::Shots, shot, 753) == 0);
+        REQUIRE(receiver.GetReceipts().Shots == 3);
+        REQUIRE(sender.Send(Stream::Shots, shot, 0));
+        receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing[0].Pack(packet)), 900);
+        REQUIRE(receiver.Receive(Stream::Shots, shot, 901) == shot.size());
+        REQUIRE(receiver.GetReceipts().Shots == 4);
+
+        std::array<std::uint8_t, 42> event = {};
+        event[4] = 1;
+        REQUIRE(sender.Send(Stream::World, event, 0));
+        receiver.Accept(Kind::World, Bytes(packet).first(sender.Outgoing[1].Pack(packet)), 500);
+        REQUIRE(receiver.Receive(Stream::World, event, 9000) == event.size());
+    }
+
     /// Exercises packet loss, reordering, duplicate suppression and backpressure.
     void TestDelivery()
     {
@@ -514,6 +545,7 @@ int main()
     TestLaunch();
     TestAge();
     TestDelivery();
+    TestPausedShots();
     TestVolume();
     TestWorldWindow();
     TestDiscovery();

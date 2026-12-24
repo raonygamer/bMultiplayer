@@ -74,7 +74,7 @@ namespace multiplayer::campaign
         const auto sound = weapon && weapon->Primary ? weapon->Primary->Sound : nullptr;
         if (sound && sound->Claimed && WeaponSound::Fire)
         {
-            auto& bound = voices[slot];
+            auto& bound = shooters[slot].Voice;
             if (bound.Name != entry.Name || bound.Sound != sound || bound.Definition != sound->Definition.GetAddress())
             {
                 Bind(sound, entry, partner->Brain->Type);

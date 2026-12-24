@@ -62,8 +62,13 @@ namespace multiplayer::session
         return output[4] ? size : 0;
     }
 
-    std::size_t Records::Take(Output output, std::uint64_t now) noexcept
+    std::size_t Records::Take(Output output, std::uint64_t now, std::uint64_t earliest) noexcept
     {
+        while (count && entries[first].Queued < earliest)
+        {
+            first = (first + 1) % entries.size();
+            --count;
+        }
         if (!count)
             return 0;
         const auto& record = entries[first];
@@ -204,7 +209,11 @@ namespace multiplayer::session
         }
         if (stream != Stream::Shots && stream != Stream::World)
             return 0;
-        return Incoming[static_cast<unsigned>(stream)].Take(output, now);
+        // A pause must not release a backlog of gunfire on the first world step.
+        // Age shots on this clock, independently of the sender's clock and retries.
+        constexpr std::uint64_t ShotLifetime = 250;
+        const auto earliest = stream == Stream::Shots && now > ShotLifetime ? now - ShotLifetime : 0;
+        return Incoming[static_cast<unsigned>(stream)].Take(output, now, earliest);
     }
 
     void Replication::Accept(Kind type, Bytes body, std::uint64_t now) noexcept

@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, firefight, gunfire, launch, loadouts, pressure, strikes
+from combat import contact, firefight, gunfire, launch, loadouts, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
 from lobby import lobby
@@ -88,7 +88,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "contact", "pressure", "gunfire", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -151,6 +151,9 @@ def main():
             elif args.scenario == "scripts":
                 ready(host, guest)
                 scripts(host, guest)
+            elif args.scenario == "pause":
+                ready(host, guest)
+                paused_shots(host, guest)
             elif args.scenario == "loadouts":
                 ready(host, guest)
                 loadouts(host, guest)

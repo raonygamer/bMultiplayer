@@ -24,8 +24,9 @@ namespace multiplayer::session
         std::size_t Pack(protocol::Output output, std::uint64_t now = 0) const noexcept;
         /// @param output Destination without the sequence field.
         /// @param now Monotonic delivery time.
+        /// @param earliest Discard records queued before this local timestamp, keeping the stream sequence.
         /// @return Required byte count, consuming only if the record fits.
-        std::size_t Take(protocol::Output output, std::uint64_t now = 0) noexcept;
+        std::size_t Take(protocol::Output output, std::uint64_t now = 0, std::uint64_t earliest = 0) noexcept;
 
         /// @return Number of additional records that can be accepted.
         std::size_t Available() const noexcept

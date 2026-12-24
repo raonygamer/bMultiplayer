@@ -202,6 +202,33 @@ def firefight(host, guest):
     print("Guest fired live rounds and removed the same enemy on both instances", flush=True)
 
 
+def paused_shots(host, guest):
+    """Keep transport live while stopping remote simulation, then resume without a burst."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for viewer, shooter in ((host, guest), (guest, host)):
+        viewer.key("Escape")
+        viewer.wait(lambda: viewer.probe()["paused"], "stop the world", 5)
+        time.sleep(.55)
+        baseline = viewer.probe("gunfire")
+        before = shooter.probe()["rounds"]
+        shooter.key("Mouse1", .48)
+        time.sleep(.7)
+        assert shooter.probe()["rounds"] < before
+        assert viewer.probe("gunfire") == baseline
+        viewer.key("Escape")
+        viewer.wait(lambda: viewer.probe()["control"], "resume the world", 7)
+        time.sleep(.6)
+        assert viewer.probe("gunfire") == baseline
+        before = shooter.probe()["rounds"]
+        shooter.key("Mouse1", .48)
+        time.sleep(.7)
+        shots = before - shooter.probe()["rounds"]
+        counts = viewer.probe("gunfire")
+        assert 0 < shots == counts["sounds"] - baseline["sounds"] == counts["flashes"] - baseline["flashes"]
+        assert counts["noises"] - baseline["noises"] == (shots if viewer is host else 0)
+        print(f"{viewer.name} skipped paused shots and replayed {shots} fresh shots", flush=True)
+
+
 def gunfire(host, guest, ally):
     """Count accepted world effects, claimed partner voices and AI notices on three titles."""
     party = host, guest, ally

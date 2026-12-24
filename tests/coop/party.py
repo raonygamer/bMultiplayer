@@ -166,7 +166,13 @@ class Client:
 
     def call(self, command, **args):
         try:
-            code, data = self.party.request(self.port, command, args)
+            # The debugger explicitly cancels an unclaimed job after 300 ms. During
+            # startup a busy title can miss that window. Never repeat a dispatched job.
+            for attempt in range(6):
+                code, data = self.party.request(self.port, command, args)
+                if code != 503 or data != {"error": "title unavailable, command cancelled"}:
+                    break
+                time.sleep(.05)
         except (OSError, ValueError) as error:
             return {"error": str(error)}
         return data if code == 200 else {"error": f"{code} {data}"}
@@ -196,7 +202,7 @@ class Client:
         result = self.call("scenario", level=level, unit=unit, difficulty=difficulty,
                            ignore=True, invulnerable=True, restart=True)
         if "error" in result:
-            raise RuntimeError(result)
+            raise RuntimeError(f"{self.name} failed to enter {level}/{unit} {result}\n{self.lines()[-1400:]}")
         self.wait(lambda: self.call("mission").get("scenario", {}).get("step") == "ready", "start mission", 75)
 
     def boot(self):

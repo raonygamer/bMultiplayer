@@ -27,7 +27,7 @@ namespace multiplayer::campaign
 
     bool Combat::Install(foundry::HookGroup& hooks)
     {
-        if (!BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current || !Character::TakeDamage)
+        if (!BulletPool::Update || !BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current || !Character::TakeDamage)
             return false;
         if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner bullet trace", { &CharacterRay, 1 }))
             return false;
@@ -44,6 +44,12 @@ namespace multiplayer::campaign
                 if (!*ignored)
                     *ignored = GPointer<Character>::Of(partner);
             }
+        });
+        hooks.HookFunction(BulletPool::Update, [this](auto& original, GPointer<BulletPool> pool)
+        {
+            if (enabled)
+                Advance();
+            original(pool);
         });
         hooks.HookFunction(FireMode::Fire, [this](auto& original, GPointer<FireMode> gun)
         {
@@ -121,7 +127,7 @@ namespace multiplayer::campaign
         const auto* entry = database ? database->Definition(shot.Type) : nullptr;
         if (!entry || !entry->Optics || entry->Name != std::bit_cast<std::uint64_t>(shot.Name) || shot.Count > std::max(1, entry->Optics->Player.Pellets))
             return;
-        auto& block = pools[slot];
+        auto& block = shooters[slot].Block;
         if (!block)
         {
             const auto raw = foundry::GAllocator::Allocate(sizeof(Replay) + 15);
@@ -169,7 +175,7 @@ namespace multiplayer::campaign
 
     void Combat::Step(std::uint8_t slot, World& world)
     {
-        auto block = pools[slot];
+        auto block = shooters[slot].Block;
         if (!block || world.Timer.Delta <= 0)
             return;
         for (auto& bullet : block->Pool.Shots)
@@ -185,29 +191,49 @@ namespace multiplayer::campaign
         auto* world = sample.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
         const bool play = world && world->LoadState == UnitSlot::Ready && room.Local < Capacity && std::popcount(room.Members) > 1;
         if (enabled && (!play || load != sample.Load))
-        {
-            voices = {};
-            for (auto block : pools)
-                if (block)
-                    block->Pool = {};
-        }
+            for (auto& shooter : shooters)
+                shooter.Reset();
         enabled = play;
-        if (!play || world->Transition)
-            return;
         load = sample.Load;
+    }
+
+    void Combat::Shooter::Reset()
+    {
+        if (!Participant)
+            return;
+        Participant = 0;
+        Voice = {};
+        if (Block)
+            Block->Pool.Shots = {};
+    }
+
+    void Combat::Advance()
+    {
+        const auto room = network.GetRoom();
+        const auto* local = network.GetPlayer(room.Local);
+        const auto* game = Game::Get();
+        if (!local || !local->Ready || !game || !game->IsInMission() || game->Next || game->Paused || game->Stalled)
+            return;
+        auto* world = World::Get();
+        if (!world || world->LoadState != UnitSlot::Ready || world->Transition || world->Level != local->Level || world->Timer.Delta <= 0)
+            return;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             if (slot == room.Local)
                 continue;
+            auto& shooter = shooters[slot];
             const auto* player = network.GetPlayer(slot);
-            if (!player || !player->Ready || player->Level != sample.Level || epochs[slot] != player->Load)
+            if (!player || !player->Ready || player->Level != local->Level)
             {
-                voices[slot] = {};
-                if (pools[slot])
-                    pools[slot]->Pool = {};
-                epochs[slot] = player ? player->Load : 0;
-                if (!player || !player->Ready || player->Level != sample.Level)
-                    continue;
+                shooter.Reset();
+                continue;
+            }
+            const auto id = network.GetParticipant(slot);
+            if (shooter.Participant != id || shooter.Load != player->Load)
+            {
+                shooter.Reset();
+                shooter.Participant = id;
+                shooter.Load = player->Load;
             }
             source = slot;
             Shot shot;
@@ -216,7 +242,7 @@ namespace multiplayer::campaign
                 const auto bytes = network.Receive(slot, Stream::Shots, { reinterpret_cast<std::uint8_t*>(&shot), sizeof(shot) });
                 if (!bytes || bytes > sizeof(shot))
                     break;
-                if (shot.Matches(bytes, *player, sample))
+                if (shot.Matches(bytes, *player, *local))
                     Fire(slot, shot, *world);
             }
             Step(slot, *world);
