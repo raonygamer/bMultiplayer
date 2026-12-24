@@ -8,6 +8,7 @@
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
+#include <foundry/I18n.hpp>
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
@@ -36,9 +37,13 @@ namespace multiplayer
         {
         public:
             /// @param image Executable identity for session admission.
-            explicit Campaign(std::string_view image) :
+            /// @param context Mod identity and asset root.
+            Campaign(std::string_view image, foundry::ModContext& context) :
+                texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
                 Network(image)
             {
+                if (!texts || !texts->Asset("assets/translations/menu.json"))
+                    foundry::Logger::Warn("multiplayer: menu translations unavailable");
             }
 
             /// Drop the native scene before releasing its borrowed campaign services.
@@ -131,6 +136,10 @@ namespace multiplayer
                 }
             }
 
+        private:
+            std::unique_ptr<foundry::I18n::Source> texts; ///< Owned until all lobby and input callbacks are gone.
+
+        public:
             campaign::Progression Missions;                              ///< Guest mission transitions.
             session::Session Network;                                    ///< Shared service.
             campaign::Actors Characters{ Network };                      ///< Native partner and AI controllers.
@@ -163,7 +172,7 @@ namespace multiplayer
             foundry::Mod::Initialize(context);
             if (!black::Game::Current || !black::World::Current)
                 return false;
-            auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe);
+            auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe, context);
 #if defined(MULTIPLAYER_SCENARIOS)
             // Install the observer first so it sees the final arguments that
             // reach BLACK after the campaign hooks have run.

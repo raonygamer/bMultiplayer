@@ -239,7 +239,7 @@ def main():
                     else:
                         delayed_death(host, guest, link, args.scenario == "respawn")
                 return
-            bindings = {"regroup_key": "K"} if args.scenario == "regroup" else None
+            bindings = {"regroup_key": "Ctrl+K"} if args.scenario == "regroup" else None
             guest = party.add("Guest", bindings=bindings)
             guest.join()
             if args.scenario == "recovery":

@@ -280,18 +280,23 @@ class Client:
         time.sleep(.3)
 
     def key(self, name, hold=.14):
-        """Press a key or primary mouse button on this game's private X server only."""
+        """Press one control or a tuple of simultaneous controls on this game's private X server."""
+        names = name if isinstance(name, tuple) else (name,)
         with self.xinput() as (lib, xtest, d):
-            event = xtest.XTestFakeButtonEvent if name == "Mouse1" else xtest.XTestFakeKeyEvent
-            code = 1 if name == "Mouse1" else lib.XKeysymToKeycode(d, lib.XStringToKeysym(name.encode()))
-            if not code:
-                raise ValueError(name)
+            pressed = []
             try:
-                event(d, code, 1, 0)
+                for part in names:
+                    event = xtest.XTestFakeButtonEvent if part == "Mouse1" else xtest.XTestFakeKeyEvent
+                    code = 1 if part == "Mouse1" else lib.XKeysymToKeycode(d, lib.XStringToKeysym(part.encode()))
+                    if not code:
+                        raise ValueError(part)
+                    event(d, code, 1, 0)
+                    pressed.append((event, code))
                 lib.XSync(d, 0)
                 time.sleep(hold)
             finally:
-                event(d, code, 0, 0)
+                for event, code in reversed(pressed):
+                    event(d, code, 0, 0)
                 lib.XSync(d, 0)
             time.sleep(.12)
 

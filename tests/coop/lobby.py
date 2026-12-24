@@ -44,16 +44,18 @@ def regroup(host, guest):
         client.wait(lambda: not client.probe()["paused"] and facing(client, other),
                     "face the teammate after resuming", 5)
         before = client.lines().count("multiplayer: regrouped ")
-        key = "k" if client is guest else "j"
+        key = ("Control_L", "k") if client is guest else "j"
         if client is guest:
-            client.key("j", 1.25)  # The guest has moved the action to K.
+            # Neither the old default nor a lone member of the chord should regroup.
+            client.key("j", 1.25)
+            client.key("k", 1.25)
         client.key(key, .55)
         assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
         client.key(key, 2.25)
         assert client.lines().count("multiplayer: regrouped ") == before + 1
         client.wait(lambda: facing(client, other), "face the teammate after holding regroup", 3)
-        print(f"{client.name} regrouped by menu and {key.upper()}, facing {other.name}", flush=True)
+        print(f"{client.name} regrouped by menu and {key}, facing {other.name}", flush=True)
 
 
 def open_lobby(client):

@@ -50,7 +50,7 @@ namespace multiplayer::campaign
 
     Life::Life(API& service, Travel& travel) :
         network(service),
-        binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }),
+        binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }, foundry::input::ButtonBit(14) | foundry::input::ButtonBit(15)),
         rally(service, travel)
     {
         binding.SetActive(false);
@@ -187,11 +187,8 @@ namespace multiplayer::campaign
             shortcut = {};
             return;
         }
-        // Observe physical clicks together without taking either stick
-        // from BLACK's button layout or the user's own bindings.
-        constexpr auto Sticks = runner::ControllerPad::LeftThumb | runner::ControllerPad::RightThumb;
-        const auto buttons = controls->GetPorts().GetActivePad().Buttons;
-        if (shortcut.Step(binding.IsHeld(), (buttons & Sticks) == Sticks, now))
+        const auto sources = binding.GetSources();
+        if (shortcut.Step(sources.Desktop, sources.Controller, now))
             Regroup();
     }
 

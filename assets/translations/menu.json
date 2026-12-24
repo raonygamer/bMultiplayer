@@ -1,5 +1,11 @@
 {
   "keys": {
     "bmultiplayer/regroup": "REGROUP (HOLD)"
+  },
+  "translations": {
+    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)" },
+    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)" },
+    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)" },
+    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)" }
   }
 }
