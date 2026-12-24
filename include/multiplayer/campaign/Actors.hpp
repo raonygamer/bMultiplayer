@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/API.hpp>
+#include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -68,12 +69,6 @@ namespace multiplayer::campaign
         /// @param key Script identity.
         /// @return Current body for the supplied key or null.
         static black::Character* Find(Identity key) noexcept;
-        /// @param key Character name.
-        /// @return Whether this name is reserved for a partner.
-        static bool IsPartner(Identity key) noexcept;
-        /// @param key Native spawn key.
-        /// @return Corresponding network slot, or Unassigned for ordinary characters.
-        static std::uint8_t PartnerSlot(Identity key) noexcept;
         /// @return True while a guest is following the host's AI.
         bool IsFollowing() const noexcept;
         /// @param body Native victim of a hit.

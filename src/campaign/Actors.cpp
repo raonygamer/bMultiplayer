@@ -23,13 +23,6 @@ namespace multiplayer::campaign
 
     namespace
     {
-        /// @param slot Assigned network slot.
-        /// @return A script identity outside the mission spawn table.
-        constexpr Identity Name(unsigned slot)
-        {
-            return { 0xC0FFEE00u + slot, 0x00C00B0Du };
-        }
-
         /// @param a Native position.
         /// @param b Target position.
         /// @return Squared separation in world units.
@@ -52,7 +45,7 @@ namespace multiplayer::campaign
 
     bool Pose::IsValid() const noexcept
     {
-        return Key != Identity{} && !Actors::IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
+        return Key != Identity{} && !IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
                std::ranges::all_of(Angles, [](float value)
         {
             return std::abs(value) < 3600.f;
@@ -63,16 +56,6 @@ namespace multiplayer::campaign
     Actors::Actors(API& service) :
         network(service)
     {
-    }
-
-    bool Actors::IsPartner(Identity key) noexcept
-    {
-        return key[1] == Name(0)[1] && key[0] - Name(0)[0] < Capacity;
-    }
-
-    std::uint8_t Actors::PartnerSlot(Identity key) noexcept
-    {
-        return IsPartner(key) ? static_cast<std::uint8_t>(key[0] - Name(0)[0]) : Unassigned;
     }
 
     Character* Actors::Find(Identity key) noexcept
@@ -89,7 +72,7 @@ namespace multiplayer::campaign
     {
         if (!active || slot >= Capacity || !partners[slot].Body)
             return nullptr;
-        auto* body = Find(Name(slot));
+        auto* body = Find(PartnerKey(slot));
         return body && body == partners[slot].Body.Get() && body->LifeState == Character::Alive ? body : nullptr;
     }
 
@@ -230,7 +213,7 @@ namespace multiplayer::campaign
         auto source = allocation.As<black::ScriptObject>();
         auto start = GPointer<black::CharacterStart>((allocation.GetAddress() + 0x4F) & ~15u);
         *source = {};
-        source->Key = Name(slot);
+        source->Key = PartnerKey(slot);
         *start = {};
         start->Position = { player.Feet[0], player.Feet[1], player.Feet[2], 1 };
         constexpr std::uint64_t Rifle = 0x5446127AD7970000ull;
@@ -290,7 +273,7 @@ namespace multiplayer::campaign
         }
         if (!body)
         {
-            if (auto* existing = Find(Name(slot)); existing && existing->LifeState == Character::Alive)
+            if (auto* existing = Find(PartnerKey(slot)); existing && existing->LifeState == Character::Alive)
             {
                 state.Body = GPointer<Character>::Of(existing);
                 body = existing;

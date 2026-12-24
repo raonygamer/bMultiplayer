@@ -88,7 +88,7 @@ namespace multiplayer::campaign
             {
                 if (actors.IsRemote(*target))
                 {
-                    if (!Actors::IsPartner(target->Object.Key))
+                    if (!IsPartner(target->Object.Key))
                         target->Hit = 1;
                     return 0u;
                 }

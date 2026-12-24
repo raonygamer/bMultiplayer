@@ -77,7 +77,7 @@ namespace multiplayer::campaign
             if (!body || !actors.IsRemote(*body))
                 return original(body, first, direction, third, attacker);
             const auto* world = World::Get();
-            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{} || Actors::IsPartner(body->Object.Key))
+            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{} || IsPartner(body->Object.Key))
                 return;
             Event event(Operation::Melee);
             Write(event.Data, 10, body->Object.Key);
@@ -110,9 +110,9 @@ namespace multiplayer::campaign
             if (!applying && victim && victim->Brain && victim->Type != Character::Player && victim->Object.Key != Identity{})
             {
                 const auto room = network.GetRoom();
-                if (room.Mode == Role::Host && room.Members != 1 && !Actors::IsPartner(victim->Object.Key))
+                if (room.Mode == Role::Host && room.Members != 1 && !IsPartner(victim->Object.Key))
                     Send(shooter.Get(), victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
-                else if (actors.IsFollowing() && !Actors::IsPartner(victim->Object.Key))
+                else if (actors.IsFollowing() && !IsPartner(victim->Object.Key))
                 {
                     victim->Health = std::max(1.f, victim->Health);
                     return;
@@ -171,7 +171,7 @@ namespace multiplayer::campaign
         const auto key = Read<Identity>(event.Data, 10);
         auto* target = Actors::Find(key);
         auto* attacker = actors.Partner(event.Actor());
-        if (!target || !attacker || target->LifeState != Character::Alive || Actors::IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
+        if (!target || !attacker || target->LifeState != Character::Alive || IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
             return;
         // Allow one snapshot of movement, but never a hit across the room.
         float gap = 0;
@@ -188,7 +188,7 @@ namespace multiplayer::campaign
     {
         const auto& record = event.Data;
         const auto key = Read<Identity>(record, 10);
-        if (Actors::IsPartner(key) || !*Character::DeathManager)
+        if (IsPartner(key) || !*Character::DeathManager)
             return;
         actors.Retire(key);
         auto* body = Actors::Find(key);

@@ -214,7 +214,7 @@ namespace multiplayer::tests
                         continue;
                     auto& actor = *brain.Body;
                     const auto id = actor.Object.ID();
-                    const auto partner = campaign::Actors::PartnerSlot(actor.Object.Key);
+                    const auto partner = PartnerSlot(actor.Object.Key);
                     if (action == "strike" && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy)
                     {
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
@@ -318,7 +318,7 @@ namespace multiplayer::tests
                 return;
             for (const auto& brain : ai->Brains)
             {
-                if (!brain.IsRunning() || !campaign::Actors::IsPartner(brain.Body->Object.Key))
+                if (!brain.IsRunning() || !IsPartner(brain.Body->Object.Key))
                     continue;
                 auto gun = brain.Body->Carried.Weapon;
                 if (gun && gun->Primary && gun->Primary->Sound == sound)
@@ -331,7 +331,7 @@ namespace multiplayer::tests
         hooks.HookFunction(AIManager::ReportShot, [this](auto& original, std::uint32_t noise, GPointer<AIManager> manager, GPointer<const Vector4> origin, GPointer<Character> shooter)
         {
             original(noise, manager, origin, shooter);
-            if (shooter && campaign::Actors::IsPartner(shooter->Object.Key) && noise != 11)
+            if (shooter && IsPartner(shooter->Object.Key) && noise != 11)
                 ++noises;
         });
     }

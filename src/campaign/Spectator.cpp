@@ -51,7 +51,7 @@ namespace multiplayer::campaign
             hooks.HookFunction(Character::Submit, [this](auto& original, GPointer<Character> body, std::uint32_t flags)
             {
                 // Keep the body in perception and combat even when a camera passes through it.
-                const auto slot = body ? Actors::PartnerSlot(body->Object.Key) : Unassigned;
+                const auto slot = body ? PartnerSlot(body->Object.Key) : Unassigned;
                 if (slot != Unassigned)
                 {
                     if (slot == target)
