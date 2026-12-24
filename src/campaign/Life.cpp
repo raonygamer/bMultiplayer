@@ -280,7 +280,7 @@ namespace multiplayer::campaign
         if (!HasSupport(world->Level))
         {
             spectator.Stop();
-            if (!(game->MissionState.Flags & 3) && (room.Mode == Role::Host || !network.GetPlayer(0)))
+            if (!(game->MissionState.Flags & 3) && room.Mode == Role::Host)
                 GameState::Fail(GPointer<GameState>::Of(&game->MissionState), 0);
             return;
         }

@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 
@@ -121,7 +122,9 @@ namespace multiplayer::campaign
             return true;
         if (request == Request::Fail && life.Holding())
             return false;
-        if (room.Mode == Role::Guest && network.GetPlayer(0))
+        // The host owns the outcome for the entire membership. A stale pose
+        // after two seconds does not release a guest from the session.
+        if (room.Mode == Role::Guest)
             return false;
         if (!(state.Flags & 3) && state.Phase.Get() != &game->Failed && state.Phase.Get() != &game->Ending)
             Send(request);
@@ -164,9 +167,7 @@ namespace multiplayer::campaign
             GameState::Fail(GPointer<GameState>::Of(&state), 0);
         else
         {
-            const auto score = *MissionScore::Current;
-            if (report.Valid() && score && score->Values)
-                std::ranges::copy(report.Counts, score->Values->Counts.begin());
+            Objectives::Finish(report);
             GameState::Complete(GPointer<GameState>::Of(&state), 0);
         }
         applying = false;

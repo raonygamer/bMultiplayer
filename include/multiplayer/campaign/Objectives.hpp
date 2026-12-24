@@ -34,6 +34,11 @@ namespace multiplayer::campaign
         /// @return Whether the host should forward it to the rest of the party.
         bool Apply(const Event& event, black::World& world);
 
+        /// Applies the host's clear flag and totals before BLACK opens its results.
+        ///
+        /// @param report Final counts for this mission.
+        static void Finish(const protocol::MissionReport& report);
+
     private:
         /// One pending transfer per lobby incarnation and pair of loads.
         struct Transfer

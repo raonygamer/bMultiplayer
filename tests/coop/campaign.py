@@ -148,7 +148,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "team-rescue", "continuation", "retry-loss", "lobby", "revision", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
-                                               "travel", "street", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
+                                               "travel", "street", "finish", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "silence", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
     if not __debug__:
@@ -177,7 +177,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario == "travel" else 3
-            if args.scenario in ("street", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
+            if args.scenario in ("street", "finish", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
             elif args.scenario == "grenades":
                 level = 4
@@ -230,9 +230,9 @@ def main():
             elif args.scenario in ("results", "wait"):
                 ready(host, guest)
                 results(host, guest, args.scenario == "results")
-            elif args.scenario == "street":
+            elif args.scenario in ("street", "finish"):
                 ready(host, guest)
-                street(host, guest)
+                street(host, guest, args.scenario == "finish")
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)

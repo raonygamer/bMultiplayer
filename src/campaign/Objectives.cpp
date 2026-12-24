@@ -14,6 +14,9 @@ namespace multiplayer::campaign
 
     namespace
     {
+        constexpr std::uint8_t Terminal = 1;     ///< Advances the mission to results.
+        constexpr std::uint8_t Secondary = 0x3C; ///< Actions a guest can collect for the team.
+
         /// @param world Current mission.
         /// @return The bounded objective table or an empty span before loading.
         std::span<Objective> Rows(const World& world)
@@ -25,11 +28,11 @@ namespace multiplayer::campaign
 
         /// @param world Current mission.
         /// @param id Objective definition key.
-        /// @return Secondary objective for this action, if present.
+        /// @return Objective for this action, if present.
         Objective* Find(const World& world, std::uint64_t id)
         {
             for (auto& row : Rows(world))
-                if (row.Definition && row.Definition->ID() == id && (row.Definition->Flags & 0x3C))
+                if (row.Definition && row.Definition->ID() == id)
                     return &row;
             return nullptr;
         }
@@ -73,6 +76,16 @@ namespace multiplayer::campaign
         const auto* row = Find(*world, data->ID());
         if (!row)
             return false;
+        // BLACK increments the primary count before requesting completion. A guest's
+        // script can fire either side of the host report, even during the results fade.
+        if (network.GetRoom().Mode == Role::Guest)
+        {
+            const auto* game = Game::Get();
+            if ((row->Definition->Flags & Terminal) || (game && (game->MissionState.Flags & 2)))
+                return true;
+        }
+        if (!(row->Definition->Flags & Secondary))
+            return false;
         if (awaiting || state.Actions.contains(id))
             return true;
         if ((row->State != 1 && row->State != 2) || state.Actions.size() >= protocol::Mission::Limit)
@@ -94,7 +107,8 @@ namespace multiplayer::campaign
     {
         auto* row = Find(world, Read<std::uint64_t>(event.Data, 22));
         const auto id = event.ID();
-        if (!id || !row || state.Actions.size() >= protocol::Mission::Limit || !state.Actions.insert(id).second)
+        if (!id || !row || !(row->Definition->Flags & Secondary) || (row->Definition->Flags & Terminal) ||
+            state.Actions.size() >= protocol::Mission::Limit || !state.Actions.insert(id).second)
             return false;
         const auto item = Read<std::uint64_t>(event.Data, 34);
         if (item)
@@ -150,6 +164,26 @@ namespace multiplayer::campaign
         dirty = true;
         foundry::Logger::Info("multiplayer: restored {} objectives, {} actions, {} pickups", rows.size(), state.Actions.size(), state.Pickups.size());
         return true;
+    }
+
+    void Objectives::Finish(const protocol::MissionReport& report)
+    {
+        const auto score = *MissionScore::Current;
+        if (!report.Valid() || !score || !score->Values)
+            return;
+        std::ranges::copy(report.Counts, score->Values->Counts.begin());
+        const auto* world = World::Get();
+        if (!world || !report.Counts[0])
+            return;
+        // Each campaign mission has one terminal row. Match the completed
+        // snapshot without calling Advance and crediting the objective twice.
+        for (auto& row : Rows(*world))
+            if (row.Definition && (row.Definition->Flags & Terminal))
+            {
+                row.Progress = row.Definition->Target;
+                row.State = 3;
+                break;
+            }
     }
 
     void Objectives::Hide()

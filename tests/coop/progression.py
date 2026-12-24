@@ -65,17 +65,18 @@ def save(client):
     raise AssertionError(f"{client.name} did not finish saving on {page(client)}")
 
 
-def street(host, guest):
-    """Have a guest finish Veblensk through retail area scripts while the host stays at spawn."""
-    start = host.probe()["position"][:3]
-    areas = triggers(guest, True)
+def street(host, guest, host_leads):
+    """Have one player finish Veblensk through retail area scripts while the other stays at spawn."""
+    leader, observer = (host, guest) if host_leads else (guest, host)
+    start = observer.probe()["position"][:3]
+    areas = triggers(leader, True)
     # Street, rendezvous, upstairs, second street and the final approach.
     route = (0x72AE2D2C5038CB6E, 0x72AE2D2C5038D0C1, 0x72AE2D2C5039B20D,
              0x72AE2D2C5038DE08, 0x72AE2D2C5038D86A, 0x72AE2D2C5039B284,
              0x72AE2D2C5039CBDA, 0x72AE2D2C5039B87A, 0x72AE2D2C5038DE03)
     assert all(areas[key]["armed"] for key in route)
     for key in route:
-        guest.move(centre(areas[key]))
+        leader.move(centre(areas[key]))
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 
@@ -86,8 +87,12 @@ def street(host, guest):
     totals = host.wait(final_counts, "finish the last primary through BLACK's script", 6)
     assert totals[1] == 2, totals
     guest.wait(lambda: guest.probe("objectives").get("counts") == totals, "share the final totals", 4)
-    assert math.dist(start, host.probe()["position"][:3]) < 1
-    assert math.dist(start, guest.probe()["position"][:3]) > 160
+    assert math.dist(start, observer.probe()["position"][:3]) < 1
+    assert math.dist(start, leader.probe()["position"][:3]) > 160
+    # Replaying the host's last area after the result used to credit it twice.
+    time.sleep(.5)
+    for client in (host, guest):
+        assert client.probe("objectives")["counts"] == totals
     for client in (host, guest):
         client.wait(lambda: page(client).startswith("Results"), "show the results")
     time.sleep(2)
@@ -95,7 +100,7 @@ def street(host, guest):
     title(guest)
     save(host)
     host.wait(lambda: page(host) == "MissionModeSelect", "return to the mission list")
-    print("A guest finished Veblensk from the street scripts and both profiles saved", flush=True)
+    print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
 
 
 def results(host, guest, host_first):

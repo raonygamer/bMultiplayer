@@ -197,6 +197,10 @@ def reconnect(host, guest, link):
         link.block = direction
         receiver, slot = (guest, 0) if direction == "down" else (host, 1)
         receiver.wait(lambda: not body(receiver, slot), "retire the stale body", 6)
+        if direction == "down":
+            guest.probe("complete")
+            time.sleep(.4)
+            assert not guest.probe()["ending"], "a missing pose must not transfer mission authority"
         receiver.wait(lambda: receiver.probe()["members"] in (0, 1), "expire the silent peer", 18)
         link.block = None
         restored = time.monotonic()
