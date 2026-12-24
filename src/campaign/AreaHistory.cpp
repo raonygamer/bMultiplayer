@@ -10,8 +10,9 @@ namespace multiplayer::campaign
     using namespace black;
     using protocol::AreaSequence;
 
-    AreaHistory::AreaHistory(API& service) noexcept :
-        network(service)
+    AreaHistory::AreaHistory(API& service, Events& channel) noexcept :
+        network(service),
+        events(channel)
     {
     }
 
@@ -21,14 +22,29 @@ namespace multiplayer::campaign
         // for an advance or activation volume. This includes partner sweeps.
         return AreaTrigger::Methods && ScriptObject::FireLinks && hooks.HookFunction(AreaTrigger::Methods.Get()->FireLinks, [this](auto& original, GPointer<ScriptObject> object, GPointer<void> instigator)
         {
-            if (object && network.GetRoom().Mode == Role::Host && object->Methods.Get() == AreaTrigger::Methods.Get())
+            if (object && object->Methods.Get() == AreaTrigger::Methods.Get())
             {
                 const auto area = object.As<AreaTrigger>();
                 if (area->Armed && !area->Mode && area->Operation == AreaTrigger::Action::Fire)
-                    Record(*area);
+                {
+                    const auto role = network.GetRoom().Mode;
+                    if (role == Role::Host)
+                        Record(*area);
+                    else if (role == Role::Guest && !replaying)
+                        Report(*area);
+                }
             }
             original(object, instigator);
         }, Stdcall);
+    }
+
+    bool AreaHistory::Test(GPointer<AreaTrigger> area, GPointer<std::array<float, 4>> end, Character& player)
+    {
+        const bool previous = replaying;
+        replaying = true;
+        const bool fired = AreaTrigger::Test(area, end, GPointer<Character>::Of(&player));
+        replaying = previous;
+        return fired;
     }
 
     bool AreaHistory::Shared(const AreaTrigger& area)
@@ -96,6 +112,22 @@ namespace multiplayer::campaign
                 if (index.Applied)
                     network.Publish(AreaSequence::Channel(index.Sequence.Unit), {});
         units = {};
+    }
+
+    void AreaHistory::Report(const AreaTrigger& area)
+    {
+        const auto* world = World::Get();
+        if (!world || !area.Object.ID() || !Shared(area))
+            return;
+        // A short crossing can lie entirely between two samples. Keep the
+        // endpoints that BLACK tested, even if a subsequent pose overwrites them.
+        const auto& body = world->Local;
+        Event event(Operation::Crossing);
+        event.Data[7] = world->Unit;
+        protocol::Write(event.Data, 10, area.Object.ID());
+        protocol::Write(event.Data, 18, Vector{ body.PreviousPosition[0], body.PreviousPosition[1], body.PreviousPosition[2] });
+        protocol::Write(event.Data, 30, Vector{ body.Position[0], body.Position[1], body.Position[2] });
+        events.Post(event);
     }
 
     void AreaHistory::Record(const AreaTrigger& area)

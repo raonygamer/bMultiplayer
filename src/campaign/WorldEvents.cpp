@@ -9,7 +9,7 @@ namespace multiplayer::campaign
         events(service),
         projectiles(service, events, characters),
         damage(service, characters, events, shots, projectiles),
-        travel(service),
+        travel(service, events),
         life(service, travel),
         outcome(service, events, life),
         scenery(service, events),
@@ -25,6 +25,7 @@ namespace multiplayer::campaign
     void WorldEvents::Prepare(Player& local)
     {
         objectives.Prepare(local);
+        events.Prepare(local);
         scenery.Prepare(local);
         travel.Prepare(local);
     }
@@ -67,6 +68,11 @@ namespace multiplayer::campaign
                 case Operation::Projectile:
                     if (projectiles.Apply(event, local) && room.Mode == Role::Host)
                         events.Post(event, true);
+                    break;
+                case Operation::Crossing:
+                    travel.Revisit(event, *world);
+                    if (world->Transition || game->Next || (game->MissionState.Flags & 3))
+                        return;
                     break;
                 case Operation::Objective:
                     if (objectives.Apply(event, *world) && room.Mode == Role::Host)

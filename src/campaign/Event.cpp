@@ -16,6 +16,9 @@ namespace multiplayer::campaign
     {
         switch (Type())
         {
+        case Operation::Crossing:
+            Data[9] = load;
+            break;
         case Operation::Objective:
         case Operation::Flow:
             protocol::Write(Data, 18, static_cast<std::uint16_t>(load));
@@ -42,6 +45,8 @@ namespace multiplayer::campaign
         // Original BKCO records do not always specify a recipient generation.
         switch (Type())
         {
+        case Operation::Crossing:
+            return Data[9] == load;
         case Operation::Objective:
         case Operation::Flow: {
             const auto target = protocol::Read<std::uint16_t>(Data, 18);

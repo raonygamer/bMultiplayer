@@ -424,7 +424,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective })
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -432,6 +432,21 @@ namespace
             REQUIRE(!event.Targets(0));
         }
         REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
+
+        std::array<std::uint8_t, 4 + Event::Short> step = {};
+        step[8] = static_cast<std::uint8_t>(Operation::Crossing);
+        REQUIRE(!RecordSize(Kind::World, step));
+        step[11] = 3;
+        REQUIRE(!RecordSize(Kind::World, step));
+        Write(step, 14, std::uint64_t{ 0x72AE2D2C5038DE03 });
+        REQUIRE(RecordSize(Kind::World, step) == step.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(step).first(step.size() - 1)));
+        for (unsigned offset = 22; offset < step.size(); offset += 4)
+        {
+            auto invalid = step;
+            Write(invalid, offset, 0x7FC00000u);
+            REQUIRE(!RecordSize(Kind::World, invalid));
+        }
     }
 
     /// A late joiner's scenery replay may fill only part of the world window.

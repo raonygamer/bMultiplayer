@@ -65,7 +65,7 @@ def save(client):
     raise AssertionError(f"{client.name} did not finish saving on {page(client)}")
 
 
-def street(host, guest, host_leads):
+def street(host, guest, host_leads, link=None):
     """Have one player finish Veblensk through retail area scripts while the other stays at spawn."""
     leader, observer = (host, guest) if host_leads else (guest, host)
     start = observer.probe()["position"][:3]
@@ -76,7 +76,19 @@ def street(host, guest, host_leads):
              0x72AE2D2C5039CBDA, 0x72AE2D2C5039B87A, 0x72AE2D2C5038DE03)
     assert all(areas[key]["armed"] for key in route)
     for key in route:
+        crossing = link and key == route[-1]
+        if crossing:
+            link.block = "both"
+            time.sleep(3)  # Expire the last pose without expiring the room.
         leader.move(centre(areas[key]))
+        if crossing:
+            guest.wait(lambda: not triggers(guest, True)[key]["armed"], "enter the final area")
+            guest.move(centre(areas[route[-2]]))
+            time.sleep(.7)
+            assert link.filtered and triggers(host, True)[key]["armed"]
+            for client in (host, guest):
+                assert not client.probe()["ending"] and not client.probe("objectives")["counts"][0]
+            link.block = None
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 
@@ -88,7 +100,11 @@ def street(host, guest, host_leads):
     assert totals[1] == 2, totals
     guest.wait(lambda: guest.probe("objectives").get("counts") == totals, "share the final totals", 4)
     assert math.dist(start, observer.probe()["position"][:3]) < 1
-    assert math.dist(start, leader.probe()["position"][:3]) > 160
+    position = leader.probe()["position"][:3]
+    assert math.dist(start, position) > 140
+    if link:
+        assert math.dist(centre(areas[route[-1]]), position) > 15
+        print(f"Recovered a crossing after losing {link.filtered} packets and leaving the volume", flush=True)
     # Replaying the host's last area after the result used to credit it twice.
     time.sleep(.5)
     for client in (host, guest):

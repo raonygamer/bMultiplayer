@@ -15,7 +15,8 @@ namespace multiplayer::campaign
     {
     public:
         /// @param service Active co-op session.
-        explicit Travel(API& service);
+        /// @param channel Ordered world actions for one-shot volumes.
+        Travel(API& service, Events& channel);
 
         /// @param hooks Hooks installed for the mod's lifetime.
         /// @return Whether the title supplies all required area and streaming operations.
@@ -29,6 +30,11 @@ namespace multiplayer::campaign
         /// @param world Ready mission where a regroup has just placed the player.
         /// @param helper Partner at the destination.
         void Placed(black::World& world, const Player& helper);
+
+        /// Rechecks a guest's reported step against one resident area.
+        /// @param event Validated record for both mission generations.
+        /// @param world Ready host world.
+        void Revisit(const Event& event, black::World& world);
 
     private:
         /// A boundary remains identifiable when a unit is deactivated or its memory reused.
@@ -59,12 +65,15 @@ namespace multiplayer::campaign
         /// @param objects Mission script table after the local player's tests.
         /// @param world Ready world.
         void Walk(black::MissionObjects& objects, black::World& world);
+        /// @return Whether the aligned sweep argument is available.
+        bool EnsurePoint();
         /// @param objects Live script table.
         /// @param world Loaded world.
         /// @param walker Partner traversing a segment.
         /// @param start Previous point or landing position.
         /// @param end Received feet.
-        void Sweep(black::MissionObjects& objects, black::World& world, Walker& walker, const Vector& start, const Vector& end);
+        /// @param key A single reported script key, or zero to sweep the whole step.
+        void Sweep(black::MissionObjects& objects, black::World& world, Walker& walker, const Vector& start, const Vector& end, std::uint64_t key = 0);
         /// @param world Loaded world to resume or null after a teardown.
         /// @param rearm Restore the one-shot trigger when the local player turns back.
         void Release(black::World* world, bool rearm);

@@ -2,11 +2,46 @@
 
 #include <foundry/Logger.hpp>
 
+#include <algorithm>
+
 namespace multiplayer::campaign
 {
+    namespace
+    {
+        constexpr std::uint32_t CrossingChannel = 0x43525353;      ///< CRSS, optional BKCO v19 extension.
+        constexpr std::array<std::uint8_t, 1> CrossingFormat{ 1 }; ///< One-shot area ID and swept segment.
+    }
+
     Events::Events(API& service) :
         network(service)
     {
+    }
+
+    void Events::Prepare(const Player& local)
+    {
+        const auto room = network.GetRoom();
+        const auto owner = network.GetParticipant(0);
+        if (owner != participant || load != local.Load)
+        {
+            participant = owner;
+            load = local.Load;
+            attached = crossings = false;
+        }
+        if (!owner || room.Local >= Capacity)
+            return;
+        if (room.Mode == Role::Host)
+        {
+            if (!crossings)
+                crossings = network.Publish(CrossingChannel, CrossingFormat);
+            return;
+        }
+        if (!crossings)
+            crossings = std::ranges::equal(network.GetValue(CrossingChannel), CrossingFormat);
+        if (const auto* host = network.GetPlayer(0))
+        {
+            attached = host->Ready && local.Ready && !local.Joining && host->Level == local.Level;
+            hostLoad = host->Load;
+        }
     }
 
     void Events::Post(Event event, bool relay)
@@ -14,6 +49,8 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         const auto* local = network.GetPlayer(room.Local);
         if (!local || !local->Ready || (relay && room.Mode != Role::Host))
+            return;
+        if (event.Type() == Operation::Crossing && (room.Mode != Role::Guest || !crossings || local->Joining))
             return;
         event.Data[5] = local->Level;
         event.Data[6] = local->Load;
@@ -24,10 +61,18 @@ namespace multiplayer::campaign
         {
             if (slot == room.Local || slot == event.Actor() || (slot && room.Mode != Role::Host))
                 continue;
-            const auto* target = network.GetPlayer(slot);
-            if (!target || !target->Ready || target->Level != local->Level)
-                continue;
-            event.Address(slot, target->Load);
+            const auto* peer = network.GetPlayer(slot);
+            if (peer && peer->Ready && peer->Level == local->Level)
+                event.Address(slot, peer->Load);
+            else
+            {
+                // The reliable stream survives a stale position. Only queue durable
+                // actions for the same host and load, never delayed shots or strikes.
+                if (peer || slot || !attached || network.GetParticipant(0) != participant || local->Load != load ||
+                    (event.Type() != Operation::Crossing && event.Type() != Operation::Objective && event.Type() != Operation::Prop))
+                    continue;
+                event.Address(slot, hostLoad);
+            }
             if (!network.Send(slot, Stream::World, Bytes(event.Data).first(size)))
                 foundry::Logger::Warn("multiplayer: world queue rejected event {} for {}", event.Data[4], slot);
         }
@@ -69,6 +114,8 @@ namespace multiplayer::campaign
                 event.Actor() >= Capacity || event.Actor() == room.Local || (source && source != event.Actor()))
                 continue;
             if (!event.Targets(local.Load))
+                continue;
+            if (!source && event.Type() == Operation::Crossing)
                 continue;
             if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow))
                 continue;

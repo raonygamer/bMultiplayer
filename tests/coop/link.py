@@ -46,6 +46,9 @@ class Link:
                     _, target, data = heapq.heappop(pending)
                     # BKCO v19's kind is byte 6. Block a stream independently
                     # of the session's state and membership traffic.
+                    if self.block == "both":
+                        self.filtered += 1
+                        continue
                     if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)
                                                  or (self.block == "npc" and data[6] == 7)
                                                  or (self.block == "value" and data[6] == 128)):

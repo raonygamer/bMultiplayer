@@ -52,8 +52,8 @@ namespace multiplayer::campaign
         }
     }
 
-    Travel::Travel(API& service) :
-        history(service),
+    Travel::Travel(API& service, Events& channel) :
+        history(service, channel),
         network(service)
     {
     }

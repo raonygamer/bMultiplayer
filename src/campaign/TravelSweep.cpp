@@ -12,6 +12,16 @@ namespace multiplayer::campaign
 
     namespace
     {
+        /// @param feet Untrusted partner position.
+        /// @return Whether all components fit within the title's world.
+        bool InWorld(const Vector& feet)
+        {
+            return std::ranges::all_of(feet, [](float value)
+            {
+                return std::abs(value) < 32768.f;
+            });
+        }
+
         /// The title's sweep reads the start from the local character even when another actor is supplied.
         struct Movement
         {
@@ -35,7 +45,38 @@ namespace multiplayer::campaign
         };
     }
 
-    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end)
+    bool Travel::EnsurePoint()
+    {
+        if (!point)
+        {
+            const auto block = foundry::GAllocator::Allocate(31);
+            if (!block)
+                return false;
+            point = GPointer<std::array<float, 4>>((block.GetAddress() + 15) & ~15u);
+        }
+        return true;
+    }
+
+    void Travel::Revisit(const Event& event, World& world)
+    {
+        if (network.GetRoom().Mode != Role::Host || !event.Actor() || !event.ID() || event.Data[7] != world.Unit ||
+            !world.Definition || world.Transition || world.LoadState != UnitSlot::Ready)
+            return;
+        auto* objects = MissionObjects::Get();
+        const auto* guest = network.GetPlayer(event.Actor());
+        if (!objects || !guest || guest->Joining || guest->Unit != world.Unit)
+            return;
+        const auto start = protocol::Read<Vector>(event.Data, 18);
+        const auto end = protocol::Read<Vector>(event.Data, 30);
+        if (!InWorld(start) || !InWorld(end) || !EnsurePoint())
+            return;
+        // A retried step can never advance a unit, rearm a script or move the
+        // live walker backwards. Test only the named volume using BLACK's sweep.
+        Walker step{};
+        Sweep(*objects, world, step, Volume::Continuous(start, end) ? start : end, end, event.ID());
+    }
+
+    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end, std::uint64_t key)
     {
         Movement movement(world.Local, start);
         *point = { end[0], end[1], end[2], world.Local.Position[3] };
@@ -54,6 +95,8 @@ namespace multiplayer::campaign
                 if (!area || area->Object.Methods.Get() != AreaTrigger::Methods.Get() || area->Mode != 0)
                     continue;
                 const bool advance = area->Operation == AreaTrigger::Action::Advance;
+                if (key && (advance || area->Object.ID() != key))
+                    continue;
                 if (!advance && (!current || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
                     continue;
 
@@ -72,7 +115,7 @@ namespace multiplayer::campaign
                     }
                     continue;
                 }
-                if (AreaHistory::Shared(*area) && AreaTrigger::Test(area, point, GPointer<Character>::Of(&world.Local)))
+                if (AreaHistory::Shared(*area) && history.Test(area, point, world.Local))
                 {
                     area->Armed = 0;
                     if (world.Transition || world.LoadState != UnitSlot::Ready)
@@ -116,23 +159,15 @@ namespace multiplayer::campaign
                 walker = { id, partner->Load, path->First, {} };
             if (walker.Next >= path->End)
                 continue;
-            if (!point)
-            {
-                const auto block = foundry::GAllocator::Allocate(31);
-                if (!block)
-                    return;
-                point = GPointer<std::array<float, 4>>((block.GetAddress() + 15) & ~15u);
-            }
+            if (!EnsurePoint())
+                return;
             while (walker.Next < path->End)
             {
                 const auto step = walker.Next++;
                 const auto& end = path->Points[step % path->Points.size()];
                 const auto& start = landing || step == path->First ? end : path->Points[(step - 1) % path->Points.size()];
                 landing = false;
-                if (!std::ranges::all_of(end, [](float value)
-                {
-                    return std::abs(value) < 32768.f;
-                }))
+                if (!InWorld(end))
                     continue;
                 Sweep(objects, world, walker, Volume::Continuous(start, end) ? start : end, end);
                 if (world.Transition || world.LoadState != UnitSlot::Ready)
