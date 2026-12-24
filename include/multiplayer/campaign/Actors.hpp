@@ -84,6 +84,10 @@ namespace multiplayer::campaign
         /// @param hooks Lifetime of the campaign hooks.
         /// @return False if the pool and enemy scan instructions do not match.
         bool InstallPool(foundry::HookGroup& hooks);
+        /// Guards delayed formation actions when a partner is removed.
+        /// @param hooks Campaign lifetime registrations.
+        /// @return True after resolving the native formation calculation.
+        bool InstallFormation(foundry::HookGroup& hooks);
         /// @param pool Living list from the current mission.
         /// @param incoming Character requesting a behaviour, if already created.
         /// @return True after releasing a remote body to make space for a mission actor.

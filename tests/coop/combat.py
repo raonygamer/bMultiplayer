@@ -61,12 +61,16 @@ def pressure(host, guest):
         assert body["type"] >= 36
         threats = client.probe("threats", target=body["key"])
         assert not threats["nearest"] and not threats["points"], threats
+        formation = client.probe("formation")
+        assert formation["normal"] == formation["repaired"] and formation["preserved"], formation
+        assert formation["position"] == formation["alone"] == formation["removed"], formation
+        assert math.dist(formation["normal"][:3], formation["position"][:3]) > .1, formation
         result = client.probe("saturate")
         assert result["reserved"] > 0 and result["room"] and result["after"] == result["before"] - 1, result
         assert not partner()
         restored = client.wait(partner, "restore a partner after AI pressure", 5)
         assert restored["key"] == body["key"] and client.probe()["control"]
-    print("Both threat scans excluded the partners and mission spawns took priority", flush=True)
+    print("Threat scans, expired formation references and mission spawn priority passed on both copies", flush=True)
 
 
 def strikes(host, guest):

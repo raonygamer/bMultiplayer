@@ -64,6 +64,8 @@ namespace multiplayer::tests
         result["stall_request"] = game->StallRequest;
         for (const auto& buffer : world->Slots)
             result["units"].push_back({ { "unit", buffer.Resident }, { "state", buffer.State }, { "active", buffer.Active } });
+        if (action == "formation")
+            return FormationTargets();
         if (action == "threats")
             return Threats(request.Arguments.value("target", std::uint64_t{}));
         if (action == "saturate")

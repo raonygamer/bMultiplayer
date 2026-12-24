@@ -61,6 +61,48 @@ namespace multiplayer::tests
         return {};
     }
 
+    JSON Scenario::FormationTargets()
+    {
+        auto* ai = AIManager::Get();
+        auto* world = World::Get();
+        if (!ai || !world)
+            return {};
+        auto follower = std::ranges::find_if(ai->Brains, [](const AIBrain& brain)
+        {
+            return brain.IsRunning() && !brain.Remove && brain.Body->LifeState == Character::Alive;
+        });
+        if (follower == ai->Brains.end())
+            return {};
+
+        // No live formation is changed. The original and repaired inputs differ
+        // only at the particular link the title is about to dereference.
+        auto block = foundry::GAllocator::Allocate(sizeof(Formation) + sizeof(FormationMember) + sizeof(Vector4) + 15);
+        if (!block)
+            return {};
+        auto group = GPointer<Formation>((block.GetAddress() + 15) & ~15u);
+        auto result = GPointer<Vector4>(group.GetAddress() + sizeof(Formation));
+        auto member = GPointer<FormationMember>(result.GetAddress() + sizeof(Vector4));
+        *group = {};
+        *member = {};
+        group->Leader = GPointer<Character>::Of(&world->Local);
+        group->Target = group->PlayerTarget = world->Local.Position;
+        group->Target[2] += 3;
+        member->Brain = GPointer<AIBrain>::Of(&*follower);
+        member->Anchor = group->Leader;
+        member->Offset = { 2, 0, 1, 0 };
+        member->Group = group;
+        const auto normal = *FormationMember::Destination(member, result);
+        member->Anchor = {};
+        const auto repaired = *FormationMember::Destination(member, result);
+        const bool preserved = !member->Anchor;
+        group->Leader = {};
+        const auto alone = *FormationMember::Destination(member, result);
+        member->Group = {};
+        const auto removed = *FormationMember::Destination(member, result);
+        foundry::GAllocator::Free(block);
+        return { { "normal", normal }, { "repaired", repaired }, { "preserved", preserved }, { "alone", alone }, { "removed", removed }, { "position", follower->Body->Position } };
+    }
+
     JSON Scenario::Saturate()
     {
         auto* ai = AIManager::Get();

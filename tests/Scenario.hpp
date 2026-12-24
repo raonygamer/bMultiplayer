@@ -22,6 +22,8 @@ namespace multiplayer::tests
         static foundry::debug::http::JSON Threats(std::uint64_t id);
         /// @return The native result of requesting a character while all unused behaviour entries are reserved.
         static foundry::debug::http::JSON Saturate();
+        /// @return Destinations for a regular assignment and three broken links.
+        static foundry::debug::http::JSON FormationTargets();
 
         std::uint32_t flashes = 0;                ///< World-space shots accepted by the particle queue.
         std::uint32_t tracers = 0;                ///< Segments that acquired a tracer slot.

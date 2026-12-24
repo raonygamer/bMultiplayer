@@ -138,7 +138,7 @@ namespace multiplayer::campaign
             return false;
         if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
             return false;
-        if (!InstallPool(hooks))
+        if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
         hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
         {
