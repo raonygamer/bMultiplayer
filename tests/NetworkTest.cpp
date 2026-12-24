@@ -89,6 +89,23 @@ namespace
         ui::Marker::Arrange(std::span(group).first(3), 854, 480);
         REQUIRE(group[0].Y == group[1].Y && group[0].Y >= 105);
         REQUIRE(group[2].X == 430 && group[2].Y == 200);
+
+        constexpr ui::TextBounds Objective{ 240, 107, 610, 147 };
+        for (std::uint8_t slot = 0; slot < group.size(); ++slot)
+            group[slot] = { 426, 119, 60, 0, slot, (slot & 1) != 0 };
+        ui::Marker::Arrange(group, 854, 480, Objective);
+        for (std::size_t i = 0; i < group.size(); ++i)
+        {
+            const auto& mark = group[i];
+            REQUIRE(mark.Y - 9 > Objective.Bottom || mark.Y + (mark.Down ? 23 : 18) < Objective.Top);
+            REQUIRE(mark.Y > 38 && mark.Y < 399);
+            if (i)
+                REQUIRE(mark.Y - group[i - 1].Y >= (group[i - 1].Down ? 36 : 31));
+        }
+        group[0] = { 70, 119, 45, -1, 0, false };
+        group[1] = { 426, 119, 60, 0, 1, false };
+        ui::Marker::Arrange(std::span(group).first(2), 854, 480, Objective);
+        REQUIRE(group[0].Y == 119 && group[1].Y + 18 < Objective.Top);
     }
 
     /// Tests vertical separation, stale input and a new player using a vacated slot.

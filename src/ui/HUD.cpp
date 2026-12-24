@@ -4,6 +4,7 @@
 #include <multiplayer/ui/Marker.hpp>
 
 #include <foundry/black/Display.hpp>
+#include <foundry/interface/HUDPlacement.hpp>
 #include <foundry/ui/scene/Painter.hpp>
 #include <foundry/ui/screens/MovieStage.hpp>
 
@@ -144,7 +145,9 @@ namespace multiplayer::ui
                 ++count;
         }
         auto visible = std::span(markers).first(count);
-        Marker::Arrange(visible, painter.GetWidth(), painter.GetHeight());
+        const auto caption = foundry::interface::HUDPlacement::GetUpperCaption();
+        const float w = painter.GetWidth(), h = painter.GetHeight();
+        Marker::Arrange(visible, w, h, { caption.X * w, caption.Y * h, (caption.X + caption.Width) * w, (caption.Y + caption.Height) * h });
         for (const auto& marker : visible)
             DrawMarker(painter, marker, names[marker.Slot]);
         const bool held = nearby != Unassigned && (local->Stance & Player::Using);

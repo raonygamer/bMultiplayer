@@ -41,6 +41,8 @@ namespace multiplayer::tests
                 result["offers"].push_back({ { "address", offer.Address.data() }, { "name", offer.Name.data() }, { "full", offer.Full } });
             return result;
         }
+        if (action == "ordnance")
+            return { { "hand", throws }, { "launcher", launched }, { "rockets", rockets }, { "detonated", detonated }, { "impact", impact } };
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
         if (action == "stop")
@@ -353,6 +355,29 @@ namespace multiplayer::tests
         return result;
     })
     {
+        using Frame = GPointer<const ProjectilePool::Transform>;
+        using Velocity = GPointer<const Vector4>;
+        hooks.HookFunction(ProjectilePool::FireGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side)
+        {
+            ++launched;
+            original(pool, matrix, velocity, side);
+        });
+        hooks.HookFunction(ProjectilePool::ThrowGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side, unsigned flag)
+        {
+            ++throws;
+            original(pool, matrix, velocity, side, flag);
+        });
+        hooks.HookFunction(ProjectilePool::FireRocket, [this](auto& original, GPointer<ProjectilePool> pool, unsigned side, Frame matrix, Velocity velocity, std::uint64_t trail)
+        {
+            ++rockets;
+            original(pool, side, matrix, velocity, trail);
+        });
+        hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
+        {
+            ++detonated;
+            impact = grenade->Position;
+            original(pool, grenade);
+        });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
             ++kills;

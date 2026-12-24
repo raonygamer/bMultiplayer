@@ -5,18 +5,30 @@ import math
 import time
 
 
-def launch(shooter, observers, weapon=None):
+def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
-    if weapon:
+    if weapon and (weapon != "BG1_BNS" or shooter.call("mission")["player"]["weapon"] != weapon):
         assert shooter.call("player", action="weapon", weapon=weapon, rounds=1).get("ok")
         time.sleep(3)  # The native equip animation owns the fire control.
     rocket = weapon == "BG1_RPG"
     clients = (shooter, *observers)
     for client in clients:
         client.wait(lambda: not client.probe().get("projectiles"), "retire the previous launch", 8)
+    primary = weapon in ("BG1_GRL", "BG1_RPG")
+    category = "rockets" if rocket else "launcher" if weapon else "hand"
+    before = {c: c.probe("ordnance") for c in clients}
+    if close:
+        # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
+        shooter.key("g", .34)
+        for c in clients:
+            c.wait(lambda: c.probe("ordnance")["detonated"] > before[c]["detonated"],
+                   "detonate against the wall", 2)
+        impact(clients, before, category)
+        return
+
     seen = {}
     with ThreadPoolExecutor(max_workers=1) as pool:
-        key = pool.submit(shooter.key, "Mouse1" if weapon else "g", .34)
+        key = pool.submit(shooter.key, "Mouse1" if primary else "g", .34)
         deadline = time.monotonic() + 3
         while len(seen) != len(clients) and time.monotonic() < deadline:
             for client in clients:
@@ -40,9 +52,48 @@ def launch(shooter, observers, weapon=None):
         shot = seen[observer]
         assert math.dist(shot["velocity"][:3:2], reference["velocity"][:3:2]) < .1
         assert math.dist(shot["position"][:3], reference["position"][:3]) < 6
-    if weapon:
+    if primary:
         assert shooter.probe()["rounds"] == 0
+    for c in clients:
+        c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
+        assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
+    if not weapon:
+        impact(clients, before, category)
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
+
+
+def impact(clients, before, category):
+    """Read the actual pool detonation and check for echoes and divergent blast locations."""
+    after = [c.probe("ordnance") for c in clients]
+    for c, sample in zip(clients, after):
+        assert sample[category] == before[c][category] + 1, (c.name, sample)
+        assert sample["detonated"] == before[c]["detonated"] + 1, (c.name, sample)
+        assert math.dist(sample["impact"][:3], after[0]["impact"][:3]) < .2, after
+    print(f"{category} detonated once at {after[0]['impact'][:3]} on {len(clients)} games", flush=True)
+
+
+def ordnance(host, guest, ally, hand):
+    """Check a short-range impact and firing across the map with two different loadouts."""
+    heading = host.call("mission")["camera"]["heading"]
+    if hand:
+        # Tivliz starts with three real hand grenades. The bonus rifle uses its own launcher.
+        if guest.call("mission")["player"]["weapon"] == "BG1_BNS":
+            guest.key("e", .3)
+            time.sleep(3)
+        assert guest.call("mission")["player"]["weapon"] != "BG1_BNS"
+        ammo = guest.probe("rewards")["ammo"][7]
+        assert ammo
+        guest.look(heading)
+        launch(guest, (host, ally), None)
+        assert guest.probe("rewards")["ammo"][7] == ammo - 1
+        return
+    launch(guest, (host, ally), "BG1_BNS", close=True)
+    guest.look(heading)
+    time.sleep(3)
+    launch(guest, (host, ally), "BG1_BNS")
+    launch(host, (guest, ally), "BG1_GRL")
+    ally.look(heading)
+    launch(ally, (host, guest), "BG1_RPG")
 
 
 def enemies(client):

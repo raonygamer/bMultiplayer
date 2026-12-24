@@ -7,6 +7,15 @@
 
 namespace multiplayer::ui
 {
+    /// Visible objective or instruction in canvas coordinates.
+    struct TextBounds
+    {
+        float Left;   ///< Left edge of the text.
+        float Top;    ///< Upper edge.
+        float Right;  ///< Right edge of the text.
+        float Bottom; ///< Lower edge.
+    };
+
     /// Caption of one teammate on the game canvas.
     struct Marker
     {
@@ -21,7 +30,8 @@ namespace multiplayer::ui
         /// @param markers Up to seven visible partners.
         /// @param width Current canvas width.
         /// @param height Current canvas height.
-        static void Arrange(std::span<Marker> markers, float width, float height) noexcept
+        /// @param caption Visible native text to avoid, or an empty rectangle.
+        static void Arrange(std::span<Marker> markers, float width, float height, TextBounds caption = {}) noexcept
         {
             if (markers.empty() || markers.size() >= Capacity)
                 return;
@@ -33,7 +43,22 @@ namespace multiplayer::ui
             {
                 return std::abs(a.X - b.X) < a.Half + b.Half + 10;
             };
-            const float gap = std::min(25.f, height * .052f);
+            const auto crosses = [&](const Marker& mark)
+            {
+                return caption.Left < caption.Right && caption.Top < caption.Bottom &&
+                       mark.X + mark.Half + 5 > caption.Left && mark.X - mark.Half - 5 < caption.Right;
+            };
+            const auto below = [](const Marker& mark)
+            {
+                if (mark.Edge)
+                    return 12.f;
+                return mark.Down ? 27.f : 22.f;
+            };
+            const auto gap = [&](const Marker& above)
+            {
+                return above.Edge ? std::min(25.f, height * .052f) : below(above) + 10.f;
+            };
+            const float lower = caption.Bottom + 13;
             // Reserve space from the bottom first. All seven can land on one edge.
             std::array<float, Capacity - 1> bottom = {};
             for (auto end = markers.size(); end; --end)
@@ -43,7 +68,9 @@ namespace multiplayer::ui
                 bottom[i] = height * (mark.X - mark.Half < width * .17f ? .54f : .83f);
                 for (auto j = end; j < markers.size(); ++j)
                     if (overlaps(mark, markers[j]))
-                        bottom[i] = std::min(bottom[i], bottom[j] - gap);
+                        bottom[i] = std::min(bottom[i], bottom[j] - gap(mark));
+                if (crosses(mark) && bottom[i] < lower)
+                    bottom[i] = std::min(bottom[i], caption.Top - below(mark));
             }
             for (std::size_t i = 0; i < markers.size(); ++i)
             {
@@ -52,8 +79,14 @@ namespace multiplayer::ui
                 float top = height * (corner ? .22f : .08f);
                 for (std::size_t j = 0; j < i; ++j)
                     if (overlaps(mark, markers[j]))
-                        top = std::max(top, markers[j].Y + gap);
+                        top = std::max(top, markers[j].Y + gap(markers[j]));
                 mark.Y = std::max(top, std::min(mark.Y, bottom[i]));
+                if (crosses(mark))
+                {
+                    const float upper = caption.Top - below(mark);
+                    if (mark.Y > upper && mark.Y < lower)
+                        mark.Y = upper >= top && (lower > bottom[i] || mark.Y - upper <= lower - mark.Y) ? upper : lower;
+                }
             }
         }
     };

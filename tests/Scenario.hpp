@@ -26,6 +26,11 @@ namespace multiplayer::tests
         static foundry::debug::http::JSON FormationTargets();
 
         std::array<std::uint32_t, Capacity> gestures{}; ///< Latest submitted animation per partner.
+        std::uint32_t throws = 0;                       ///< Hand grenades issued by the native pool.
+        std::uint32_t launched = 0;                     ///< Launcher grenades, including the rifle attachment.
+        std::uint32_t rockets = 0;                      ///< Rocket launch requests.
+        std::uint32_t detonated = 0;                    ///< Grenades reaching the native detonation callback.
+        black::Vector4 impact = {};                     ///< Latest detonation in world space.
         std::uint32_t blasts = 0;                       ///< Native kills recorded in the explosion category.
         std::uint32_t kills = 0;                        ///< Native score updates in this copy.
         std::uint32_t flashes = 0;                      ///< Animated partner shots accepted by the particle queue.

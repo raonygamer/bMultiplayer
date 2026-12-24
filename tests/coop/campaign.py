@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, launch, loadouts, paused_shots, pressure, strikes
+from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
 from lobby import lobby, press, regroup
@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "regroup", "launch", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "regroup", "launch", "grenades", "explosives", "gestures", "strike", "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -171,6 +171,8 @@ def main():
             level = args.level if args.scenario == "travel" else 3
             if args.scenario in ("regroup", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "gestures", "explosives"):
                 level = 0
+            elif args.scenario == "grenades":
+                level = 4
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty=2 if args.scenario == "contact" else 0)
@@ -245,7 +247,7 @@ def main():
             elif args.scenario == "strike":
                 ready(host, guest)
                 strikes(host, guest)
-            elif args.scenario in ("launch", "gunfire"):
+            elif args.scenario in ("launch", "grenades", "gunfire"):
                 ready(host, guest)
                 ally = party.add("Ally")
                 ally.join()
@@ -253,9 +255,7 @@ def main():
                 if args.scenario == "gunfire":
                     gunfire(host, guest, ally)
                     return
-                launch(guest, (host, ally))
-                launch(host, (guest, ally), "BG1_GRL")
-                launch(ally, (host, guest), "BG1_RPG")
+                ordnance(host, guest, ally, args.scenario == "grenades")
 
 
 if __name__ == "__main__":
