@@ -51,9 +51,6 @@ namespace multiplayer
             /// @param file Optional local session configuration.
             void Configure(const std::filesystem::path& file)
             {
-#if defined(MULTIPLAYER_SCENARIOS)
-                probe.emplace(Network, Effects);
-#endif
                 std::ifstream input(file);
                 if (!input)
                     return;
@@ -126,10 +123,11 @@ namespace multiplayer
             campaign::Combat Shots{ Network, Characters };        ///< Native shot replay.
             campaign::WorldEvents Effects{ Network, Characters }; ///< Host-confirmed world events.
 
-        private:
 #if defined(MULTIPLAYER_SCENARIOS)
-            std::optional<tests::Scenario> probe; ///< Private debugger test driver.
+            std::optional<tests::Scenario> Probe; ///< Private debugger test driver.
 #endif
+
+        private:
             ui::HUD* hud = nullptr;                        ///< Scene stack owns the party overlay.
             ui::Lobby lobby{ Network, Effects.GetLife() }; ///< Native multiplayer pages.
             campaign::Progression progression;             ///< Guest mission transitions.
@@ -158,6 +156,9 @@ namespace multiplayer
                 foundry::Logger::Warn("multiplayer: required character bindings unavailable");
                 return false;
             }
+#if defined(MULTIPLAYER_SCENARIOS)
+            campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
+#endif
             campaign->Configure(context.DataDirectory / "session.json");
             if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
             {

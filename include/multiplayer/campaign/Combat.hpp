@@ -1,5 +1,6 @@
 #pragma once
 
+#include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Shot.hpp>
@@ -34,8 +35,32 @@ namespace multiplayer::campaign
             black::BulletPool Pool;         ///< Travelling pellets.
             black::Vector4 Origin;          ///< Aligned spawn position.
             black::Vector4 Direction;       ///< Aligned ray.
+            black::Vector4 End;             ///< First impact or end of range.
+            black::EffectSource Muzzle;     ///< Aligned frame for this partner's world effect.
             std::array<Source, 16> Sources; ///< One per live slot.
         };
+
+        static_assert(offsetof(Replay, Origin) % 16 == 0 && offsetof(Replay, Muzzle) % 16 == 0);
+
+        /// The character owns its voice and BLACK updates it. No extra voices are taken from the level.
+        struct Binding
+        {
+            foundry::GPointer<black::WeaponSound> Sound; ///< Current primary weapon's voice.
+            std::uint64_t Name = 0;                      ///< Last requested weapon.
+            std::uint32_t Definition = 0;                ///< Detect native reuse even at the same address.
+        };
+
+        /// @param slot Firing peer.
+        /// @param shot Validated trigger event.
+        /// @param entry Local definition matched by name.
+        /// @param block Reusable replay storage, including the aligned shot origin.
+        void Announce(std::uint8_t slot, const Shot& shot, const black::WeaponDefinition& entry, Replay& block);
+
+        /// @param block Current shot coordinates.
+        /// @param reach Native distance to the first impact.
+        static void Trace(Replay& block, float reach);
+
+        std::array<Binding, Capacity> voices = {}; ///< Bind only when the model or weapon changes.
 
         /// @param slot Shooter.
         /// @param shot Validated trigger pull.

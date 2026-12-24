@@ -126,3 +126,30 @@ def firefight(host, guest):
                "guest bullets killing the same host enemy on both peers", 4)
     assert guest.probe()["rounds"] < before
     print("Guest fired live rounds and removed the same enemy on both instances", flush=True)
+
+
+def gunfire(host, guest, ally):
+    """Count accepted world effects, claimed partner voices and AI notices on three titles."""
+    party = host, guest, ally
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for client in party:
+        client.wait(lambda: sum(a["partner"] != 15 for a in client.probe("actors")["actors"]) == 2,
+                    "wait for both third-person bodies", 10)
+    for shooter in party:
+        baseline = {c: c.probe("gunfire") for c in party}
+        before = shooter.probe()["rounds"]
+        shooter.key("Mouse1", .48)
+        shots = before - shooter.probe()["rounds"]
+        assert 0 < shots < 20, (shooter.name, shots)
+        time.sleep(.7)
+        for client in party:
+            result = client.probe("gunfire")
+            delta = {name: value - baseline[client][name] for name, value in result.items()}
+            expected = 0 if client is shooter else shots
+            assert delta["sounds"] == expected, (client.name, delta, shots)
+            assert delta["flashes"] == expected, (client.name, delta, shots)
+            assert delta["noises"] == (expected if client is host else 0), (client.name, delta, shots)
+            # A shot against a wall may have no positive-length tracer.
+            if shooter is host and client is not shooter:
+                assert delta["tracers"] > 0, (client.name, delta)
+        print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)

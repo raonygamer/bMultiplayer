@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 import time
 
-from combat import firefight, launch, strikes
+from combat import firefight, gunfire, launch, strikes
 from party import Party
 from scenery import scenery
 from travel import LEVELS, checkpoint, scripts, travel
@@ -82,7 +82,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "firefight", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "launch", "strike", "firefight", "gunfire", "scenery", "compound",
                                                "travel", "checkpoint", "scripts"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -119,11 +119,14 @@ def main():
             elif args.scenario == "strike":
                 ready(host, guest)
                 strikes(host, guest)
-            elif args.scenario == "launch":
+            elif args.scenario in ("launch", "gunfire"):
                 ready(host, guest)
                 ally = party.add("Ally")
                 ally.join()
                 ready(host, ally)
+                if args.scenario == "gunfire":
+                    gunfire(host, guest, ally)
+                    return
                 launch(guest, (host, ally))
                 launch(host, (guest, ally), "BG1_GRL")
                 launch(ally, (host, guest), "BG1_RPG")

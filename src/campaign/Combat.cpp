@@ -1,12 +1,23 @@
 #include <algorithm>
 #include <bit>
+#include <bjit/hook/Manager.hpp>
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 
 namespace multiplayer::campaign
 {
     using namespace black;
+
+    namespace
+    {
+        /// Bullet::Step calls WorldHit::Trace after pushing the world, mask 0x54, no ignored body,
+        /// 1 and the result in reverse order. The character intersection skips that body at 0x1CDDFD.
+        constinit const foundry::game::CodeSite CharacterRay = { { 0x001E2779 }, "E8 72 88 FF FF 84 C0 74 0D 8D 44 24 30 8B CE E8" };
+    }
 
     Combat::Combat(API& service, Actors& characters) :
         network(service),
@@ -18,6 +29,22 @@ namespace multiplayer::campaign
     {
         if (!BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current || !Character::TakeDamage)
             return false;
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner bullet trace", { &CharacterRay, 1 }))
+            return false;
+        // A local bullet naturally passes through its owner. Only replace the empty exclusion on
+        // the replayed bullet's character test. Other rays, including sight and cover, stay native.
+        hooks.HookInstruction(CharacterRay.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (source == Unassigned)
+                return;
+            if (auto* partner = actors.Partner(source))
+            {
+                constexpr std::uint32_t IgnoreArgument = 8;
+                auto ignored = GPointer<GPointer<Character>>(cpu.GetRegister(bjit::guest::Register::ESP) + IgnoreArgument);
+                if (!*ignored)
+                    *ignored = GPointer<Character>::Of(partner);
+            }
+        });
         hooks.HookFunction(FireMode::Fire, [this](auto& original, GPointer<FireMode> gun)
         {
             auto* world = enabled ? World::Get() : nullptr;
@@ -103,6 +130,9 @@ namespace multiplayer::campaign
             block = GPointer<Replay>((raw.GetAddress() + 15) & ~15u);
             *block = {};
         }
+        block->Origin = shot.Pellets.front().Origin;
+        block->Origin[3] = 1;
+        Announce(slot, shot, *entry, *block);
         for (unsigned i = 0; i < shot.Count; ++i)
         {
             auto& bullets = block->Pool.Shots;
@@ -131,7 +161,8 @@ namespace multiplayer::campaign
             block->Origin[3] = 1;
             block->Direction = shot.Pellets[i].Direction;
             block->Direction[3] = 0;
-            BulletPool::Spawn(GPointer<Vector4>::Of(&block->Origin), GPointer<BulletPool>::Of(&block->Pool), weapon.Primary, GPointer<Vector4>::Of(&block->Direction), std::min(shot.Range, entry->Optics->Player.Range), shot.Speed, shot.Mode);
+            if (BulletPool::Spawn(GPointer<Vector4>::Of(&block->Origin), GPointer<BulletPool>::Of(&block->Pool), weapon.Primary, GPointer<Vector4>::Of(&block->Direction), std::min(shot.Range, entry->Optics->Player.Range), shot.Speed, shot.Mode))
+                Trace(*block, free->Reach);
         }
         foundry::Logger::Debug("multiplayer: replay from {} weapon {} pellets {}", slot, shot.Type, shot.Count);
     }
@@ -154,9 +185,12 @@ namespace multiplayer::campaign
         auto* world = sample.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
         const bool play = world && world->LoadState == UnitSlot::Ready && room.Local < Capacity && std::popcount(room.Members) > 1;
         if (enabled && (!play || load != sample.Load))
+        {
+            voices = {};
             for (auto block : pools)
                 if (block)
                     block->Pool = {};
+        }
         enabled = play;
         if (!play || world->Transition)
             return;
@@ -168,6 +202,7 @@ namespace multiplayer::campaign
             const auto* player = network.GetPlayer(slot);
             if (!player || !player->Ready || player->Level != sample.Level || epochs[slot] != player->Load)
             {
+                voices[slot] = {};
                 if (pools[slot])
                     pools[slot]->Pool = {};
                 epochs[slot] = player ? player->Load : 0;

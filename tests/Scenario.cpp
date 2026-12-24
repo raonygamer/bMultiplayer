@@ -9,6 +9,7 @@
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/SceneEffects.hpp>
+#include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
 
 #include <bit>
@@ -19,14 +20,16 @@ namespace multiplayer::tests
     using namespace black;
     using namespace foundry::debug::http;
 
-    Scenario::Scenario(API& service, const campaign::WorldEvents& campaign) :
-        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [&service, &campaign](const Command& request) -> JSON
+    Scenario::Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
+        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign](const Command& request) -> JSON
     {
         const auto action = request.Arguments.value("action", "status");
         const auto room = service.GetRoom();
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.Local }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "gunfire")
+            return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
         if (action == "stop")
         {
             service.Stop();
@@ -144,10 +147,18 @@ namespace multiplayer::tests
                         return { { "struck", id } };
                     }
                     result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate } });
+                    if (actor.Attachments)
+                        result["actors"].back()["model"] = actor.Attachments->Weapon.GetAddress();
                     if (const auto weapon = actor.Carried.Weapon)
                     {
                         auto& sample = result["actors"].back();
                         sample["weapon"] = weapon->ID;
+                        if (weapon->Primary && weapon->Primary->Sound)
+                        {
+                            sample["claimed"] = weapon->Primary->Sound->Claimed;
+                            sample["voice"] = weapon->Primary->Sound->Definition.GetAddress();
+                            sample["phase"] = weapon->Primary->Sound->State;
+                        }
                         sample["weapon_state"] = weapon->State;
                         sample["aim"] = weapon->Aim;
                         if (weapon->Primary)
@@ -211,5 +222,43 @@ namespace multiplayer::tests
         return result;
     })
     {
+        hooks.HookFunction(FireEffects::Emit, [this](auto& original, GPointer<FireEffects> queue, std::uint64_t key, GPointer<const EffectSource> source, std::uint32_t mode, std::uint32_t locator)
+        {
+            const auto count = queue->Count;
+            original(queue, key, source, mode, locator);
+            if (mode == 1 && locator == 8 && queue->Count > count)
+                ++flashes;
+        });
+        hooks.HookFunction(Tracers::Add, [this](auto& original, GPointer<Tracers> pool, std::uint32_t always, GPointer<const Vector4> from, GPointer<const Vector4> to)
+        {
+            const auto before = pool->Lifetime;
+            original(pool, always, from, to);
+            if (pool->Lifetime != before)
+                ++tracers;
+        });
+        hooks.HookFunction(WeaponSound::Fire, [this](auto& original, GPointer<WeaponSound> sound, GPointer<const Vector4> origin, float interval)
+        {
+            original(sound, origin, interval);
+            auto* ai = AIManager::Get();
+            if (!ai || !sound || !sound->Claimed || !sound->Definition)
+                return;
+            for (const auto& brain : ai->Brains)
+            {
+                if (!brain.IsRunning() || !campaign::Actors::IsPartner(brain.Body->Object.Key))
+                    continue;
+                auto gun = brain.Body->Carried.Weapon;
+                if (gun && gun->Primary && gun->Primary->Sound == sound)
+                {
+                    ++sounds;
+                    break;
+                }
+            }
+        });
+        hooks.HookFunction(AIManager::ReportShot, [this](auto& original, std::uint32_t noise, GPointer<AIManager> manager, GPointer<const Vector4> origin, GPointer<Character> shooter)
+        {
+            original(noise, manager, origin, shooter);
+            if (shooter && campaign::Actors::IsPartner(shooter->Object.Key) && noise != 11)
+                ++noises;
+        });
     }
 }

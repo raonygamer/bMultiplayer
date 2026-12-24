@@ -13,9 +13,14 @@ namespace multiplayer::tests
     public:
         /// @param service Live instance.
         /// @param campaign World and recovery state.
-        Scenario(API& service, const campaign::WorldEvents& campaign);
+        /// @param hooks Session hook group for observing native title operations.
+        Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks);
 
     private:
+        std::uint32_t flashes = 0;                ///< World-space shots accepted by the particle queue.
+        std::uint32_t tracers = 0;                ///< Segments that acquired a tracer slot.
+        std::uint32_t sounds = 0;                 ///< Shots delivered to a bound voice.
+        std::uint32_t noises = 0;                 ///< AI hearing events originating from partners.
         foundry::debug::http::ModCommand command; ///< Owned until test mod teardown.
     };
 }
