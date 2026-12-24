@@ -176,7 +176,7 @@ namespace
         for (std::size_t i = 1; i < group.size(); ++i)
         {
             REQUIRE(group[i].Slot == i);
-            REQUIRE(group[i].Y - group[i - 1].Y >= 24);
+            REQUIRE(group[i].Y - group[i - 1].Y >= 14);
         }
         group[0] = { 70, 20, 45, -1, 0, false };
         group[1] = { 784, 20, 45, 1, 1, false };
@@ -192,15 +192,15 @@ namespace
         for (std::size_t i = 0; i < group.size(); ++i)
         {
             const auto& mark = group[i];
-            REQUIRE(mark.Y - 9 > Objective.Bottom || mark.Y + (mark.Down ? 23 : 18) < Objective.Top);
+            REQUIRE(mark.Y - 5 > Objective.Bottom || mark.Y + (mark.Down ? 14 : 11) < Objective.Top);
             REQUIRE(mark.Y > 38 && mark.Y < 399);
             if (i)
-                REQUIRE(mark.Y - group[i - 1].Y >= (group[i - 1].Down ? 36 : 31));
+                REQUIRE(mark.Y - group[i - 1].Y >= (group[i - 1].Down ? 23 : 20));
         }
         group[0] = { 70, 119, 45, -1, 0, false };
         group[1] = { 426, 119, 60, 0, 1, false };
         ui::Marker::Arrange(std::span(group).first(2), 854, 480, Objective);
-        REQUIRE(group[0].Y == 119 && group[1].Y + 18 < Objective.Top);
+        REQUIRE(group[0].Y == 119 && group[1].Y + 11 < Objective.Top);
     }
 
     /// Tests vertical separation, stale input and a new player using a vacated slot.

@@ -64,14 +64,14 @@ namespace multiplayer::ui
             if (!std::isfinite(u) || !std::isfinite(v) || !std::isfinite(depth))
                 return false;
             const float w = painter.GetWidth(), h = painter.GetHeight();
-            const float half = painter.Measure(name, 16) * .5f;
-            const float inset = std::min(w * .45f, half + 25.f);
+            const float half = painter.Measure(name, Marker::TextSize) * .5f;
+            const float inset = std::min(w * .45f, half + 19.f);
             const bool behind = depth <= .05f;
             const int side = u < .5f * depth ? -1 : 1;
             const int edge = behind || u < 0 || u > depth ? side : 0;
             const float limit = side < 0 ? inset : w - inset;
             const float x = behind ? limit : std::clamp(w * u / depth, inset, w - inset);
-            const float gap = player.Down ? 16.f : 25.f;
+            const float gap = player.Down ? 10.f : 16.f;
             const float y = behind ? .5f * h : h * v / depth - gap;
             marker = { x, y, half, edge, slot, player.Down != 0 };
             return true;
@@ -86,19 +86,19 @@ namespace multiplayer::ui
             const auto colour = marker.Down ? Red : Brass;
             if (marker.Edge)
             {
-                const float edge = marker.Edge < 0 ? 18.f : painter.GetWidth() - 18.f;
-                painter.Triangle({ edge + marker.Edge * 8, y }, { edge, y - 6 }, { edge, y + 6 }, colour);
+                const float edge = marker.Edge < 0 ? 15.f : painter.GetWidth() - 15.f;
+                painter.Triangle({ edge + marker.Edge * 5, y }, { edge, y - 4 }, { edge, y + 4 }, colour);
             }
             else if (marker.Down)
             {
-                painter.Rectangle({ x - 8, y + 13, 16, 4 }, Red);
-                painter.Rectangle({ x - 2, y + 7, 4, 16 }, Red);
+                painter.Rectangle({ x - 5, y + 8, 10, 2 }, Red);
+                painter.Rectangle({ x - 1, y + 4, 2, 10 }, Red);
             }
             else
             {
-                painter.Triangle({ x - 6, y + 12 }, { x + 6, y + 12 }, { x, y + 18 }, colour);
+                painter.Triangle({ x - 4, y + 7 }, { x + 4, y + 7 }, { x, y + 11 }, colour);
             }
-            painter.Text(name, { x, y - 9 }, 16, colour, TextAlign::Centre, true);
+            painter.Text(name, { x - marker.Half, y - Marker::TextSize * .5f }, Marker::TextSize, colour, TextAlign::Left, true);
         }
     }
 
