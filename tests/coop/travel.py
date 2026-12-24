@@ -107,16 +107,30 @@ def late(party, host, guest, ready):
 
     ally.wait(lambda: spent(ally), "replay both one-shot scripts after leaving their volumes", 6)
     assert spent(host) and spent(guest)
+
+    previous = None
+
     def population():
+        nonlocal previous
         active = enemies(host).keys()
-        if len(active) != 16 or active != enemies(guest).keys() or active != enemies(ally).keys():
-            return 0
-        for client in (*players, ally):
+        issues = []
+        if len(active) != 16:
+            issues.append(f"host has {len(active)} enemies")
+        for slot, client in enumerate((*players, ally)):
+            if slot:
+                replica = enemies(client).keys()
+                if active != replica:
+                    missing = sorted(map(hex, active - replica))
+                    extra = sorted(map(hex, replica - active))
+                    issues.append(f"{client.name} missing {missing}, extra {extra}")
             actors = client.probe("actors")["actors"]
-            expected = {0, 1, 2} - {client.probe()["slot"]}
-            if {a["partner"] for a in actors if a["partner"] < 8 and "assembly" in a} != expected:
-                return 0
-        return len(active)
+            partners = {a["partner"] for a in actors if a["partner"] < 8 and "assembly" in a}
+            if partners != {0, 1, 2} - {slot}:
+                issues.append(f"{client.name} has partners {sorted(partners)}")
+        if issues and issues != previous:
+            print(", ".join(issues), flush=True)
+            previous = issues
+        return 0 if issues else len(active)
 
     count = ally.wait(population, "match the entire host population on both guests", 12)
     print(f"A late arrival caught up on both scripts and {count} enemies after the squad left", flush=True)

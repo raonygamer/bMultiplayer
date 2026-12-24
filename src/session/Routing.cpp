@@ -144,11 +144,11 @@ namespace multiplayer::session
             Receipts receipts;
             if ((peer.Sample && !IsNewer(header.Sequence, peer.Serial)) || !DecodeState(body, sample, receipts))
                 return;
-            if (peer.Pose.Load != sample.Load || !sample.Ready)
-            {
+            const bool changed = peer.Pose.Load != sample.Load || !sample.Ready;
+            if (changed)
                 replication.Mission.Reset();
+            if (changed || peer.Pose.Level != sample.Level || peer.Pose.Unit != sample.Unit)
                 replication.ActorBytes = 0;
-            }
             auto& path = peer.Steps;
             if (!sample.Ready || sample.Joining || sample.Down || peer.Pose.Load != sample.Load || peer.Pose.Level != sample.Level ||
                 peer.Pose.Unit != sample.Unit || now - peer.Sampled > Stale)
@@ -180,11 +180,11 @@ namespace multiplayer::session
                 if (body[12] == peer.Pose.Load && body[13] == local.Load)
                     replication.Mission.Append(body, header.Sequence);
             }
-            else if (body[5] == local.Level && (!replication.ActorSerial || IsNewer(header.Sequence, replication.ActorSerial)))
+            else if (Read<Population>(body, 0).Matches(peer.Pose, local) && (!replication.ActorSerial || IsNewer(header.Sequence, replication.ActorSerial)))
             {
                 replication.ActorSerial = header.Sequence;
-                replication.ActorBytes = body.size() - 8;
-                std::copy(body.begin() + 8, body.end(), replication.Actors.begin());
+                replication.ActorBytes = body.size() - sizeof(Population);
+                std::copy(body.begin() + sizeof(Population), body.end(), replication.Actors.begin());
             }
             break;
         }
@@ -234,11 +234,15 @@ namespace multiplayer::session
             Transmit(slot, Kind::Mission, size);
         if (replication.ActorBytes)
         {
-            std::fill_n(body.data(), 8, 0);
-            body[4] = static_cast<std::uint8_t>(replication.ActorBytes / NPCSize);
-            body[5] = local.Level;
-            std::copy_n(replication.Actors.begin(), replication.ActorBytes, body.begin() + 8);
-            Transmit(slot, Kind::NPC, replication.ActorBytes + 8);
+            Population population;
+            population.Unit = local.Unit;
+            population.Host = local.Load;
+            population.Guest = peers[slot].Pose.Load;
+            population.Count = static_cast<std::uint8_t>(replication.ActorBytes / NPCSize);
+            population.Level = local.Level;
+            Write(body, 0, population);
+            std::copy_n(replication.Actors.begin(), replication.ActorBytes, body.begin() + sizeof(Population));
+            Transmit(slot, Kind::NPC, replication.ActorBytes + sizeof(Population));
             replication.ActorBytes = 0;
         }
     }
@@ -256,11 +260,13 @@ namespace multiplayer::session
         if (room.Local < Capacity)
         {
             auto& local = peers[room.Local];
-            if (sample.Load != local.Pose.Load || (local.Pose.Ready && !sample.Ready))
+            const bool changed = sample.Load != local.Pose.Load || (local.Pose.Ready && !sample.Ready);
+            if (changed || sample.Level != local.Pose.Level || sample.Unit != local.Pose.Unit)
             {
                 for (auto& peer : traffic)
                 {
-                    peer.Mission.Reset();
+                    if (changed)
+                        peer.Mission.Reset();
                     peer.ActorBytes = 0;
                 }
             }

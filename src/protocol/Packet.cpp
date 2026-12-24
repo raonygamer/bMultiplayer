@@ -40,9 +40,9 @@ namespace multiplayer::protocol
             case Kind::State:
                 return body.size() == StateSize;
             case Kind::NPC:
-                if (body.size() < 8 || body.size() != 8 + NPCSize * body[4])
+                if (body.size() < sizeof(Population) || body.size() != sizeof(Population) + NPCSize * Read<Population>(body, 0).Count)
                     return false;
-                for (std::size_t offset = 8; offset < body.size(); offset += NPCSize)
+                for (std::size_t offset = sizeof(Population); offset < body.size(); offset += NPCSize)
                     if (!IsFinite(body, offset + 12, 15))
                         return false;
                 return true;

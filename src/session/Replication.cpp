@@ -175,7 +175,7 @@ namespace multiplayer::session
         }
         if (stream == Stream::NPC)
         {
-            if (data.size() > DatagramSize - HeaderSize - 8 || data.size() % NPCSize != 0 || data.empty())
+            if (data.size() > DatagramSize - HeaderSize - sizeof(Population) || data.size() % NPCSize != 0 || data.empty())
                 return false;
             std::memcpy(Actors.data(), data.data(), data.size());
             ActorBytes = data.size();

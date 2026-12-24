@@ -494,6 +494,69 @@ namespace
         return player;
     }
 
+    /// Cross a retry and an area boundary after transmission but before the guest samples the socket.
+    void TestPopulation()
+    {
+        auto host = std::make_unique<Session>(Image);
+        auto guest = std::make_unique<Session>(Image);
+        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
+        REQUIRE(guest->Start(Role::Guest, Loopback, host->GetRoom().Port, "Guest"));
+        auto local = Pose();
+        auto remote = local;
+        Population original;
+        original.Revision = 0;
+        original.Level = local.Level;
+        REQUIRE(original.Matches(local, remote));
+        Population packet;
+        packet.Level = local.Level;
+        packet.Unit = local.Unit;
+        packet.Guest = remote.Load;
+        REQUIRE(!packet.Matches(local, remote));
+        packet.Host = local.Load;
+        REQUIRE(packet.Matches(local, remote));
+        ++packet.Unit;
+        REQUIRE(!packet.Matches(local, remote));
+        packet.Revision = 2;
+        packet.Unit = local.Unit;
+        REQUIRE(!packet.Matches(local, remote));
+        std::uint64_t now = 0;
+        for (unsigned i = 0; i < 6; ++i)
+        {
+            now += 34;
+            Tick(*guest, now, remote);
+            Tick(*host, now, local);
+        }
+        REQUIRE(guest->GetRoom().Local == 1);
+        std::array<std::uint8_t, NPCSize> actor = { 91 };
+        Buffer output = {};
+        const auto receive = [&]
+        {
+            now += 34;
+            host->BeginFrame(now, local);
+            REQUIRE(host->Send(1, Stream::NPC, actor));
+            host->EndFrame();
+            Tick(*guest, now, remote);
+            return guest->Receive(0, Stream::NPC, output);
+        };
+        REQUIRE(receive() == actor.size() && output[0] == 91);
+        ++remote.Load;
+        REQUIRE(!receive());
+        REQUIRE(receive() == actor.size());
+        ++remote.Unit;
+        REQUIRE(!receive());
+        ++local.Unit;
+        REQUIRE(receive() == actor.size());
+        // An update already buffered by the receiver must expire too.
+        now += 34;
+        host->BeginFrame(now, local);
+        REQUIRE(host->Send(1, Stream::NPC, actor));
+        host->EndFrame();
+        Tick(*guest, now, remote);
+        ++remote.Unit;
+        Tick(*guest, now + 1, remote);
+        REQUIRE(!guest->Receive(0, Stream::NPC, output));
+    }
+
     /// Verifies that discovery returns a usable endpoint without consuming a slot.
     void TestDiscovery()
     {
@@ -696,6 +759,7 @@ int main()
     TestVolume();
     TestDestinations();
     TestWorldWindow();
+    TestPopulation();
     TestDiscovery();
     TestAdmission();
     TestRoom();

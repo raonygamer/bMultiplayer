@@ -58,6 +58,31 @@ namespace multiplayer::protocol
 
     static_assert(sizeof(Header) == HeaderSize);
 
+    /// BKCO's NPC packets leave the receipt word unused. Mark both loads
+    /// and the streaming unit there without changing record size or offsets.
+    struct Population
+    {
+        std::uint8_t Revision = 1;  ///< Zero for the original untagged format.
+        std::uint8_t Unit = 0;      ///< Host's current unit.
+        std::uint8_t Host = 0;      ///< Host generation which supplied the actors.
+        std::uint8_t Guest = 0;     ///< Recipient generation known to the host.
+        std::uint8_t Count = 0;     ///< Number of following character records.
+        std::uint8_t Level = 0;     ///< Host level.
+        std::uint16_t Reserved = 0; ///< Remaining BKCO padding.
+
+        /// @param sender Last player sample from the host.
+        /// @param receiver Guest state when consuming the packet.
+        /// @return True if these actors belong to this attempt and area.
+        bool Matches(const Player& sender, const Player& receiver) const noexcept
+        {
+            if (Level != receiver.Level || Level != sender.Level || sender.Unit != receiver.Unit)
+                return false;
+            return !Revision || (Revision == 1 && Unit == receiver.Unit && Host == sender.Load && Guest == receiver.Load);
+        }
+    };
+
+    static_assert(sizeof(Population) == 8 && offsetof(Population, Count) == 4);
+
     /// Cumulative receipts carried separately for every logical peer.
     struct Receipts
     {
