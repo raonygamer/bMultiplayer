@@ -84,6 +84,55 @@ def strikes(host, guest):
     print("Host accepted a nearby strike and replicated the death", flush=True)
 
 
+def contact(host, guest):
+    """Let an unscripted patrol find, shoot and down a guest while the host stays inside."""
+    partner = next(a["slot"] for a in host.probe("actors")["actors"] if a["partner"] == 1)
+
+    def living():
+        return {a["slot"]: a for a in host.call("enemies")["actors"] if a["health"] > 0}
+
+    def encounter():
+        actors = living()
+        allies = {i: a for i, a in actors.items() if i != partner and 29 <= a["type"] <= 31}
+        patrol = [a for a in actors.values() if 36 <= a["type"] <= 42 and a["target"] in allies]
+        if patrol:
+            return allies, min(patrol, key=lambda a: a["position"][0])
+
+    allies, attacker = host.wait(encounter, "engage the allies in the street", 12)
+    # Move only the allies under cover. Do not give any enemy a target.
+    x, y, z = host.probe()["position"][:3]
+    for index, slot in enumerate(allies, 1):
+        assert host.call("enemy", action="freeze", slot=slot, enabled=True)["ok"]
+        assert host.call("enemy", action="move", slot=slot, position=[x - 1.2 * index, y, z], heading=0.)["ok"]
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert guest.call("player", action="invulnerable", enabled=False)["ok"]
+    before = guest.probe()
+    a, b = attacker["position"][:3], allies[attacker["target"]]["position"][:3]
+    fraction = min(.6, 5 / math.dist(a, b))
+    guest.move([u + (v - u) * fraction for u, v in zip(a, b)])
+    time.sleep(.35)
+    guest.key("Mouse1", .35)
+
+    def engaged():
+        return [slot for slot, foe in living().items() if foe["target"] == partner and foe["forced_target"] == -1
+                and 36 <= foe["type"] <= 42 and foe["firing"] != "holding fire"]
+
+    slots = host.wait(engaged, "choose the guest without a forced target", 15)
+    guest.wait(lambda: guest.probe()["health"] < before["health"], "take live fire", 12)
+    guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall to the patrol", 45)
+    assert host.probe()["control"]
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "watch the surviving host", 8)
+    x, y, z = guest.probe()["position"][:3]
+    host.move([x + 1.25, y, z])
+    time.sleep(.5)
+    host.key("f", 3.2)
+    guest.wait(lambda: guest.probe()["control"], "resume play after a live rescue", 6)
+    revived = guest.probe()
+    assert revived["health"] > 0 and revived["state"] == 0 and revived["player"] == before["player"]
+    print(f"Enemies {slots} chose guest {partner} and the host revived the guest after lethal fire", flush=True)
+
+
 def firefight(host, guest):
     """Exercise the guest's hit path in both directions with the actual firing controls."""
     actors = guest.wait(lambda: enemies(host) if enemies(host).keys() == enemies(guest).keys() else {},
