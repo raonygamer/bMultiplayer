@@ -334,6 +334,8 @@ namespace multiplayer::campaign
         if (reserve.Owns(body->Brain))
             Drive(*body->Brain);
         Equip(state, player->Weapon, now);
+        if (auto gun = body->Carried.Weapon)
+            gun->Suppressed = (player->Stance & Player::Suppressed) != 0;
         Move(*body, player->Feet, player->Yaw, world.Timer.Delta);
     }
 
@@ -363,6 +365,14 @@ namespace multiplayer::campaign
             Character::SetWeaponModel(state.Body, entry->Name);
         }
         state.Model = attachments->Weapon;
+        // BLACK reads the held instance again when it updates an attached
+        // effect. Swap in place like 0x1E88B9, retaining the inventory slot.
+        const auto held = state.Body->Carried.Weapon;
+        if (state.Model && held && held->ID != weapon - 1 && black::WeaponInstance::Release && black::WeaponInstance::Initialize)
+        {
+            black::WeaponInstance::Release(held);
+            black::WeaponInstance::Initialize(weapon - 1, state.Body, held, 0);
+        }
     }
 
     const Pose* Actors::Lookup(Identity key) const noexcept
@@ -390,7 +400,7 @@ namespace multiplayer::campaign
                 return true;
             const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
             brain.Angles = { yaw, yaw, yaw, -std::clamp(player->Pitch, -90.f, 90.f) };
-            brain.Crouch = player->Stance & 1;
+            brain.Crouch = player->Stance & Player::Crouched;
             brain.Direction = { player->Movement[0], 0, player->Movement[2], 0 };
             brain.Rate = std::min(player->Speed, 6.5f);
         }

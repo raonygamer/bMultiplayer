@@ -282,5 +282,7 @@ def loadouts(host, guest):
         time.sleep(.3)
         observed = model()
         assert observed and observed not in models, (name, models.get(observed))
+        partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+        assert partner.get("held") == name and partner.get("claimed"), (name, partner)
         models[observed] = name
     print(f"Verified {len(models)} distinct third-person attachments", flush=True)

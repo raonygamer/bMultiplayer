@@ -11,6 +11,7 @@
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
+#include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -261,6 +262,8 @@ namespace multiplayer::tests
                     {
                         auto& sample = result["actors"].back();
                         sample["weapon"] = weapon->ID;
+                        if (weapon->Definition)
+                            sample["held"] = ResourceKey::Decode(weapon->Definition->Name);
                         if (weapon->Primary && weapon->Primary->Sound)
                         {
                             sample["claimed"] = weapon->Primary->Sound->Claimed;
@@ -334,7 +337,7 @@ namespace multiplayer::tests
         {
             const auto count = queue->Count;
             original(queue, key, source, mode, locator);
-            if (mode == 1 && locator == 8 && queue->Count > count)
+            if (mode == 1 && locator == FireEffects::Weapon && source && queue->Count > count && IsPartner(source.As<const Character>()->Object.Key))
                 ++flashes;
         });
         hooks.HookFunction(Tracers::Add, [this](auto& original, GPointer<Tracers> pool, std::uint32_t always, GPointer<const Vector4> from, GPointer<const Vector4> to)

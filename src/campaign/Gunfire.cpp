@@ -37,13 +37,54 @@ namespace multiplayer::campaign
             }
         }
 
+        /// @param actor Current partner, if its model has arrived.
+        /// @param entry Local settings for the transmitted shot.
+        /// @param suppressed Whether the shot used a suppressor.
+        /// @param frame Receives the world transform at the visible barrel.
+        /// @return Whether the character can own the effect for its full lifetime.
+        bool Locate(Character* actor, const WeaponDefinition& entry, bool suppressed, MuzzleTransform& frame)
+        {
+            if (!actor || !actor->Attachments || !actor->Attachments->Weapon || !actor->Rig || !actor->Rig->Bones ||
+                actor->Rig->Bones->Weapon < 0 || !actor->Rig->Weapon || !actor->Carried.Weapon || actor->Carried.Weapon->Definition.Get() != &entry)
+                return false;
+
+            // BLACK uses the weapon socket plus the held gun's local offset
+            // (0x176C67 through 0x176DAE). Retain the same origin for streaks.
+            const auto& socket = actor->Rig->Weapon->World;
+            const auto& barrel = entry.Optics->Barrel;
+            const float extension = suppressed && entry.Flash ? entry.Flash->SuppressorOffset : 0.f;
+            auto position = socket.Position;
+            float distance = 0.f;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                position[i] += socket.Right[i] * barrel[0] + socket.Up[i] * barrel[1] + socket.Forward[i] * (barrel[2] + extension);
+                const float offset = position[i] - actor->Position[i];
+                distance += offset * offset;
+            }
+            // A newly streamed rig can exist a frame before its first pose.
+            if (!(distance > .01f && distance < 16.f))
+                return false;
+            frame = socket;
+            position[3] = 1.f;
+            frame.Position = position;
+            return true;
+        }
+
         /// @param source Aligned source retained for the particle queue.
         /// @param direction Validated outgoing ray.
         /// @param key Level particle resource.
-        void Flash(EffectSource& source, const Vector4& direction, std::uint64_t key)
+        /// @param actor Validated owner of an animated flash, or null for a fixed fallback.
+        void Flash(EffectSource& source, const Vector4& direction, std::uint64_t key, Character* actor)
         {
             if (!key || !FireEffects::Emit || !SceneEffects::Current || !*SceneEffects::Current)
                 return;
+            const auto queue = GPointer<FireEffects>::Of(&(*SceneEffects::Current)->Fire);
+            if (actor)
+            {
+                // The native actor path detaches effects on release (0x1CA8A7).
+                FireEffects::Emit(queue, key, GPointer<Character>::Of(actor).As<const EffectSource>(), 1, FireEffects::Weapon);
+                return;
+            }
             const float x = direction[0], y = direction[1], z = direction[2];
             const float horizontal = std::sqrt(x * x + z * z);
             const float length = std::sqrt(horizontal * horizontal + y * y);
@@ -54,7 +95,7 @@ namespace multiplayer::campaign
             else
                 frame.Right = { 1, 0, 0, 0 };
             frame.Up = { frame.Forward[1] * frame.Right[2], horizontal / length, -frame.Forward[1] * frame.Right[0], 0 };
-            FireEffects::Emit(GPointer<FireEffects>::Of(&(*SceneEffects::Current)->Fire), key, GPointer<const EffectSource>::Of(&source), 1, 8);
+            FireEffects::Emit(queue, key, GPointer<const EffectSource>::Of(&source), 1, FireEffects::World);
         }
     }
 
@@ -63,13 +104,16 @@ namespace multiplayer::campaign
         const bool suppressed = (shot.Flags & 1) != 0;
         constexpr auto Quiet = *ResourceKey::Encode("MZ_TSUP_V01");
         const auto effect = entry.Flash ? entry.Flash->ThirdPerson : 0;
-        block.Muzzle.Frame.Position = block.Origin;
-        Flash(block.Muzzle, shot.Pellets.front().Direction, suppressed ? Quiet : effect);
-
         auto* partner = actors.Partner(slot);
+        block.Muzzle.Frame.Position = block.Origin;
+        const bool attached = Locate(partner, entry, suppressed, block.Muzzle.Frame);
+        if (attached)
+            partner->Carried.Weapon->Suppressed = suppressed;
+        Flash(block.Muzzle, shot.Pellets.front().Direction, suppressed ? Quiet : effect, attached ? partner : nullptr);
+
         if (!partner)
             return;
-        const auto position = GPointer<const Vector4>::Of(&block.Origin);
+        const auto position = GPointer<const Vector4>::Of(&block.Muzzle.Frame.Position);
         const auto weapon = partner->Carried.Weapon;
         const auto sound = weapon && weapon->Primary ? weapon->Primary->Sound : nullptr;
         if (sound && sound->Claimed && WeaponSound::Fire)
@@ -103,9 +147,16 @@ namespace multiplayer::campaign
     {
         if (!(reach > 0 && reach <= 4000) || !Tracers::Add || !SceneEffects::Current || !*SceneEffects::Current)
             return;
+        const auto& start = block.Muzzle.Frame.Position;
+        float forward = 0;
         for (unsigned axis = 0; axis < 3; ++axis)
+        {
             block.End[axis] = block.Origin[axis] + block.Direction[axis] * reach;
+            forward += (block.End[axis] - start[axis]) * block.Direction[axis];
+        }
+        if (!(forward > 0))
+            return;
         block.End[3] = 1;
-        Tracers::Add(GPointer<Tracers>::Of(&(*SceneEffects::Current)->Streaks), 1, GPointer<const Vector4>::Of(&block.Origin), GPointer<const Vector4>::Of(&block.End));
+        Tracers::Add(GPointer<Tracers>::Of(&(*SceneEffects::Current)->Streaks), 1, GPointer<const Vector4>::Of(&start), GPointer<const Vector4>::Of(&block.End));
     }
 }

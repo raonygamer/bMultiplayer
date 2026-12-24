@@ -11,9 +11,9 @@ from collection import collection
 from combat import contact, firefight, gunfire, launch, loadouts, paused_shots, pressure, strikes
 from focus import focus
 from link import Link, reconnect, replace_host
-from lobby import lobby
+from lobby import lobby, press
 from party import Party
-from progression import leave, results
+from progression import leave, page, results
 from scenery import scenery
 from squad import squad
 from travel import LEVELS, checkpoint, late, scripts, travel
@@ -62,8 +62,16 @@ def outcome(host, guest):
     for client in (host, guest):
         client.wait(lambda: client.probe().get("failed"), "fail the mission", 12)
         client.wait(lambda: client.call("pages").get("current") == "MissionFailed", "show the failure page")
-    time.sleep(2.5)
-    host.probe("retry")
+    # Let the failure banner finish. The guest has only Quit enabled. Leave
+    # its confirmation open while the host restarts from the actual menu.
+    time.sleep(4.6)
+    guest.key("Return")
+    guest.wait(lambda: page(guest) == "ConfirmWarning", "open the guest's quit dialog", 6)
+    assert page(host) == "MissionFailed"
+    host.key("Return")
+    host.wait(lambda: page(host) == "ConfirmWarning", "open the restart dialog", 6)
+    time.sleep(1.9)
+    press(host, "Up", "Return")
     guest.wait(lambda: guest.lines().count("multiplayer: restored ") >= 2, "reload the guest", 45)
     guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") >= 2, "regroup again", 32)
     for client in (host, guest):
@@ -72,6 +80,11 @@ def outcome(host, guest):
         assert len(players) == len(state["players"]) == 2
         for old, new in zip(players, state["players"]):
             assert new["slot"] == old["slot"] and new["load"] == (old["load"] + 1) % 256
+    guest.wait(lambda: guest.probe().get("control") and not page(guest), "dismiss the guest's pending dialog")
+    time.sleep(2.2)
+    rounds = guest.probe()["rounds"]
+    guest.key("Mouse1", .48)
+    assert guest.probe()["rounds"] < rounds
     guest.probe("complete")
     time.sleep(.8)
     assert not guest.probe()["ending"] and not host.probe()["ending"]

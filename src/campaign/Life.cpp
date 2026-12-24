@@ -238,7 +238,7 @@ namespace multiplayer::campaign
                     return;
                 blocked = true;
             }
-            if (!helper && (peer->Stance & 2) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer))
+            if (!helper && (peer->Stance & Player::Using) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer))
             {
                 helper = peer;
                 rescuer = network.GetParticipant(slot);

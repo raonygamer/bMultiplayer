@@ -53,7 +53,7 @@ namespace multiplayer::ui
         {
             auto point = player.Feet;
             // Keep clearance in screen space so a nearby name stays attached to the character.
-            const float height = player.Stance & 1 ? 1.24f : 1.68f;
+            const float height = player.Stance & Player::Crouched ? 1.24f : 1.68f;
             point[1] += player.Down ? .72f : height;
             Vector clip = camera.Projection[3].Direction;
             for (unsigned i = 0; i < 3; ++i)
@@ -147,7 +147,7 @@ namespace multiplayer::ui
         Marker::Arrange(visible, painter.GetWidth(), painter.GetHeight());
         for (const auto& marker : visible)
             DrawMarker(painter, marker, names[marker.Slot]);
-        const bool held = nearby != Unassigned && (local->Stance & 2);
+        const bool held = nearby != Unassigned && (local->Stance & Player::Using);
         helping.Step(held ? participants[nearby] : 0, static_cast<std::uint64_t>(time.Time * 1000));
         if (local->Down)
         {

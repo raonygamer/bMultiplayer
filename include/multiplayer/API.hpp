@@ -56,12 +56,16 @@ namespace multiplayer
     /// Sample of one participant, in the sender's campaign.
     struct Player
     {
+        static constexpr std::uint8_t Crouched = 1;   ///< Lowered stance.
+        static constexpr std::uint8_t Using = 2;      ///< Holding the interact action.
+        static constexpr std::uint8_t Suppressed = 4; ///< The active weapon has its suppressor fitted.
+
         std::array<char, 64> Name = {};  ///< Null terminated nickname.
         std::uint8_t Playing = 0;        ///< Player control available.
         std::uint8_t Level = 0;          ///< Disc level.
         std::uint8_t Load = 0;           ///< Mission generation, including retries.
         std::uint8_t LoadLevel = 0;      ///< Most recent level loaded.
-        std::uint8_t Stance = 0;         ///< Crouching and use bits.
+        std::uint8_t Stance = 0;         ///< Crouched, Using and Suppressed bits.
         std::uint8_t Unit = 0;           ///< Current streaming unit.
         std::uint8_t NextActive = 0;     ///< Adjacent buffer active.
         std::uint8_t Waiting = 0;        ///< Requested unit.

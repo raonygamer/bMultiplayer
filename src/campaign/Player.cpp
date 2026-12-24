@@ -55,15 +55,19 @@ namespace multiplayer::campaign
             sample.Waiting = sample.Unit + 1;
 
         const auto& player = world->Local;
-        sample.Stance = player.Crouch != 0;
+        sample.Stance = player.Crouch ? Player::Crouched : 0;
         const auto& view = player.View;
         sample.View = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
         std::copy_n(player.Position.begin(), 3, sample.Feet.begin());
         sample.Down = player.LifeState == 2 || player.LifeState == 3;
         if (!sample.Down && sample.Playing && (Actions() & (1u << 2)))
-            sample.Stance |= 2;
-        if (player.Carried.Weapon && !sample.Down)
-            sample.Weapon = player.Carried.Weapon->ID + 1;
+            sample.Stance |= Player::Using;
+        if (const auto weapon = player.Carried.Weapon; weapon && !sample.Down)
+        {
+            sample.Weapon = weapon->ID + 1;
+            if (weapon->Suppressed)
+                sample.Stance |= Player::Suppressed;
+        }
         constexpr float Degrees = 180.f / std::numbers::pi_v<float>;
         const auto& forward = view.Forward.Direction;
         sample.Yaw = std::atan2(forward[0], forward[2]) * Degrees;

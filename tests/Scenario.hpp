@@ -25,7 +25,7 @@ namespace multiplayer::tests
         /// @return Destinations for a regular assignment and three broken links.
         static foundry::debug::http::JSON FormationTargets();
 
-        std::uint32_t flashes = 0;                ///< World-space shots accepted by the particle queue.
+        std::uint32_t flashes = 0;                ///< Animated partner shots accepted by the particle queue.
         std::uint32_t tracers = 0;                ///< Segments that acquired a tracer slot.
         std::uint32_t sounds = 0;                 ///< Shots delivered to a bound voice.
         std::uint32_t noises = 0;                 ///< AI hearing events originating from partners.
