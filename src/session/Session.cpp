@@ -153,6 +153,11 @@ namespace multiplayer::session
         return room;
     }
 
+    std::uint64_t Session::GetSampleAge(std::uint8_t slot) const noexcept
+    {
+        return slot < Capacity && peers[slot].Sample ? now - peers[slot].Sampled : UINT64_MAX;
+    }
+
     std::uint32_t Session::GetParticipant(std::uint8_t slot) const noexcept
     {
         return slot < Capacity ? peers[slot].ID : 0;

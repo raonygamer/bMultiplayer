@@ -2,6 +2,7 @@
 
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/input/controls/ControllerPorts.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,18 @@
 
 namespace multiplayer::campaign
 {
+    std::uint16_t PlayerSampler::Actions() noexcept
+    {
+        const auto* game = black::Game::Get();
+        const auto pads = black::PadSampler::Current ? *black::PadSampler::Current : nullptr;
+        if (!game || !game->Pad || !pads)
+            return 0;
+        for (unsigned port = 0; port < pads->Ports.size(); ++port)
+            if (&pads->Ports[port] == game->Pad.Get())
+                return foundry::input::ControllerPorts::GetActions(port);
+        return 0;
+    }
+
     Player PlayerSampler::Sample() noexcept
     {
         Player sample = {};
@@ -29,7 +42,7 @@ namespace multiplayer::campaign
             ++sample.Load;
         sample.LoadLevel = sample.Level = world->Level;
         sample.Ready = 1;
-        sample.Playing = loaded || current != time;
+        sample.Playing = !game->Paused && !game->Stalled && game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending;
         sample.Unit = static_cast<std::uint8_t>(world->Unit);
         sample.Difficulty = static_cast<std::uint8_t>(game->Difficulty);
         sample.Stage = world->Stage ? world->Stage : game->Stage;
@@ -46,7 +59,9 @@ namespace multiplayer::campaign
         const auto& view = player.View;
         sample.View = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
         std::copy_n(player.Position.begin(), 3, sample.Feet.begin());
-        sample.Down = player.LifeState != black::Character::Alive;
+        sample.Down = player.LifeState == 2 || player.LifeState == 3;
+        if (!sample.Down && sample.Playing && (Actions() & (1u << 2)))
+            sample.Stance |= 2;
         if (player.Carried.Weapon && !sample.Down)
             sample.Weapon = player.Carried.Weapon->ID + 1;
         constexpr float Degrees = 180.f / std::numbers::pi_v<float>;

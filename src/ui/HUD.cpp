@@ -1,0 +1,147 @@
+#include <multiplayer/ui/HUD.hpp>
+
+#include <multiplayer/ui/Lobby.hpp>
+
+#include <foundry/black/Display.hpp>
+#include <foundry/ui/scene/Painter.hpp>
+#include <foundry/ui/screens/MovieStage.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+namespace multiplayer::ui
+{
+    using namespace foundry::ui::scene;
+
+    namespace
+    {
+        using foundry::ui::screens::ShadedFromARGB;
+
+        constexpr auto Brass = ShadedFromARGB(0xFFEAC77F); ///< Squad colour.
+        constexpr auto Ivory = ShadedFromARGB(0xFFF0EFE5); ///< Mission caption.
+        constexpr auto Red = ShadedFromARGB(0xFFFF8061);   ///< Wounded teammate.
+        constexpr auto Back = ShadedFromARGB(0xC00B0D0D);  ///< Dark backing over bright levels.
+
+        /// @param painter Game canvas.
+        /// @param message Instruction for the player.
+        /// @param progress Optional completion fraction.
+        void Prompt(Painter& painter, std::string_view message, float progress = -1)
+        {
+            const float x = painter.GetWidth() * .5f;
+            const float y = painter.GetHeight() * .79f;
+            const float width = painter.Measure(message, 20) + 30;
+            const float left = x - width * .5f;
+            painter.Rectangle({ left, y - 7, width, 34 }, Back);
+            painter.Text(message, { x, y }, 20, Ivory, TextAlign::Centre, true);
+            if (progress >= 0)
+            {
+                painter.Rectangle({ left, y + 27, width, 4 }, Back);
+                painter.Rectangle({ left, y + 27, width * std::min(1.f, progress), 4 }, Brass);
+            }
+        }
+
+        /// @param painter Game canvas.
+        /// @param camera Current world camera with BLACK's projected texture coordinates.
+        /// @param player Teammate in this unit.
+        /// @param name Sanitized callsign.
+        void Mark(Painter& painter, const black::RenderCamera& camera, const Player& player, std::string_view name)
+        {
+            auto point = player.Feet;
+            const float height = player.Stance & 1 ? 1.58f : 2.04f;
+            point[1] += player.Down ? .72f : height;
+            Vector clip = camera.Projection[3].Direction;
+            for (unsigned i = 0; i < 3; ++i)
+                for (unsigned axis = 0; axis < 3; ++axis)
+                    clip[axis] += point[i] * camera.Projection[i].Direction[axis];
+
+            const auto [u, v, depth] = clip;
+            if (!std::isfinite(u) || !std::isfinite(v) || !std::isfinite(depth))
+                return;
+            const float w = painter.GetWidth(), h = painter.GetHeight();
+            const float inset = std::min(w * .45f, painter.Measure(name, 16) * .5f + 25.f);
+            const bool behind = depth <= .05f;
+            const bool left = u < .5f * depth;
+            float x = left ? inset : w - inset;
+            float y = .5f * h;
+            if (!behind)
+            {
+                x = std::clamp(w * u / depth, inset, w - inset);
+                y = std::clamp(h * v / depth, 55.f, h - 65.f);
+            }
+            const auto colour = player.Down ? Red : Brass;
+            if (behind || u < 0 || u > depth)
+            {
+                const float sign = left ? -1.f : 1.f;
+                const float edge = left ? 18.f : w - 18.f;
+                painter.Triangle({ edge + sign * 8, y - 10 }, { edge, y - 16 }, { edge, y - 4 }, colour);
+            }
+            else if (player.Down)
+            {
+                painter.Rectangle({ x - 8, y - 2, 16, 4 }, Red);
+                painter.Rectangle({ x - 2, y - 8, 4, 16 }, Red);
+            }
+            else
+            {
+                painter.Triangle({ x - 6, y - 4 }, { x + 6, y - 4 }, { x, y + 2 }, colour);
+            }
+            painter.Text(name, { x, y - 25 }, 16, colour, TextAlign::Centre, true);
+        }
+    }
+
+    HUD::HUD(const API& service, const campaign::Life& recovery) :
+        network(service),
+        life(recovery)
+    {
+        SetLayer(SceneLayer::Overlay);
+        SetModal(false);
+        SetInteractive(false);
+    }
+
+    void HUD::Draw(Painter& painter, const FrameTime& time)
+    {
+        const auto room = network.GetRoom();
+        const auto* local = network.GetPlayer(room.Local);
+        const auto* display = black::Display::Get();
+        if (!local || !local->Ready || !display || !display->Camera.Render || (!local->Playing && !local->Down))
+        {
+            helping = {};
+            return;
+        }
+        if (local->Joining)
+            return Prompt(painter, "SYNCHRONIZING MISSION");
+
+        std::uint8_t nearby = Unassigned;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* peer = network.GetPlayer(slot);
+            if (slot == room.Local || !peer || !peer->Ready || peer->Joining || peer->Level != local->Level || peer->Unit != local->Unit)
+                continue;
+            const auto identity = network.GetParticipant(slot);
+            if (identity != participants[slot])
+            {
+                participants[slot] = identity;
+                names[slot] = Caption(peer->Name.data());
+            }
+            if (campaign::Rescue::InReach(*peer, *local))
+                nearby = slot;
+            else if (slot != life.Watching())
+                Mark(painter, *display->Camera.Render, *peer, names[slot]);
+        }
+        const bool held = nearby != Unassigned && (local->Stance & 2);
+        helping.Step(held ? participants[nearby] : 0, static_cast<std::uint64_t>(time.Time * 1000));
+        if (local->Down)
+        {
+            if (life.Progress() > 0)
+                Prompt(painter, "BEING REVIVED", life.Progress());
+            else if (life.Watching() < Capacity)
+                Prompt(painter, std::format("SPECTATING   {}", names[life.Watching()]));
+            else
+                Prompt(painter, "WAITING FOR REVIVE");
+        }
+        else if (nearby != Unassigned)
+            Prompt(painter, std::format("HOLD INTERACT TO REVIVE   {}", names[nearby]), helping.Progress());
+        else if (local->Waiting)
+            Prompt(painter, "WAIT FOR YOUR TEAM");
+    }
+}

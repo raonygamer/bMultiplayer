@@ -14,6 +14,8 @@ ctest --test-dir out/build/linux-release --output-on-failure
 
 Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. Open **MULTIPLAYER** directly below the original campaign button. Choose **CREATE SERVER**, confirm the port and select a mission. Hosting through this menu listens on all IPv4 interfaces. On a trusted LAN, use **JOIN SERVER** and select an advertised game, or use **DIRECT CONNECT** with its IPv4 address and port. To edit a number, confirm it, move left or right between digits and change digits with up or down. Confirm to apply, Back to cancel. **LEAVE SERVER** closes the session.
 
+Guests regroup near the host when the mission loads. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. Moving out of reach or releasing the button cancels the rescue. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json
@@ -28,9 +30,20 @@ A guest on the title menu follows the host into the active level. The regular ca
 
 The host runs AI. Guests drive corresponding native actors from 30 Hz snapshots by script key. While connected, guests defer local spawns to the host and use loaded mission definitions to fill missing actors. Disconnecting restores local AI and spawning. Each peer creates squad bodies for remote players while its mission has free character and behaviour slots. Primary bullets use the original spread and the receiving game's own weapon definitions. The host sends confirmed deaths back through BLACK's native death handler. Mission restarts and unit changes follow the host. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. Health and ammunition stay local. Explosive projectiles, melee and some mission transitions still have gaps. There is no public matchmaking service.
 
+## Live campaign tests
+
+Use a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds. The test uses a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. It copies an existing player profile, uses private displays and binds both games to loopback.
+
+```sh
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --gameplay
+```
+
+The second command also loads the local Gameplay+ multiplayer branch. Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
+
 ## SDK
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.5`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot.
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.6`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot and GetSampleAge for the time since a snapshot arrived.
 
 To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
 

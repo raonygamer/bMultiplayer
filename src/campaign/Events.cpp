@@ -72,8 +72,12 @@ namespace multiplayer::campaign
             const auto size = network.Receive(source, Stream::World, event.Data);
             if (!size)
                 break;
+            // A host can be between missions before the first retransmission of
+            // its retry. The flow record still identifies both ends of this load.
+            const bool flow = source == 0 && event.Type() == Operation::Flow;
             if (size != (event.Type() == Operation::Projectile ? event.Data.size() : Event::Short) ||
-                !sender->Ready || sender->Level != local.Level || event.Data[5] != local.Level || event.Data[6] != sender->Load ||
+                (!flow && (!sender->Ready || sender->Level != local.Level)) ||
+                event.Data[5] != local.Level || event.Data[6] != sender->Load ||
                 event.Actor() >= Capacity || event.Actor() == room.Local || (source && source != event.Actor()))
                 continue;
             if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow))

@@ -20,6 +20,8 @@ namespace multiplayer::session
         void Stop() noexcept override;
         /// @copydoc API::GetRoom
         Room GetRoom() const noexcept override;
+        /// @copydoc API::GetSampleAge
+        std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetParticipant
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetPlayer

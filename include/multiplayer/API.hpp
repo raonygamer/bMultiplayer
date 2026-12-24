@@ -18,7 +18,7 @@
 /// Campaign networking shared with native bFoundry mods.
 namespace multiplayer
 {
-    inline constexpr std::uint32_t ABIVersion = 3;      ///< Revision of this SDK.
+    inline constexpr std::uint32_t ABIVersion = 4;      ///< Revision of this SDK.
     inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
     inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Campaign UDP service.
@@ -113,6 +113,10 @@ namespace multiplayer
         /// @param slot Participant to inspect.
         /// @return Latest sample, null if absent or stale. Valid until the next tick or Stop.
         virtual const Player* GetPlayer(std::uint8_t slot) const noexcept = 0;
+
+        /// @param slot Lobby position.
+        /// @return Age of the last position sample in milliseconds, or UINT64_MAX without one.
+        virtual std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept = 0;
 
         /// @param slot Lobby position.
         /// @return Session ID for this occupant or zero when the slot is empty.

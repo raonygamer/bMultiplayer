@@ -1,0 +1,70 @@
+#pragma once
+
+#include <multiplayer/campaign/Rally.hpp>
+#include <multiplayer/campaign/Rescue.hpp>
+#include <multiplayer/campaign/Spectator.hpp>
+
+#include <foundry/black/Game.hpp>
+#include <foundry/black/Physics.hpp>
+
+namespace multiplayer::campaign
+{
+    /// Keeps the mission running through a player's fall and restores control on revival.
+    class Life
+    {
+    public:
+        /// @param service Current party.
+        explicit Life(API& service);
+
+        /// @param hooks Lifetime of the campaign hooks.
+        /// @return Whether the native controller functions are present.
+        bool Install(foundry::HookGroup& hooks);
+
+        /// @param local Current sample.
+        /// @param now Monotonic milliseconds.
+        void Update(const Player& local, std::uint64_t now);
+
+        /// Request a safe regroup when the pause menu closes.
+        void Regroup() noexcept
+        {
+            regroup = true;
+        }
+
+        /// @return Whether a native failure request belongs to a recoverable player death.
+        bool Holding() const;
+
+        /// @return Participant being watched after the fall.
+        std::uint8_t Watching() const noexcept;
+
+        /// @return Completion fraction for the current rescue.
+        float Progress() const noexcept;
+
+    private:
+        /// @param level Current level.
+        /// @return True while a teammate is active or entering the mission.
+        bool HasSupport(std::uint8_t level) const;
+
+        /// @param world Active mission.
+        /// @param game Active state.
+        /// @param helper Teammate to rejoin.
+        /// @param reason Reason for restoring control.
+        void Revive(black::World& world, black::Game& game, const Player& helper, std::string_view reason);
+
+        /// Clears state on leaving a mission or disconnecting.
+        void Reset();
+
+        API& network;                           ///< Party and samples.
+        Spectator spectator;                    ///< Camera during the down state.
+        Rescue rescue;                          ///< Progress of the current rescue.
+        std::array<std::uint32_t, 2> name = {}; ///< Script identity before the death callback clears it.
+        Rally rally;                            ///< Positions for initial joins and recovery.
+        std::uint64_t downAt = 0;               ///< Start of the fall in milliseconds.
+        float health = 0;                       ///< Highest observed health in this mission.
+        unsigned completed = 0;                 ///< Completed objective count on death.
+        std::uint8_t unit = 0;                  ///< Unit on death.
+        std::uint8_t load = 0;                  ///< Local mission generation.
+        bool regroup = false;                   ///< Manual request from the pause menu.
+        bool down = false;                      ///< Waiting for assistance.
+        bool supported = false;                 ///< A partner was present during this load.
+    };
+}

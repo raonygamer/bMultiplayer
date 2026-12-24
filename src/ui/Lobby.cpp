@@ -3,7 +3,9 @@
 #include <foundry/Runtime.hpp>
 #include <foundry/game/NameHash.hpp>
 #include <foundry/ui/options/NativeOption.hpp>
+#include <foundry/ui/screens/MissionFailedScene.hpp>
 #include <foundry/ui/screens/OptionsMenuScene.hpp>
+#include <foundry/ui/screens/PauseMenuScene.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -15,21 +17,16 @@ namespace multiplayer::ui
     using namespace foundry::ui::screens;
     using black::MenuInput;
 
-    namespace
+    std::string Caption(std::string_view raw)
     {
-        /// @param raw Local or remote name.
-        /// @return Bounded text in BLACK's menu alphabet.
-        std::string Caption(std::string_view raw)
-        {
-            std::string result;
-            for (auto c : raw.substr(0, 18))
-                if (c >= ' ' && c <= '~')
-                    result += c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
-            return result.empty() ? "PLAYER" : result;
-        }
+        std::string result;
+        for (auto c : raw.substr(0, 18))
+            if (c >= ' ' && c <= '~')
+                result += c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c;
+        return result.empty() ? "PLAYER" : result;
     }
 
-    Lobby::Lobby(API& service) :
+    Lobby::Lobby(API& service, campaign::Life& life) :
         Network(service)
     {
         Title = foundry::GetRuntime().GetEvents().Subscribe<TitleMenuBuilding>([this](TitleMenuBuilding& menu)
@@ -56,6 +53,51 @@ namespace multiplayer::ui
                 return shown->Follow(std::make_unique<LobbyScene>(*this, role == Role::Host || role == Role::Guest ? LobbyScene::Page::Room : LobbyScene::Page::Main));
             }) };
             menu.Buttons.insert(menu.Buttons.begin() + (original - menu.Buttons.data() + 1), std::move(button));
+        });
+        Pause = foundry::GetRuntime().GetEvents().Subscribe<PauseMenuBuilding>([this, &life](PauseMenuBuilding& menu)
+        {
+            const auto room = Network.GetRoom();
+            if (room.Local >= Capacity)
+                return;
+            auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
+            if (room.Mode == Role::Guest && restart != menu.Buttons.end())
+                restart = menu.Buttons.erase(restart);
+            const auto* player = Network.GetPlayer(room.Local);
+            if (!player || player->Down)
+                return;
+            for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+            {
+                const auto* other = Network.GetPlayer(slot);
+                if (slot == room.Local || !other || !other->Ready || other->Down || other->Joining || other->Level != player->Level || other->Unit != player->Unit)
+                    continue;
+                MenuButton button{ "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
+                {
+                    if (!front.GetRequested().empty() || !foundry::ui::options::NativeOption::Queue("ClosePauseMenu"))
+                        return false;
+                    life.Regroup();
+                    return true;
+                }) };
+                menu.Buttons.insert(restart, std::move(button));
+                break;
+            }
+        });
+        Failure = foundry::GetRuntime().GetEvents().Subscribe<MissionFailedBuilding>([this](MissionFailedBuilding& menu)
+        {
+            const auto room = Network.GetRoom();
+            if (room.Mode != Role::Guest || room.Local >= Capacity || !Network.GetPlayer(0))
+                return;
+            std::erase_if(menu.Buttons, [](const MenuButton& button)
+            {
+                return button.ID == "restart-mission";
+            });
+            auto resume = std::ranges::find(menu.Buttons, "continue", &MenuButton::ID);
+            if (resume != menu.Buttons.end())
+            {
+                resume->Label = MenuLabel::Literal("WAITING FOR HOST");
+                resume->Action = {};
+                menu.CanContinue = false;
+            }
+            menu.Focus = "quit";
         });
     }
 

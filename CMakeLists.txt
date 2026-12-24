@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.5 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.6 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -11,6 +11,7 @@ foundry_mods_dir(mods)
 set(package "${mods}/bmultiplayer")
 
 add_library(CampaignNetwork STATIC
+    src/campaign/Rescue.cpp
     src/campaign/Shot.cpp
     src/protocol/Mission.cpp
     src/protocol/Packet.cpp
@@ -31,11 +32,16 @@ add_library(bMultiplayer SHARED
     src/campaign/Actors.cpp
     src/campaign/Combat.cpp
     src/campaign/Events.cpp
+    src/campaign/Life.cpp
+    src/campaign/Outcome.cpp
+    src/campaign/Spectator.cpp
     src/campaign/Objectives.cpp
     src/campaign/Player.cpp
     src/campaign/Population.cpp
     src/campaign/Progression.cpp
+    src/campaign/Rally.cpp
     src/campaign/WorldEvents.cpp
+    src/ui/HUD.cpp
     src/ui/Lobby.cpp)
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
@@ -64,6 +70,13 @@ add_custom_command(TARGET bMultiplayer POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bmultiplayer@${PROJECT_VERSION}.bmod"
         --format=zip mod.json lib LICENSE licenses
     WORKING_DIRECTORY "${package}" VERBATIM)
+
+option(BMULTIPLAYER_BUILD_SCENARIOS "Include the local integration test driver in bMultiplayer" OFF)
+if(BMULTIPLAYER_BUILD_SCENARIOS)
+    target_compile_definitions(bMultiplayer PRIVATE MULTIPLAYER_SCENARIOS)
+    target_include_directories(bMultiplayer PRIVATE tests)
+    target_sources(bMultiplayer PRIVATE tests/Scenario.cpp)
+endif()
 
 option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests" ${PROJECT_IS_TOP_LEVEL})
 if(BMULTIPLAYER_BUILD_TESTS)

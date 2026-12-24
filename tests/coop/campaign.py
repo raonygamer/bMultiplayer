@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Run native campaign scenarios using disposable copies of an existing player profile."""
+
+import argparse
+import math
+import tempfile
+from pathlib import Path
+import time
+
+from party import Party
+
+
+def ready(host, guest):
+    """Wait for the scripted introductions and the guest's catch-up placement."""
+    for client in (host, guest):
+        client.wait(lambda: client.probe().get("control"), "take control", 30)
+    guest.logged("multiplayer: regrouped")
+    guest.wait(lambda: all(peer["ready"] and not peer["joining"] for peer in guest.probe()["players"]),
+               "finish the baseline")
+    time.sleep(2.2)  # The raise animation still owns the weapon when the controller returns.
+
+
+def rescue(host, guest):
+    """Interrupt a rescue, watch the other camera and recover movement and live fire."""
+    ready(host, guest)
+    hero = guest.probe()
+    assert .76 < math.dist(host.probe()["position"][:3], hero["position"][:3]) < 2.4
+    guest.probe("down")
+    guest.wait(lambda: guest.probe()["state"] in (2, 3), "start the fall")
+    host.key("f", .8)
+    time.sleep(.4)
+    assert guest.probe()["rescue"] == 0
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host", 8)
+    host.key("f", 3.2)
+    guest.wait(lambda: guest.probe()["control"], "regain control", 5)
+    before = guest.probe()
+    assert before["state"] == 0 and before["health"] > 0 and before["player"] == hero["player"]
+    assert not before["paused"] and before["filter"] != 9 and before["spectating"] != 0
+    guest.key("w", 1.5)
+    guest.key("Mouse1", .55)
+    after = guest.probe()
+    assert math.dist(before["position"][:3], after["position"][:3]) > .2
+    assert after["rounds"] < before["rounds"]
+    print(f"Revived guest fired {before['rounds'] - after['rounds']} rounds", flush=True)
+
+
+def outcome(host, guest):
+    """Wipe the party, retry once, then check who can finish the mission."""
+    players = host.probe()["players"]
+    guest.probe("down")
+    time.sleep(.6)
+    host.probe("down")
+    for client in (host, guest):
+        client.wait(lambda: client.probe().get("failed"), "fail the mission", 12)
+        client.wait(lambda: client.call("pages").get("current") == "MissionFailed", "show the failure page")
+    time.sleep(2.5)
+    host.probe("retry")
+    guest.wait(lambda: guest.lines().count("multiplayer: restored ") >= 2, "reload the guest", 45)
+    guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") >= 2, "regroup again", 32)
+    for client in (host, guest):
+        state = client.probe()
+        assert state["state"] == 0 and not state["failed"]
+        assert len(players) == len(state["players"]) == 2
+        for old, new in zip(players, state["players"]):
+            assert new["slot"] == old["slot"] and new["load"] == (old["load"] + 1) % 256
+    guest.probe("complete")
+    time.sleep(.8)
+    assert not guest.probe()["ending"] and not host.probe()["ending"]
+    host.probe("complete")
+    for client in (host, guest):
+        client.wait(lambda: client.probe().get("ending"), "follow the host's mission outcome")
+    print("Wipe, single retry and host completion passed", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runner", type=Path, default=Path(__file__).resolve().parents[3] / "bRunner")
+    parser.add_argument("--mods", type=Path, required=True, help="staging directory built with BMULTIPLAYER_BUILD_SCENARIOS")
+    parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
+    parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
+    parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
+    args = parser.parse_args()
+    if not __debug__:
+        parser.error("run with Python assertions enabled")
+    runner = args.runner.resolve()
+    disc = (args.game or runner / "run/game.iso").resolve()
+    profiles = (args.profiles or runner / "run/storage").resolve()
+    with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
+        with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay) as party:
+            host = party.add("Host", host=True)
+            host.enter(3)
+            guest = party.add("Guest")
+            guest.join()
+            rescue(host, guest)
+            outcome(host, guest)
+
+
+if __name__ == "__main__":
+    main()

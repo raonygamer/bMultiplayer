@@ -14,6 +14,9 @@ namespace multiplayer::campaign
         /// the character while that level is the active mission.
         Player Sample() noexcept;
 
+        /// @return The game's logical actions on its assigned controller, including desktop bindings.
+        static std::uint16_t Actions() noexcept;
+
     private:
         Player previous = {}; ///< Prior position and mission epoch.
         float time = 0;       ///< Level clock at the previous sample.

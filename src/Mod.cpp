@@ -4,13 +4,19 @@
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/HUD.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
+#include <foundry/Features.hpp>
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
 
 #include <nlohmann/json.hpp>
+
+#if defined(MULTIPLAYER_SCENARIOS)
+#include "Scenario.hpp"
+#endif
 
 #include <chrono>
 #include <fstream>
@@ -34,9 +40,20 @@ namespace multiplayer
             {
             }
 
+            /// Drop the native scene before releasing its borrowed campaign services.
+            ~Campaign()
+            {
+                auto& scenes = foundry::GetRuntime().GetScenes();
+                if (hud && scenes.Contains(hud))
+                    scenes.Remove(*hud);
+            }
+
             /// @param file Optional local session configuration.
             void Configure(const std::filesystem::path& file)
             {
+#if defined(MULTIPLAYER_SCENARIOS)
+                probe.emplace(Network, Effects);
+#endif
                 std::ifstream input(file);
                 if (!input)
                     return;
@@ -81,6 +98,21 @@ namespace multiplayer
                 Shots.Update(local, now);
                 Effects.Update(local, now);
                 const auto room = Network.GetRoom();
+                auto& scenes = foundry::GetRuntime().GetScenes();
+                if (hud && !scenes.Contains(hud))
+                    hud = nullptr;
+                const auto* game = black::Game::Get();
+                const bool visible = room.Local < Capacity && local.Ready && (room.Members != (1u << room.Local) || local.Down) &&
+                                     game && game->IsInMission() && !game->Next && !game->Paused && !game->Stalled &&
+                                     game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
+                                     (local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
+                if (!hud && visible)
+                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife());
+                else if (hud && !visible)
+                {
+                    scenes.Remove(*hud);
+                    hud = nullptr;
+                }
                 if (room.Members != members || room.Full != full)
                 {
                     members = room.Members;
@@ -95,13 +127,17 @@ namespace multiplayer
             campaign::WorldEvents Effects{ Network, Characters }; ///< Host-confirmed world events.
 
         private:
-            ui::Lobby lobby{ Network };        ///< Native multiplayer pages.
-            campaign::Progression progression; ///< Guest mission transitions.
-            campaign::PlayerSampler sampler;   ///< Reads local state at the wire cadence.
-            Player local;                      ///< Most recent sample.
-            std::uint64_t nextSample = 0;      ///< Next sampling deadline.
-            std::uint8_t members = 0;          ///< Last reported membership.
-            bool full = false;                 ///< Last reported admission status.
+#if defined(MULTIPLAYER_SCENARIOS)
+            std::optional<tests::Scenario> probe; ///< Private debugger test driver.
+#endif
+            ui::HUD* hud = nullptr;                        ///< Scene stack owns the party overlay.
+            ui::Lobby lobby{ Network, Effects.GetLife() }; ///< Native multiplayer pages.
+            campaign::Progression progression;             ///< Guest mission transitions.
+            campaign::PlayerSampler sampler;               ///< Reads local state at the wire cadence.
+            Player local;                                  ///< Most recent sample.
+            std::uint64_t nextSample = 0;                  ///< Next sampling deadline.
+            std::uint8_t members = 0;                      ///< Last reported membership.
+            bool full = false;                             ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

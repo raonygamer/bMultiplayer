@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
@@ -28,6 +29,35 @@ namespace
     }
 
 #define REQUIRE(test) Check((test), __LINE__)
+
+    /// Tests vertical separation, stale input and a new player using a vacated slot.
+    void TestRescue()
+    {
+        Player body = {};
+        body.Ready = body.Down = body.Unit = 1;
+        Player helper = body;
+        helper.Down = 0;
+        helper.Playing = 1;
+        helper.Feet = { 2.4f, 0.f, 0.f };
+        REQUIRE(campaign::Rescue::InReach(body, helper));
+        helper.Feet[1] = 2.3f;
+        REQUIRE(!campaign::Rescue::InReach(body, helper));
+        helper.Feet = {};
+        helper.Unit = 2;
+        REQUIRE(!campaign::Rescue::InReach(body, helper));
+        helper.Unit = 1;
+        helper.Down = 1;
+        REQUIRE(!campaign::Rescue::InReach(body, helper));
+        campaign::Rescue rescue = {};
+        for (unsigned i = 0; i < 2500; i += 100)
+            REQUIRE(!rescue.Step(4, i));
+        REQUIRE(rescue.Progress() > .9f && !rescue.Step(7, 2500) && rescue.Progress() == 0);
+        REQUIRE(!rescue.Step(7, 2600) && !rescue.Step(7, 3200) && rescue.Progress() == 0);
+        REQUIRE(!rescue.Step(0, 3300));
+        for (unsigned i = 3400; i < 5900; i += 100)
+            REQUIRE(!rescue.Step(7, i));
+        REQUIRE(rescue.Step(7, 5900) && rescue.Progress() == 1.f);
+    }
 
     /// Exercises typed mission data and the opaque bits shared with death vectors.
     void TestMission()
@@ -312,6 +342,7 @@ namespace
 /// @return Zero after all transport checks complete.
 int main()
 {
+    TestRescue();
     TestMission();
     TestShot();
     TestWire();

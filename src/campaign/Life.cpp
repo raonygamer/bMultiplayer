@@ -1,0 +1,255 @@
+#include <multiplayer/campaign/Life.hpp>
+
+#include <foundry/Logger.hpp>
+#include <foundry/black/AI.hpp>
+#include <foundry/black/SceneEffects.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    using namespace black;
+
+    namespace
+    {
+        /// @param world Active mission.
+        /// @return Number of objectives which have reached their terminal state.
+        unsigned Completed(const World& world)
+        {
+            unsigned count = 0;
+            if (world.Objectives && world.ObjectiveCount <= 4096)
+                for (std::uint32_t i = 0; i < world.ObjectiveCount; ++i)
+                    count += world.Objectives[i].State == 3;
+            return count;
+        }
+
+        /// Stops the persistent death filter without clearing other scripted effects.
+        void ClearDeathEffect()
+        {
+            const auto current = *SceneEffects::Current;
+            if (!current || current->ScreenEffect != 9)
+                return;
+            current->Colour = *SceneEffects::Neutral;
+            current->Blend = 0;
+            current->ScreenEffect = 0;
+            current->Previous = 0;
+        }
+    }
+
+    Life::Life(API& service) :
+        network(service),
+        rally(service)
+    {
+    }
+
+    bool Life::Install(foundry::HookGroup& hooks)
+    {
+        if (!LookController::Message || !LookController::Enter || !DeathController::Update || !SceneEffects::Current || !SceneEffects::Neutral || !Character::Place || !GameState::Fail)
+            return false;
+
+        hooks.HookFunction(LookController::Message, [this](auto& original, GPointer<LookController> controller, std::uint32_t kind, std::uint32_t first, std::uint32_t second, std::uint32_t third)
+        {
+            auto* world = kind == 5 && controller && network.GetRoom().Local < Capacity ? World::Get() : nullptr;
+            if (!world || controller->Body.Get() != &world->Local || !HasSupport(world->Level))
+                return original(controller, kind, first, second, third);
+
+            if (world->Local.LifeState == Character::Alive)
+                name = world->Local.Object.Key;
+            const auto sequence = controller->DeathSequence;
+            if (sequence > 0)
+                controller->DeathSequence = 0;
+            original(controller, kind, first, second, third);
+            controller->DeathSequence = sequence;
+        });
+        hooks.HookFunction(LookController::Enter, [this](auto& original, GPointer<LookController> controller)
+        {
+            if (!controller || !Holding() || controller->Body.Get() != &World::Get()->Local)
+                original(controller);
+        });
+        hooks.HookFunction(DeathController::Update, [this](auto& original, GPointer<DeathController> controller)
+        {
+            auto* world = World::Get();
+            auto* game = Game::Get();
+            if (!world || !game || controller.Get() != &world->Local.Fall || !Holding())
+                return original(controller);
+
+            const auto request = game->PauseRequest;
+            const auto show = game->ShowPause;
+            original(controller);
+            if (!request && game->PauseRequest == 1)
+            {
+                game->PauseRequest = 0;
+                game->ShowPause = show;
+            }
+        });
+        return spectator.Install(hooks);
+    }
+
+    bool Life::HasSupport(std::uint8_t level) const
+    {
+        const auto room = network.GetRoom();
+        if (room.Local >= Capacity)
+            return false;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            if (slot == room.Local)
+                continue;
+            const auto* peer = network.GetPlayer(slot);
+            if (peer && !peer->Down && ((peer->Ready && peer->Level == level) || peer->Joining))
+                return true;
+        }
+        // An open room can be joined after the host falls. A departing last
+        // teammate, on the other hand, must not leave a held death behind.
+        return !supported && room.Mode == Role::Host && room.Members == 1;
+    }
+
+    bool Life::Holding() const
+    {
+        const auto* game = Game::Get();
+        const auto* world = game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
+        if (!world || (world->Local.LifeState != 2 && world->Local.LifeState != 3))
+            return false;
+        return HasSupport(world->Level);
+    }
+
+    void Life::Revive(World& world, Game& game, const Player& helper, std::string_view reason)
+    {
+        auto& body = world.Local;
+        const auto own = GPointer<LookController>::Of(&body.Controls);
+        const auto fall = GPointer<DeathController>::Of(&body.Fall);
+        if (body.Brain.GetAddress() != own.GetAddress() && body.Brain.GetAddress() != fall.GetAddress())
+            return;
+        if (body.Brain.GetAddress() == fall.GetAddress() && fall->Methods && fall->Methods->Leave)
+            fall->Methods->Leave(fall);
+        body.Brain = own.As<AIBrain>();
+        body.LifeState = Character::Alive;
+        body.Object.Key = name;
+        body.Health = std::max(health, 1.f);
+        if (game.PauseRequest == 1 || game.Paused)
+            game.PauseRequest = game.Paused ? 2 : 0;
+        game.ShowPause = 0;
+        if (game.Sequence == 1)
+            game.Sequence = 0;
+        ClearDeathEffect();
+        spectator.Stop();
+        down = false;
+        rescue = {};
+        rally.Place(world, helper);
+        foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", reason, body.Health);
+    }
+
+    void Life::Reset()
+    {
+        spectator.Stop();
+        rally.Reset();
+        down = supported = regroup = false;
+        name = {};
+        health = 0;
+        rescue = {};
+    }
+
+    void Life::Update(const Player& local, std::uint64_t now)
+    {
+        const auto room = network.GetRoom();
+        auto* world = local.Ready ? World::Get() : nullptr;
+        auto* game = Game::Get();
+        const bool ready = world && game && !game->Next && game->IsInMission() && world->LoadState == UnitSlot::Ready;
+        if (!ready || local.Load != load)
+        {
+            Reset();
+            load = local.Load;
+            if (!ready)
+                return;
+        }
+        auto& body = world->Local;
+        if (room.Local >= Capacity)
+        {
+            const bool release = down;
+            Reset();
+            if (release && (body.LifeState == 2 || body.LifeState == 3))
+                GameState::Fail(GPointer<GameState>::Of(&game->MissionState), 0);
+            return;
+        }
+        supported |= room.Members != (1u << room.Local);
+        if (body.LifeState != 2 && body.LifeState != 3)
+        {
+            if (body.LifeState == Character::Alive)
+            {
+                rally.Update(local, *world, now);
+                if (regroup && local.Playing && !game->Paused && !world->Transition)
+                {
+                    regroup = false;
+                    for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+                    {
+                        const auto* peer = network.GetPlayer(slot);
+                        if (slot != room.Local && peer && peer->Ready && !peer->Joining && !peer->Down && rally.Place(*world, *peer))
+                            break;
+                    }
+                }
+                health = std::max(health, body.Health);
+                name = body.Object.Key;
+            }
+            down = false;
+            rescue = {};
+            spectator.Stop();
+            return;
+        }
+        if (game->MissionState.Phase.Get() == &game->Failed || game->MissionState.Phase.Get() == &game->Ending)
+        {
+            spectator.Stop();
+            return;
+        }
+        if (!down)
+        {
+            downAt = now;
+            down = true;
+            unit = local.Unit;
+            completed = Completed(*world);
+            foundry::Logger::Info("multiplayer: down in unit {}", unit);
+        }
+        if (!HasSupport(world->Level))
+        {
+            spectator.Stop();
+            if (!(game->MissionState.Flags & 3) && (room.Mode == Role::Host || !network.GetPlayer(0)))
+                GameState::Fail(GPointer<GameState>::Of(&game->MissionState), 0);
+            return;
+        }
+        if (game->Sequence == 1)
+            game->Sequence = 0;
+        const bool checkpoint = Completed(*world) > completed || local.Unit > unit;
+        const Player* helper = nullptr;
+        std::uint32_t rescuer = 0;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        {
+            const auto* peer = network.GetPlayer(slot);
+            if (slot == room.Local || !peer || peer->Down || !peer->Ready || peer->Level != local.Level || peer->Joining)
+                continue;
+            if ((checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition)
+                return Revive(*world, *game, *peer, "checkpoint");
+            if (!helper && (peer->Stance & 2) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer))
+            {
+                helper = peer;
+                rescuer = network.GetParticipant(slot);
+            }
+        }
+        if (rescue.Step(rescuer, now) && helper)
+            return Revive(*world, *game, *helper, "teammate");
+        if (now - downAt >= Rescue::Duration)
+        {
+            ClearDeathEffect();
+            body.Health = std::max(health, 1.f);
+            spectator.Update(network, local, now);
+        }
+    }
+
+    std::uint8_t Life::Watching() const noexcept
+    {
+        return spectator.Target();
+    }
+
+    float Life::Progress() const noexcept
+    {
+        return rescue.Progress();
+    }
+}

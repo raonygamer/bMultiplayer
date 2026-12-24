@@ -56,6 +56,12 @@ namespace multiplayer::campaign
             auto* world = black::World::Get();
             if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready || !world->Definition)
                 return;
+            if (generation != local.Load)
+            {
+                // A synchronized retry may already have reloaded this copy.
+                generation = local.Load;
+                followed = host->Load;
+            }
             if (local.Level == host->Level && local.Difficulty == host->Difficulty && (!followed || *followed == host->Load))
             {
                 followed = host->Load;

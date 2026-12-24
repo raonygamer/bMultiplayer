@@ -1,6 +1,6 @@
 #pragma once
 
-#include <multiplayer/API.hpp>
+#include <multiplayer/campaign/Life.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/MenuPageScene.hpp>
@@ -9,21 +9,28 @@
 /// BLACK front-end integration.
 namespace multiplayer::ui
 {
+    /// @param raw Local or remote name.
+    /// @return Bounded text in BLACK's menu alphabet.
+    std::string Caption(std::string_view raw);
+
     /// Connection settings kept between native page transitions.
     struct Lobby
     {
         /// Subscribes to both profile menus.
         /// @param service Campaign transport owned by the mod.
-        explicit Lobby(API& service);
+        /// @param life Local recovery and regroup requests.
+        Lobby(API& service, campaign::Life& life);
 
-        API& Network;                                   ///< Borrowed until shutdown.
-        foundry::events::EventBus::Subscription Title;  ///< Title button edits.
-        std::string Name;                               ///< Profile name read locally.
-        std::string Return;                             ///< Movie to restore on Back.
-        std::string Mission;                            ///< Original solo destination.
-        std::string Address = "192.168.1.1";            ///< Last manual address.
-        std::string Port = std::to_string(DefaultPort); ///< Listening or target port.
-        std::string Error;                              ///< Most recent connection error.
+        API& Network;                                    ///< Borrowed until shutdown.
+        foundry::events::EventBus::Subscription Title;   ///< Title button edits.
+        foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.
+        foundry::events::EventBus::Subscription Failure; ///< Host owns the team's retry.
+        std::string Name;                                ///< Profile name read locally.
+        std::string Return;                              ///< Movie to restore on Back.
+        std::string Mission;                             ///< Original solo destination.
+        std::string Address = "192.168.1.1";             ///< Last manual address.
+        std::string Port = std::to_string(DefaultPort);  ///< Listening or target port.
+        std::string Error;                               ///< Most recent connection error.
     };
 
     /// Native multiplayer menus using BLACK's page animations, selection and prompts.

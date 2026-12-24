@@ -58,6 +58,9 @@ namespace multiplayer::campaign
         /// @param key Character name.
         /// @return Whether this name is reserved for a partner.
         static bool IsPartner(Identity key) noexcept;
+        /// @param key Native spawn key.
+        /// @return Corresponding network slot, or Unassigned for ordinary characters.
+        static std::uint8_t PartnerSlot(Identity key) noexcept;
         /// @return True while a guest is following the host's AI.
         bool IsFollowing() const noexcept;
 

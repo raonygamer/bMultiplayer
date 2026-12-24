@@ -81,6 +81,11 @@ namespace multiplayer::campaign
         return key[1] == Name(0)[1] && key[0] - Name(0)[0] < Capacity;
     }
 
+    std::uint8_t Actors::PartnerSlot(Identity key) noexcept
+    {
+        return IsPartner(key) ? static_cast<std::uint8_t>(key[0] - Name(0)[0]) : Unassigned;
+    }
+
     Character* Actors::Find(Identity key) noexcept
     {
         auto* ai = AIManager::Get();
@@ -296,7 +301,7 @@ namespace multiplayer::campaign
         const auto key = body.Object.Key;
         if (IsPartner(key))
         {
-            const auto* player = network.GetPlayer(static_cast<std::uint8_t>(key[0] - Name(0)[0]));
+            const auto* player = network.GetPlayer(PartnerSlot(key));
             if (!player || !Bounded(player->Movement))
                 return true;
             const float yaw = std::clamp(player->Yaw, -360.f, 360.f);
