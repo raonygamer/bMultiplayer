@@ -1,0 +1,135 @@
+#include <multiplayer/campaign/Player.hpp>
+#include <multiplayer/session/Session.hpp>
+
+#include <foundry/Mod.hpp>
+#include <foundry/Runtime.hpp>
+#include <foundry/black/Game.hpp>
+
+#include <nlohmann/json.hpp>
+
+#include <chrono>
+#include <fstream>
+#include <memory>
+
+namespace multiplayer
+{
+    namespace
+    {
+        /// Identities verified against both retail default.xbe files.
+        constexpr std::string_view USA = "c5bfed25449c8212d7a976f15246e87ead57713f";
+        constexpr std::string_view Europe = "796ad8369354e48aa15644d4707dd70bd3bc3b4c"; ///< European default.xbe.
+
+        /// Networking and campaign state owned by one non-reloadable mod instance.
+        class Campaign
+        {
+        public:
+            /// @param image Executable identity for session admission.
+            explicit Campaign(std::string_view image) :
+                Network(image)
+            {
+            }
+
+            /// @param file Optional local session configuration.
+            void Configure(const std::filesystem::path& file)
+            {
+                std::ifstream input(file);
+                if (!input)
+                    return;
+                try
+                {
+                    const auto options = nlohmann::json::parse(input);
+                    const auto mode = options.value("role", "offline");
+                    if (mode == "offline")
+                        return;
+                    const auto address = options.value("address", "127.0.0.1");
+                    const auto port = options.value("port", nlohmann::json(DefaultPort));
+                    if ((mode != "host" && mode != "guest") || !port.is_number_unsigned() || port == 0 || port > 65535 ||
+                        !Network.Start(mode == "host" ? Role::Host : Role::Guest, address, port.get<std::uint16_t>(), options.value("name", "Player")))
+                    {
+                        foundry::Logger::Warn("multiplayer: session unavailable, check address and port");
+                        return;
+                    }
+                    foundry::Logger::Info("multiplayer: {} {}:{}", mode, address, port.get<unsigned>());
+                }
+                catch (const std::exception& error)
+                {
+                    foundry::Logger::Warn("multiplayer: session configuration failed: {}", error.what());
+                }
+            }
+
+            /// Services packets on the title thread, including in the front end.
+            void Update()
+            {
+                if (Network.GetRoom().Mode == Role::Offline)
+                    return;
+                using namespace std::chrono;
+                const auto now = static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
+                if (now >= nextSample)
+                {
+                    local = sampler.Sample();
+                    nextSample = now + 33;
+                }
+                Network.Tick(now, local);
+                const auto room = Network.GetRoom();
+                if (room.Members != members || room.Full != full)
+                {
+                    members = room.Members;
+                    full = room.Full;
+                    foundry::Logger::Info("multiplayer: slot {} members {:#04x} full {}", room.Local, members, full);
+                }
+            }
+
+            session::Session Network; ///< Shared service.
+
+        private:
+            campaign::PlayerSampler sampler; ///< Reads local state at the wire cadence.
+            Player local;                    ///< Most recent sample.
+            std::uint64_t nextSample = 0;    ///< Next sampling deadline.
+            std::uint8_t members = 0;        ///< Last reported membership.
+            bool full = false;               ///< Last reported admission status.
+        };
+
+        /// Live between successful startup and reverse-order mod shutdown.
+        std::unique_ptr<Campaign> Active;
+
+        /// @param context Runtime services.
+        /// @return Whether bFoundry can service this mod on the title thread.
+        bool Start(foundry::ModContext& context)
+        {
+            if (context.Runner.Version != runner::Context::CurrentVersion || !context.Runner.Machine || Active)
+                return false;
+            foundry::Mod::Initialize(context);
+            if (!black::Game::Current || !black::World::Current)
+                return false;
+            auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe);
+            campaign->Configure(context.DataDirectory / "session.json");
+            if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
+            {
+                if (Active)
+                    Active->Update();
+            }))
+                return false;
+            Active = std::move(campaign);
+            return true;
+        }
+
+        /// Releases all sessions after dependent mods have stopped.
+        void Stop()
+        {
+            Active.reset();
+        }
+    }
+}
+
+multiplayer::API* MultiplayerQueryAPI(std::uint32_t version) noexcept
+{
+    return version == multiplayer::ABIVersion && multiplayer::Active ? &multiplayer::Active->Network : nullptr;
+}
+
+/// @param version Requested bFoundry ABI.
+/// @return Module callbacks or null on an ABI mismatch.
+FOUNDRY_EXPORT const foundry::ModModule* FoundryQueryMod(std::uint32_t version)
+{
+    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &multiplayer::Start, &multiplayer::Stop };
+    return version == Module.Version ? &Module : nullptr;
+}

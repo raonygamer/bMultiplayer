@@ -1,0 +1,219 @@
+#include <multiplayer/session/Session.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <memory>
+
+namespace
+{
+    using namespace multiplayer;
+    using namespace multiplayer::protocol;
+    using session::Session;
+    constexpr std::string_view Image = "0123456789abcdef0123456789abcdef01234567"; ///< Test image identity.
+    constexpr std::string_view Loopback = "127.0.0.1";                             ///< Keep tests on this machine.
+
+    /// @param condition Expected test result.
+    /// @param line Location of the failed check.
+    void Check(bool condition, int line)
+    {
+        if (!condition)
+        {
+            std::fprintf(stderr, "network check failed at line %d\n", line);
+            std::exit(1);
+        }
+    }
+
+#define REQUIRE(test) Check((test), __LINE__)
+
+    /// Verifies wire bounds, unaligned decoding and serial wrap.
+    void TestWire()
+    {
+        Buffer packet = {};
+        Header header = {};
+        header.Type = Kind::State;
+        header.Session = 5;
+        Write(packet, 0, header);
+        auto body = Output(packet).subspan(HeaderSize, StateSize);
+        Player sample = {};
+        sample.Feet = { 1, 2, 3 };
+        sample.Weapon = 44;
+        sample.Speed = 4;
+        Receipts receipts = { 23, 6, 14, 10 };
+        EncodeState(body, sample, receipts);
+        REQUIRE(packet[0] == 'B' && packet[1] == 'K' && packet[2] == 'C' && packet[3] == 'O');
+        REQUIRE(packet[4] == 19 && packet[6] == 3 && packet[100] == 44);
+        REQUIRE(Read<float>(packet, 155) == 1 && Read<float>(packet, 179) == 4);
+        REQUIRE(Read<std::uint32_t>(packet, 195) == 10);
+        for (unsigned n = 0; n <= packet.size(); ++n)
+            REQUIRE(Decode(Bytes(packet).first(n)).has_value() == (n == 199));
+        Write(body, 87, std::numeric_limits<float>::quiet_NaN());
+        REQUIRE(!DecodeState(body, sample, receipts));
+        REQUIRE(IsNewer(0, 0xFFFFFFFFu) && !IsNewer(1, 1) && !IsNewer(3, 4));
+        header.Type = Kind::Mission;
+        Write(packet, 0, header);
+        Write(body, 0, 1u);
+        Write(body, 4, 1500u);
+        Write(body, 8, std::uint16_t(0));
+        Write(body, 10, std::uint16_t(1100));
+        REQUIRE(Decode(Bytes(packet).first(1134)).has_value());
+        Write(body, 4, 262145u);
+        REQUIRE(!Decode(Bytes(packet).first(1134)));
+    }
+
+    /// Exercises packet loss, reordering, duplicate suppression and backpressure.
+    void TestDelivery()
+    {
+        session::Replication sender;
+        session::Replication receiver;
+        Buffer packet = {};
+        std::array<std::uint8_t, 60> shot = {};
+        REQUIRE(!sender.Send(Stream::Shots, shot, 0));
+        shot[7] = 1;
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            shot[4] = i;
+            REQUIRE(sender.Send(Stream::Shots, shot, 0));
+        }
+        REQUIRE(!sender.Send(Stream::Shots, shot, 0));
+        auto& queue = sender.Outgoing[0];
+        const auto count = queue.Pack(packet);
+        Buffer retry = {};
+        REQUIRE(queue.Pack(retry) == count && retry == packet);
+        REQUIRE(!receiver.Incoming[0].Push(Bytes(packet).subspan(72, 64), false));
+        receiver.Accept(Kind::Shots, Bytes(packet).first(count));
+        receiver.Accept(Kind::Shots, Bytes(packet).first(count));
+        REQUIRE(receiver.GetReceipts().Shots == 18);
+        sender.Acknowledge(receiver.GetReceipts());
+        receiver.Accept(Kind::Shots, Bytes(packet).first(queue.Pack(packet)));
+        REQUIRE(receiver.GetReceipts().Shots == 32);
+        sender.Acknowledge(receiver.GetReceipts());
+        REQUIRE(queue.Pack(packet) == 0);
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            REQUIRE(receiver.Receive(Stream::Shots, {}) == shot.size());
+            REQUIRE(receiver.Receive(Stream::Shots, shot) == shot.size() && shot[4] == i);
+        }
+        REQUIRE(!receiver.Receive(Stream::Shots, shot));
+    }
+
+    /// @return A ready simulated player.
+    Player Pose()
+    {
+        Player player = {};
+        player.Load = 1;
+        player.Level = 5;
+        player.Unit = 1;
+        player.InMission = player.Playing = player.Ready = 1;
+        return player;
+    }
+
+    /// Verifies admission at capacity and recovery after the first guest leaves.
+    void TestAdmission()
+    {
+        auto host = std::make_unique<Session>(Image);
+        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
+        std::array<std::unique_ptr<Session>, Capacity> guests;
+        for (auto& guest : guests)
+        {
+            guest = std::make_unique<Session>(Image);
+            REQUIRE(guest->Start(Role::Guest, Loopback, host->GetRoom().Port, "Peer"));
+            guest->Tick(1, {});
+        }
+        host->Tick(2, {});
+        for (auto& guest : guests)
+            guest->Tick(3, {});
+        REQUIRE(host->GetRoom().Members == 255 && guests.back()->GetRoom().Full);
+        guests.front()->Stop();
+        host->Tick(4, {});
+        guests.back()->Tick(510, {});
+        host->Tick(511, {});
+        guests.back()->Tick(512, {});
+        REQUIRE(!guests.back()->GetRoom().Full && guests.back()->GetRoom().Local == 1);
+        host->Stop();
+        guests.back()->Tick(514, {});
+        REQUIRE(guests.back()->GetRoom().Local == Unassigned);
+    }
+
+    /// Exercises real sockets, routed guests, replication and timeouts.
+    void TestRoom()
+    {
+        auto host = std::make_unique<Session>(Image);
+        auto first = std::make_unique<Session>(Image);
+        auto second = std::make_unique<Session>(Image);
+        REQUIRE(!host->Start(Role::Guest, "10.0.257.2", DefaultPort, "bad"));
+        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->GetRoom().Port;
+        REQUIRE(port && !first->Start(Role::Host, Loopback, port, "duplicate"));
+        auto other = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
+        REQUIRE(other->Start(Role::Guest, Loopback, port, "mismatch"));
+        other->Tick(0, {});
+        host->Tick(0, {});
+        REQUIRE(host->GetRoom().Members == 1);
+        REQUIRE(first->Start(Role::Guest, Loopback, port, "First"));
+        REQUIRE(second->Start(Role::Guest, Loopback, port, "Second"));
+        std::uint64_t now = 0;
+        auto pose = Pose();
+        const auto advance = [&]
+        {
+            now += 34;
+            first->Tick(now, pose);
+            second->Tick(now, pose);
+            host->Tick(now, pose);
+        };
+        for (int i = 0; i < 6; ++i)
+            advance();
+        REQUIRE(first->GetRoom().Local == 1 && second->GetRoom().Local == 2);
+        REQUIRE(second->GetRoom().Members == 7 && first->GetRoom().Members == 7);
+        REQUIRE(first->GetPlayer(2) && std::string_view(first->GetPlayer(2)->Name.data()) == "Second");
+        std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
+        REQUIRE(host->Publish(9, rules) && !first->Publish(9, rules));
+        std::vector<std::uint8_t> mission(3301, 46);
+        mission[2200] = 5;
+        REQUIRE(host->Send(1, Stream::Mission, mission));
+        REQUIRE(!first->Send(0, Stream::Mission, mission));
+        std::array<std::uint8_t, NPCSize> npc = {};
+        npc[3] = 9;
+        REQUIRE(host->Send(2, Stream::NPC, npc));
+        std::array<std::uint8_t, 42> event = {};
+        event[4] = 2;
+        REQUIRE(first->Send(2, Stream::World, event));
+        for (int i = 0; i < 12; ++i)
+            advance();
+        REQUIRE(std::ranges::equal(first->GetValue(9), rules));
+        Buffer output = {};
+        REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
+        REQUIRE(!second->Receive(1, Stream::World, output));
+        REQUIRE(second->Receive(0, Stream::NPC, output) == npc.size() && output[3] == 9);
+        REQUIRE(first->Receive(0, Stream::Mission, output) == mission.size());
+        std::vector<std::uint8_t> copy(mission.size());
+        REQUIRE(first->Receive(0, Stream::Mission, copy) == mission.size() && copy == mission);
+        REQUIRE(!first->Receive(0, Stream::Mission, copy));
+        REQUIRE(host->Publish(9, {}));
+        advance();
+        advance();
+        REQUIRE(second->GetValue(9).empty());
+        second->Stop();
+        advance();
+        advance();
+        REQUIRE(!first->GetPlayer(2) && first->GetRoom().Members == 3);
+        first->Tick(now + 1, pose); // Read the last host datagram before simulating silence.
+        first->Tick(now + 3000, pose);
+        REQUIRE(!first->GetPlayer(0));
+        first->Tick(now + 16000, pose);
+        REQUIRE(first->GetRoom().Local == Unassigned && first->GetRoom().Members == 0);
+        host->Stop();
+        REQUIRE(host->Start(Role::Host, Loopback, port, "Again"));
+        REQUIRE(host->GetValue(9).empty());
+    }
+}
+
+/// @return Zero after all transport checks complete.
+int main()
+{
+    TestWire();
+    TestDelivery();
+    TestAdmission();
+    TestRoom();
+}

@@ -1,0 +1,21 @@
+#pragma once
+
+#include <multiplayer/API.hpp>
+
+/// BLACK state sampled through bFoundry.
+namespace multiplayer::campaign
+{
+    /// Measures motion in the sender's simulation, independent of packet jitter.
+    class PlayerSampler
+    {
+    public:
+        /// @return A snapshot without guest addresses, empty outside a live mission.
+        /// @note World::Load marks resident levels with UnitSlot::Ready. Only read
+        /// the character while that level is the active mission.
+        Player Sample() noexcept;
+
+    private:
+        Player previous = {}; ///< Prior position and mission epoch.
+        float time = 0;       ///< Level clock at the previous sample.
+    };
+}

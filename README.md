@@ -1,0 +1,39 @@
+# bMultiplayer
+
+A native bFoundry mod for campaign networking on bRunner. The host assigns up to seven guest slots and routes participant traffic. One instance owns the UDP socket. Other mods access it through [the SDK](include/multiplayer/API.hpp).
+
+## Running
+
+Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
+
+```sh
+cmake --preset linux-release
+cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
+ctest --test-dir out/build/linux-release --output-on-failure
+```
+
+Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. To host a local session, create `mods/data/bmultiplayer/session.json` before launching.
+
+```json
+{"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
+```
+
+Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. Both copies need the same retail revision. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
+
+## Scope
+
+Both peers can load a mission independently. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. It exchanges samples every 33 ms and makes remote state available to other mods. The host responds to discovery, repeats the roster every 500 ms and releases silent slots after 15 seconds. Guests reconnect automatically. Samples expire after two seconds without updates.
+
+This is a networking layer. Spawning partner bodies, initiating missions, capturing shots, applying damage, running authoritative AI and restoring mission state still need game adapters. No guest packet invokes BLACK or writes to a save. There is no public matchmaking service.
+
+## SDK
+
+Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.0`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots.
+
+Publish and GetValue provide up to 16 distinct host-owned channels per session, each with up to 256 bytes. Choose a stable nonzero channel ID and version the payload. Empty values withdraw state. Guests cannot publish. Snapshots repeat for late joins and losses.
+
+Send and Receive operate on the campaign wire records described by [Packet.hpp](include/multiplayer/protocol/Packet.hpp). Shots and World accept one little-endian record without its leading four-byte serial. Each peer has a 32-record queue per direction and stream. A full queue applies backpressure. NPC carries an array of 76-byte actor records. Mission carries a host baseline up to 256 KiB in acknowledged 1100-byte chunks. Both require a ready peer on the same level. Read into a caller-owned buffer. A short buffer returns the required size without consuming data. Validate gameplay semantics and load epochs before applying records.
+
+## Protocol credits
+
+The campaign wire format and routing follow [BLACK-XBEMultiplayer, revision 646bf86](https://github.com/Peterson047/BLACK-XBEMultiplayer/tree/646bf860be6d7cfa8611f817df3a59ad59f26183/src/game/seamless) by Peterson Alves and [black-seamless-coop](https://github.com/MuriloDagustin/black-seamless-coop) by Murilo D'agustin. Their MIT notices ship under [licenses](licenses/). bMultiplayer adds host mod values as packet 128. The transport targets BKCO v19. Full cross-client campaign play has not been verified.

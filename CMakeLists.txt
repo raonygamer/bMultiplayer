@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.25)
+project(bMultiplayer VERSION 0.1.0 LANGUAGES C CXX)
+
+if(NOT TARGET bFoundry::SDK)
+    set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
+    set(RUNNER_MODS_DIR "${CMAKE_BINARY_DIR}/mods" CACHE PATH "Build packages here")
+    add_subdirectory("${BRUNNER_SOURCE_DIR}" bRunner EXCLUDE_FROM_ALL)
+    include("${BRUNNER_SOURCE_DIR}/packages/bFoundry/cmake/FoundryMod.cmake")
+endif()
+foundry_mods_dir(mods)
+set(package "${mods}/bmultiplayer")
+
+add_library(CampaignNetwork STATIC
+    src/protocol/Packet.cpp
+    src/session/Replication.cpp
+    src/session/Routing.cpp
+    src/session/Session.cpp)
+if(WIN32)
+    target_sources(CampaignNetwork PRIVATE src/platform/windows/Socket.cpp)
+    target_link_libraries(CampaignNetwork PRIVATE ws2_32)
+else()
+    target_sources(CampaignNetwork PRIVATE src/platform/posix/Socket.cpp)
+endif()
+target_include_directories(CampaignNetwork PUBLIC include)
+target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
+
+add_library(bMultiplayer SHARED src/Mod.cpp src/campaign/Player.cpp)
+add_library(bMultiplayer::SDK ALIAS bMultiplayer)
+target_include_directories(bMultiplayer PUBLIC include)
+target_compile_features(bMultiplayer PUBLIC cxx_std_23)
+target_link_libraries(bMultiplayer PRIVATE CampaignNetwork bFoundry::SDK)
+target_compile_definitions(bMultiplayer PRIVATE MULTIPLAYER_BUILD)
+foreach(target CampaignNetwork bMultiplayer)
+    set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON SKIP_BUILD_RPATH ON)
+    if(NOT MSVC)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
+    endif()
+endforeach()
+if(NOT MSVC)
+    target_link_options(bMultiplayer PRIVATE "LINKER:--no-undefined" "LINKER:--exclude-libs,ALL")
+endif()
+
+foundry_add_mod(bMultiplayer ID bmultiplayer LIBRARY bMultiplayer UUID db196f8c-a167-409e-90fd-be46fad97684
+    NAME "bMultiplayer" AUTHOR rydev DESCRIPTION "Campaign networking and mod channels over UDP."
+    MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
+foreach(file LICENSE licenses/BLACK-XBEMultiplayer.txt licenses/black-seamless-coop.txt)
+    configure_file("${file}" "${package}/${file}" COPYONLY)
+    set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/${file}")
+endforeach()
+set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/mod.json")
+add_custom_command(TARGET bMultiplayer POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bmultiplayer@${PROJECT_VERSION}.bmod"
+        --format=zip mod.json lib LICENSE licenses
+    WORKING_DIRECTORY "${package}" VERBATIM)
+
+option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests" ${PROJECT_IS_TOP_LEVEL})
+if(BMULTIPLAYER_BUILD_TESTS)
+    enable_testing()
+    add_executable(CampaignNetworkTests tests/NetworkTest.cpp)
+    target_link_libraries(CampaignNetworkTests PRIVATE CampaignNetwork)
+    add_test(NAME campaign-network COMMAND CampaignNetworkTests)
+endif()

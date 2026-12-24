@@ -1,0 +1,112 @@
+#pragma once
+
+#include <multiplayer/protocol/Packet.hpp>
+
+#include <vector>
+
+/// Per-participant transport and campaign replication.
+namespace multiplayer::session
+{
+    /// Fixed-capacity in-order queue. A full receiver withholds the cumulative receipt.
+    class Records
+    {
+    public:
+        /// @param data Complete wire record.
+        /// @param assign Assign a sequence on the sending side.
+        /// @return Whether the record was appended.
+        bool Push(Bytes data, bool assign) noexcept;
+        /// @param sequence Last contiguous record taken by the remote.
+        void Acknowledge(std::uint32_t sequence) noexcept;
+        /// @param output Destination including the eight-byte batch prefix.
+        /// @return Number of bytes in the batch or zero for no records.
+        std::size_t Pack(protocol::Output output) const noexcept;
+        /// @param output Destination without the sequence field.
+        /// @return Required byte count, consuming only if the record fits.
+        std::size_t Take(protocol::Output output) noexcept;
+
+        /// @return Last accepted sequence.
+        std::uint32_t GetSequence() const noexcept
+        {
+            return last;
+        }
+
+        /// Clears all records and restarts the sequence.
+        void Reset() noexcept;
+
+    private:
+        /// Largest shot has sixteen pellets.
+        struct Record
+        {
+            std::array<std::uint8_t, 544> Data; ///< Sequence and payload.
+            std::size_t Size;                   ///< Valid bytes.
+        };
+
+        std::array<Record, 32> entries; ///< Circular buffer.
+        std::size_t first = 0;          ///< Oldest record.
+        std::size_t count = 0;          ///< Pending records.
+        std::uint32_t last = 0;         ///< Last assigned or received serial.
+    };
+
+    /// Bounded transfer in one direction between a host and one guest.
+    class Baseline
+    {
+    public:
+        /// @param data Host baseline.
+        /// @param identity Fresh transfer number.
+        void Set(Bytes data, std::uint32_t identity);
+        /// @param body Validated fragment matching the active loads.
+        /// @param sequence Header serial to exclude old transfers.
+        void Append(Bytes body, std::uint32_t sequence);
+        /// @param output Payload buffer.
+        /// @param remote Most recent peer receipts.
+        /// @param host Host load epoch.
+        /// @param guest Guest load epoch.
+        /// @return Fragment payload length or zero when done.
+        std::size_t Pack(protocol::Output output, protocol::Receipts remote, std::uint8_t host, std::uint8_t guest) const noexcept;
+        /// @param receipts State fields to update with the first missing chunk.
+        void Confirm(protocol::Receipts& receipts) const noexcept;
+        /// @param output Destination of the reassembled snapshot.
+        /// @return Bytes required or zero until complete.
+        std::size_t Take(protocol::Output output) noexcept;
+        /// Discards incomplete or obsolete transfers.
+        void Reset() noexcept;
+
+    private:
+        std::vector<std::uint8_t> buffer; ///< At most MissionLimit bytes.
+        std::uint32_t token = 0;          ///< Current transfer number.
+        std::uint32_t serial = 0;         ///< Latest accepted fragment.
+        std::uint32_t total = 0;          ///< Expected bytes.
+        std::uint16_t next = 0;           ///< First outstanding fragment.
+        bool ready = false;               ///< A complete unread baseline.
+    };
+
+    /// Independent state for one peer, reset on a change of participant.
+    struct Replication
+    {
+        std::array<Records, 2> Outgoing; ///< Shots and world events awaiting receipts.
+        std::array<Records, 2> Incoming; ///< Shots and world events for the consumer.
+        protocol::Receipts Remote = {};  ///< Most recent remote receipts.
+        Baseline Mission;                ///< Host-to-guest transfer.
+        protocol::Buffer Actors;         ///< Latest NPC rows.
+        std::size_t ActorBytes = 0;      ///< Pending bytes.
+        std::uint32_t ActorSerial = 0;   ///< Most recent NPC datagram.
+        /// @param stream Kind of record.
+        /// @param data Payload without sequence.
+        /// @param identity Transfer number for mission snapshots.
+        /// @return Whether this payload fits the selected channel.
+        bool Send(Stream stream, Bytes data, std::uint32_t identity);
+        /// @param stream Requested channel.
+        /// @param output Caller storage.
+        /// @return Bytes needed to read the pending record, or zero for none.
+        std::size_t Receive(Stream stream, protocol::Output output) noexcept;
+        /// @param type Validated batch type.
+        /// @param body Batch including receipts.
+        void Accept(protocol::Kind type, Bytes body) noexcept;
+        /// @param receipts Peer state acknowledgements.
+        void Acknowledge(protocol::Receipts receipts) noexcept;
+        /// @return Acknowledgements for an outgoing state packet.
+        protocol::Receipts GetReceipts() const noexcept;
+        /// Clears all peer traffic.
+        void Reset() noexcept;
+    };
+}
