@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Outcome.hpp>
+#include <multiplayer/campaign/Stage.hpp>
 
 #include <foundry/Logger.hpp>
 #include <foundry/black/Objective.hpp>
@@ -40,8 +41,9 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Mission::Continue, [this](auto& original, GPointer<const char> parameters)
         {
-            Send(Request::Continue);
+            // 0x12417A selects the saved checkpoint at the end of Continue.
             original(parameters);
+            Send(Request::Continue);
         });
         hooks.HookFunction(Mission::Restart, [this](auto& original, GPointer<const char> parameters)
         {
@@ -102,6 +104,8 @@ namespace multiplayer::campaign
             return;
         Event event(Operation::Flow);
         event.Data[7] = static_cast<std::uint8_t>(request);
+        if (const auto* game = Game::Get(); request == Request::Continue && game && ValidStage(game->Level, game->Stage))
+            event.Data[9] = game->Stage;
         protocol::Write(event.Data, ReportOffset, report);
         events.Post(event);
         foundry::Logger::Info("multiplayer: mission request {}", event.Data[7]);
@@ -127,16 +131,17 @@ namespace multiplayer::campaign
     void Outcome::Apply(const Event& event)
     {
         if (event.Actor() == 0 && network.GetRoom().Mode == Role::Guest)
-            Apply(static_cast<Request>(event.Data[7]), protocol::Read<protocol::MissionReport>(event.Data, ReportOffset));
+            Apply(static_cast<Request>(event.Data[7]), protocol::Read<protocol::MissionReport>(event.Data, ReportOffset), event.Data[9]);
     }
 
-    void Outcome::Apply(Request request, const protocol::MissionReport& report)
+    void Outcome::Apply(Request request, const protocol::MissionReport& report, std::uint8_t stage)
     {
         auto* game = Game::Get();
         if (!game || !game->IsInMission() || game->Next)
             return;
         if (request == Request::Continue || request == Request::Restart)
         {
+            checkpoint = ValidStage(game->Level, stage) ? stage : 0;
             pending = request;
             return;
         }
@@ -198,7 +203,13 @@ namespace multiplayer::campaign
         applying = true;
         foundry::Logger::Info("multiplayer: applying retry {}", static_cast<unsigned>(pending));
         if (pending == Request::Continue)
+        {
             Mission::Continue(GPointer<const char>());
+            // A late arrival may have no checkpoint or a different one. BLACK
+            // loads Stage on its next update, after the menu handler returns.
+            if (checkpoint)
+                game.Stage = checkpoint;
+        }
         else
             Mission::Restart(GPointer<const char>());
         applying = false;

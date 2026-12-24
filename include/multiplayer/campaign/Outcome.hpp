@@ -44,7 +44,8 @@ namespace multiplayer::campaign
 
         /// @param request Authoritative action for the current mission.
         /// @param report Objective counters captured before the host leaves the world.
-        void Apply(Request request, const protocol::MissionReport& report);
+        /// @param stage Checkpoint selected on the host, or zero for legacy requests.
+        void Apply(Request request, const protocol::MissionReport& report, std::uint8_t stage = 0);
 
         /// @param state Receiver of the native request.
         /// @param request Requested outcome.
@@ -58,6 +59,7 @@ namespace multiplayer::campaign
         Events& events;                  ///< Ordered transitions.
         Life& life;                      ///< Gates recoverable death.
         Request pending = Request::None; ///< Host's choice, possibly ahead of the guest's fade.
+        std::uint8_t checkpoint = 0;     ///< Authoritative starting unit for a queued Continue.
         std::uint8_t load = 0;           ///< Local generation when queued.
         std::uint64_t fallback = 0;      ///< Allow ordered events to arrive ahead of a repeated outcome.
         bool applying = false;           ///< Reentry guard when calling the native.

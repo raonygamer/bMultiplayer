@@ -16,7 +16,7 @@ from party import Party
 from progression import leave, page, results
 from scenery import scenery
 from squad import squad
-from travel import LEVELS, checkpoint, late, scripts, travel
+from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -53,13 +53,12 @@ def rescue(host, guest):
     print(f"Revived guest fired {before['rounds'] - after['rounds']} rounds", flush=True)
 
 
-def outcome(host, guest):
-    """Wipe the party, retry once, then check who can finish the mission."""
-    players = host.probe()["players"]
-    guest.probe("down")
-    time.sleep(.6)
-    host.probe("down")
-    for client in (host, guest):
+def wipe(host, guest, *others, link=None):
+    """Bring every teammate down and leave one guest's confirmation open."""
+    for player in (*others, guest, host):
+        player.probe("down")
+        time.sleep(.6)
+    for client in (host, guest, *others):
         client.wait(lambda: client.probe().get("failed"), "fail the mission", 12)
         client.wait(lambda: client.call("pages").get("current") == "MissionFailed", "show the failure page")
     # Let the failure banner finish. The guest has only Quit enabled. Leave
@@ -68,7 +67,51 @@ def outcome(host, guest):
     guest.key("Return")
     guest.wait(lambda: page(guest) == "ConfirmWarning", "open the guest's quit dialog", 6)
     assert page(host) == "MissionFailed"
+    if link:
+        link.block = "world"
     host.key("Return")
+
+
+def continuation(party, host, guest, link=None):
+    """A late joiner has no local checkpoint when the host chooses Continue."""
+    ready(host, guest)
+    for unit in (1, 2):
+        activate(host, guest, unit)
+        wait_at_door(host, guest, unit)
+        enter(guest, 2, unit + 1)
+        for client in (host, guest):
+            client.wait(lambda: settled(client, unit + 1), f"reach unit {unit + 1}", 18)
+    latecomer = party.add("Late", port=link.port if link else None)
+    latecomer.join()
+    ready(host, latecomer)
+    players = host.probe()["players"]
+    assert len(players) == 3 and all(p["unit"] == 3 for p in players)
+    wipe(host, guest, latecomer, link=link)
+    host.logged("multiplayer: mission request 16", limit=8)
+    for client in (host, guest, latecomer):
+        client.wait(lambda: settled(client, 2) and not page(client), "continue at the host's checkpoint", 42)
+    if link:
+        assert link.filtered and link.dropped and link.duplicates
+        assert "multiplayer: applying retry" not in latecomer.lines()
+        link.block = None
+    time.sleep(3)
+    for client in (host, guest, latecomer):
+        received = client.probe()["players"]
+        assert len(received) == len(players)
+        for old, new in zip(players, received):
+            assert new["unit"] == 2 and new["slot"] == old["slot"] and new["load"] == (old["load"] + 1) % 256
+        if client is not host:
+            assert .7 < math.dist(client.probe()["position"][:3], host.probe()["position"][:3]) < 8
+        rounds = client.probe()["rounds"]
+        client.key("Mouse1", .4)
+        assert client.probe()["rounds"] < rounds
+    print("Host, original guest and late joiner continued together and fired in unit two", flush=True)
+
+
+def outcome(host, guest):
+    """Wipe the party, retry once, then check who can finish the mission."""
+    players = host.probe()["players"]
+    wipe(host, guest)
     host.wait(lambda: page(host) == "ConfirmWarning", "open the restart dialog", 6)
     time.sleep(1.9)
     press(host, "Up", "Return")
@@ -101,7 +144,7 @@ def main():
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
-    parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "explosives", "gestures", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
+    parser.add_argument("--scenario", choices=("recovery", "continuation", "retry-loss", "lobby", "launch", "explosives", "gestures", "strike", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "scenery", "compound",
                                                "travel", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait", "collection", "link", "replacement", "focus", "squad"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
@@ -130,7 +173,7 @@ def main():
                 level = 0
             elif args.scenario == "pressure":
                 level = 1
-            host.enter(level)
+            host.enter(level, difficulty=2 if args.scenario == "contact" else 0)
             if args.scenario == "link":
                 with Link(party.port) as link:
                     guest = party.add("Guest", port=link.port)
@@ -143,6 +186,11 @@ def main():
             if args.scenario == "recovery":
                 rescue(host, guest)
                 outcome(host, guest)
+            elif args.scenario == "continuation":
+                continuation(party, host, guest)
+            elif args.scenario == "retry-loss":
+                with Link(party.port) as link:
+                    continuation(party, host, guest, link)
             elif args.scenario == "focus":
                 ready(host, guest)
                 focus(host, guest)

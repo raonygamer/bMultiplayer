@@ -1,5 +1,6 @@
 #include <multiplayer/Mission.hpp>
 #include <multiplayer/campaign/Progression.hpp>
+#include <multiplayer/campaign/Stage.hpp>
 
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
@@ -13,8 +14,6 @@
 
 #include <bjit/hook/Manager.hpp>
 
-#include <array>
-
 namespace multiplayer::campaign
 {
     namespace
@@ -22,10 +21,6 @@ namespace multiplayer::campaign
         /// BLACK's first read of SilverWeapons after deciding both loadout bonuses.
         /// EBP holds the world before the mission builds its resource lists.
         constinit const foundry::game::CodeSite Loadout = { { 0x001EE201 }, "8A AD B0 5C 00 00 66 0F BE D2 BF 0C 00 00 00" };
-
-        /// Disc unit limits by level number, including the unused index two.
-        /// @note Unit_01.bin through the last contiguous unit in levels/level_* match on USA and EU.
-        constexpr std::array<unsigned, 9> Units = { 1, 5, 0, 5, 7, 7, 7, 3, 7 };
 
         /// @return True once a player has selected a profile and the title page has settled.
         bool AtTitle()
@@ -80,8 +75,7 @@ namespace multiplayer::campaign
         const bool menu = game->IsInFrontEnd() && AtTitle();
         if (!menu && (!local.Ready || !game->IsInMission() || game->MissionState.Phase.Get() == &game->Ending || (game->MissionState.Flags & 2)))
             return;
-        if (!host->Ready || !host->InMission || host->Level >= Units.size() || host->Difficulty > 3 || !host->Stage || host->Stage > Units[host->Level] ||
-            !host->Unit || host->Unit > Units[host->Level])
+        if (!host->Ready || !host->InMission || host->Difficulty > 3 || !ValidStage(host->Level, host->Stage) || !ValidStage(host->Level, host->Unit))
             return;
         if ((menu || !followed) && !host->Playing)
             return;

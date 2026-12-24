@@ -3,6 +3,7 @@
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Shot.hpp>
+#include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/campaign/Volume.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/protocol/Mission.hpp>
@@ -122,6 +123,14 @@ namespace
     /// Exercises typed mission data and the opaque bits shared with death vectors.
     void TestMission()
     {
+        REQUIRE(campaign::ValidStage(0, 1));
+        REQUIRE(campaign::ValidStage(3, 2));
+        REQUIRE(campaign::ValidStage(8, 7));
+        REQUIRE(!campaign::ValidStage(0, 2));
+        REQUIRE(!campaign::ValidStage(1, 0));
+        REQUIRE(!campaign::ValidStage(2, 1));
+        REQUIRE(!campaign::ValidStage(3, 6));
+        REQUIRE(!campaign::ValidStage(255, 1));
         MissionReport report;
         REQUIRE(!report.Valid());
         report.Version = 1;
