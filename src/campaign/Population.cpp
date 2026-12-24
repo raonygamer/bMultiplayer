@@ -146,9 +146,11 @@ namespace multiplayer::campaign
                 if (!pool->Types[type].Body || (!resident && (!shared || !shared->Has(type))))
                     continue;
             }
-            if (pool->Count >= pool->Capacity || !Free(*ai))
+            if (!ai->Free && reserve.Extended(*pool))
+                return;
+            if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
             {
-                if (!YieldPartner(*pool) || pool->Count >= pool->Capacity || !Free(*ai))
+                if (!YieldPartner(*pool) || !ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
                     return;
             }
             black::CharacterSpawn::Spawn(point);

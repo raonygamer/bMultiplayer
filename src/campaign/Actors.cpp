@@ -9,6 +9,7 @@
 #include <foundry/debug/MissionTools.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -60,6 +61,14 @@ namespace multiplayer::campaign
 
     Character* Actors::Find(Identity key) noexcept
     {
+        if (IsPartner(key))
+        {
+            if (const auto* pool = CharacterPool::Get())
+                for (auto body : pool->Active())
+                    if (body && body->Object.Key == key && body->Brain && body->Brain->IsRunning() && !body->Brain->Remove)
+                        return body.Get();
+            return nullptr;
+        }
         auto* ai = AIManager::Get();
         if (ai && key != Identity{})
             for (auto& brain : ai->Brains)
@@ -121,6 +130,8 @@ namespace multiplayer::campaign
             return false;
         if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
             return false;
+        if (!reserve.Install(hooks))
+            foundry::Logger::Warn("multiplayer: extra controllers unavailable, sharing mission slots");
         if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
         hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
@@ -194,15 +205,33 @@ namespace multiplayer::campaign
     {
         auto* pool = CharacterPool::Get();
         auto* ai = AIManager::Get();
-        if (!pool || !ai || pool->Count >= pool->Capacity || Free(*ai) < 2 || !world.GunSounds || !world.GunSounds->Characters)
+        if (!pool || !ai || !world.GunSounds || !world.GunSounds->Characters)
             return;
         constexpr std::array Types = { 30u, 29u, 31u, 37u, 36u, 38u, 39u, 41u, 42u, 40u };
         const auto type = std::ranges::find_if(Types, [&](unsigned value)
         {
             return world.GunSounds->Characters->Has(value) && pool->Types[value].Body;
         });
-        if (type == Types.end() || !CharacterPool::MakeRoom(GPointer<CharacterPool>::Of(pool)))
+        if (type == Types.end())
             return;
+        const auto extra = reserve.Acquire(*ai, *pool);
+        if (pool->Count >= pool->Capacity || FreeBehaviours(*ai) < (extra ? 1u : 2u) || (!extra && (reserve.Extended(*pool) || !ai->Free)))
+            return;
+        if (extra)
+        {
+            const auto* physics = black::PhysicsSystem::Get();
+            const auto* solver = physics ? physics->Active.Get() : nullptr;
+            if (!solver || !solver->World || !solver->World->FreeBodies || solver->AssemblyCount >= solver->AssemblyCapacity || solver->FixtureCount >= solver->FixtureCapacity)
+                return;
+        }
+        else
+        {
+            spawning = true;
+            const bool available = CharacterPool::MakeRoom(GPointer<CharacterPool>::Of(pool));
+            spawning = false;
+            if (!available)
+                return;
+        }
         // The native constructor copies the source's key and links. Keep its transform aligned.
         // BLACK retains the placement pointer at Character + 0x31C (0x1AF988).
         auto& allocation = placements[slot];
@@ -217,10 +246,20 @@ namespace multiplayer::campaign
         *start = {};
         start->Position = { player.Feet[0], player.Feet[1], player.Feet[2], 1 };
         constexpr std::uint64_t Rifle = 0x5446127AD7970000ull;
+        // Create pops exactly one controller. A partner does not consume an AI turn.
+        if (extra)
+        {
+            extra->NextFree = ai->Free;
+            ai->Free = extra;
+        }
         auto brain = CharacterPool::Create(source, GPointer<std::uint32_t>::Of(&ai->SpawnContext), *type, 1, 0, 0, start, Rifle, 0, {}, 0, UINT32_MAX, 0);
 
+        if (extra && ai->Free == extra)
+            ai->Free = extra->NextFree;
         if (!brain || !brain->Body)
             return;
+        if (extra)
+            reserve.Place(*pool, *brain);
         auto body = brain->Body;
         body->Group = 0;
         body->Health = std::numeric_limits<float>::max();
@@ -292,6 +331,8 @@ namespace multiplayer::campaign
         }
         if (!body)
             return;
+        if (reserve.Owns(body->Brain))
+            Drive(*body->Brain);
         Equip(state, player->Weapon, now);
         Move(*body, player->Feet, player->Yaw, world.Timer.Delta);
     }
@@ -410,6 +451,8 @@ namespace multiplayer::campaign
             if (slot != room.Local && (partners[slot].Body || (room.Members & (1 << slot))))
                 Track(*world, slot, network.GetPlayer(slot), now);
         active = room.Mode == Role::Host || room.Mode == Role::Guest;
+        if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
+            reserve.Restore();
         if (room.Mode == Role::Host && room.Members != 1 && now >= nextSend)
         {
             Send();

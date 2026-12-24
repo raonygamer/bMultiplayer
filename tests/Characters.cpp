@@ -35,19 +35,19 @@ namespace multiplayer::tests
 
     JSON Scenario::Threats(std::uint64_t id)
     {
-        auto* ai = AIManager::Get();
-        if (!ai || !id)
+        const auto* pool = CharacterPool::Get();
+        if (!pool || !id)
             return {};
-        for (const auto& brain : ai->Brains)
+        for (auto actor : pool->Active())
         {
-            if (!brain.IsRunning() || brain.Remove || brain.Body->Object.ID() != id)
+            if (!actor || !actor->Brain || !actor->Brain->IsRunning() || actor->Brain->Remove || actor->Object.ID() != id)
                 continue;
             auto block = foundry::GAllocator::Allocate(sizeof(Search) + 15);
             if (!block)
                 return {};
             auto scratch = GPointer<Search>((block.GetAddress() + 15) & ~15u);
             *scratch = {};
-            scratch->Sphere = brain.Body->Position;
+            scratch->Sphere = actor->Position;
             scratch->Sphere[3] = .5f;
             const GFunction<GPointer<Character>(InRegister<bjit::guest::Register::ECX, GPointer<Vector4>>)> nearest(foundry::GAddress{ 0x001C2F30 });
             const GFunction<void(InRegister<bjit::guest::Register::EDX, GPointer<ThreatList>>, GPointer<Vector4>)> gather(foundry::GAddress{ 0x001C30D0 });
@@ -63,16 +63,18 @@ namespace multiplayer::tests
 
     JSON Scenario::FormationTargets()
     {
-        auto* ai = AIManager::Get();
+        const auto* pool = CharacterPool::Get();
         auto* world = World::Get();
-        if (!ai || !world)
+        if (!pool || !world)
             return {};
-        auto follower = std::ranges::find_if(ai->Brains, [](const AIBrain& brain)
+        const auto actors = pool->Active();
+        const auto found = std::ranges::find_if(actors, [](auto actor)
         {
-            return brain.IsRunning() && !brain.Remove && brain.Body->LifeState == Character::Alive;
+            return actor && actor->Brain && actor->Brain->IsRunning() && !actor->Brain->Remove && actor->LifeState == Character::Alive;
         });
-        if (follower == ai->Brains.end())
+        if (found == actors.end())
             return {};
+        const auto follower = (*found)->Brain;
 
         // No live formation is changed. The original and repaired inputs differ
         // only at the particular link the title is about to dereference.
@@ -87,7 +89,7 @@ namespace multiplayer::tests
         group->Leader = GPointer<Character>::Of(&world->Local);
         group->Target = group->PlayerTarget = world->Local.Position;
         group->Target[2] += 3;
-        member->Brain = GPointer<AIBrain>::Of(&*follower);
+        member->Brain = follower;
         member->Anchor = group->Leader;
         member->Offset = { 2, 0, 1, 0 };
         member->Group = group;

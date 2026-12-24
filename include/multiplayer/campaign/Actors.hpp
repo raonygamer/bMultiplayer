@@ -3,6 +3,7 @@
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
+#include <multiplayer/campaign/PartnerPool.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -95,7 +96,7 @@ namespace multiplayer::campaign
         void Spawn(black::World& world, std::uint8_t slot, const Player& player);
         /// @param manager Loaded character controllers.
         /// @return Remaining behaviour slots, independent of the character pool.
-        static unsigned Free(const black::AIManager& manager);
+        static unsigned FreeBehaviours(const black::AIManager& manager);
         /// @param objects Both resident script tables.
         /// @param key Name of the missing actor.
         /// @return The native spawn to use, or null while its unit is absent.
@@ -181,6 +182,8 @@ namespace multiplayer::campaign
         std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
         std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
         bool following = false;                                     ///< Host has supplied a complete snapshot for this unit.
+        PartnerPool reserve;                                        ///< Extra slots for players outside the mission AI roster.
+        bool spawning = false;                                      ///< A partner is checking native collision headroom.
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.

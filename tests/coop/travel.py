@@ -109,7 +109,14 @@ def late(party, host, guest, ready):
     assert spent(host) and spent(guest)
     def population():
         active = enemies(host).keys()
-        return len(active) if active and active == enemies(guest).keys() == enemies(ally).keys() else 0
+        if len(active) != 16 or active != enemies(guest).keys() or active != enemies(ally).keys():
+            return 0
+        for client in (*players, ally):
+            actors = client.probe("actors")["actors"]
+            expected = {0, 1, 2} - {client.probe()["slot"]}
+            if {a["partner"] for a in actors if a["partner"] < 8 and "assembly" in a} != expected:
+                return 0
+        return len(active)
 
     count = ally.wait(population, "match the entire host population on both guests", 12)
     print(f"A late arrival caught up on both scripts and {count} enemies after the squad left", flush=True)

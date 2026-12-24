@@ -180,7 +180,7 @@ class Client:
     def probe(self, action="status", **args):
         result = self.call("bmultiplayer.scenario", action=action, **args)
         if "error" in result:
-            raise RuntimeError(f"{self.name} {action} {result}")
+            raise RuntimeError(f"{self.name} {action} {result}\n{self.lines()[-1600:]}")
         return result
 
     def wait(self, check, description, limit=40):

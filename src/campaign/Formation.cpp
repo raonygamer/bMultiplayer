@@ -11,27 +11,26 @@
 
 namespace multiplayer::campaign
 {
-    using black::AIBrain;
-    using black::AIManager;
     using black::Character;
+    using black::CharacterPool;
     using black::FormationMember;
     using black::Vector4;
     using foundry::GPointer;
 
     namespace
     {
-        /// @param manager Live brains in the current mission.
+        /// @param pool Live characters in the current mission.
         /// @param local The player, outside the AI character pool.
         /// @param actor A possibly expired reference from a previous group arrangement.
         /// @return Whether an active controller still owns this body.
-        bool IsLive(const AIManager& manager, const Character& local, GPointer<Character> actor)
+        bool IsLive(const CharacterPool& pool, const Character& local, GPointer<Character> actor)
         {
             if (!actor)
                 return false;
             if (actor.Get() == &local)
                 return local.LifeState == Character::Alive;
-            const auto brain = std::ranges::find(manager.Brains, actor, &AIBrain::Body);
-            return brain != manager.Brains.end() && brain->IsRunning() && !brain->Remove && actor->LifeState == Character::Alive;
+            return std::ranges::contains(pool.Active(), actor) && actor->Brain && actor->Brain->IsRunning() &&
+                   !actor->Brain->Remove && actor->LifeState == Character::Alive;
         }
 
         /// Redirects one calculation to the current leader without retaining a replacement anchor.
@@ -58,9 +57,9 @@ namespace multiplayer::campaign
                 return original(member, destination);
             if (!destination)
                 return destination;
-            const auto* manager = AIManager::Get();
+            const auto* pool = CharacterPool::Get();
             const auto* world = black::World::Get();
-            if (!member || !manager || !world)
+            if (!member || !pool || !world)
             {
                 *destination = {};
                 return destination;
@@ -70,19 +69,20 @@ namespace multiplayer::campaign
             // and 0x1A0086 reads the anchor before either pointer is checked.
             black::Formation group;
             if (member->Group && foundry::GetRunner().Machine->ReadMemory(member->Group.GetAddress(), std::as_writable_bytes(std::span(&group, 1))) &&
-                IsLive(*manager, world->Local, group.Leader))
+                IsLive(*pool, world->Local, group.Leader))
             {
-                if (IsLive(*manager, world->Local, member->Anchor))
+                if (IsLive(*pool, world->Local, member->Anchor))
                     return original(member, destination);
                 const LeaderScope temporary = { *member, std::exchange(member->Anchor, group.Leader) };
                 return original(member, destination);
             }
 
-            const auto follower = std::ranges::find_if(manager->Brains, [&](const AIBrain& brain)
+            const auto actors = pool->Active();
+            const auto follower = std::ranges::find_if(actors, [&](auto actor)
             {
-                return &brain == member->Brain.Get() && brain.IsRunning() && !brain.Remove;
+                return actor && actor->Brain && actor->Brain == member->Brain && actor->Brain->IsRunning() && !actor->Brain->Remove;
             });
-            *destination = follower != manager->Brains.end() ? follower->Body->Position : Vector4{};
+            *destination = follower != actors.end() ? (*follower)->Position : Vector4{};
             return destination;
         });
         return true;

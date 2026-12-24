@@ -7,6 +7,7 @@
 #include <foundry/Runtime.hpp>
 #include <foundry/black/AI.hpp>
 #include <foundry/black/AreaTrigger.hpp>
+#include <foundry/black/Collision.hpp>
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
@@ -206,13 +207,39 @@ namespace multiplayer::tests
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
-            if (auto* ai = AIManager::Get())
+            if (auto* pool = CharacterPool::Get())
             {
-                for (const auto& brain : ai->Brains)
+                const auto* physics = PhysicsSystem::Get();
+                const auto* solver = physics ? physics->Active.Get() : nullptr;
+                if (solver)
                 {
-                    if (!brain.IsRunning() || brain.Remove)
+                    result["inline"] = std::ranges::count(physics->Used, 1);
+                    result["fixtures"] = solver->FixtureCount;
+                    result["limit"] = solver->FixtureCapacity;
+                }
+                result["capacity"] = pool->Capacity;
+                result["count"] = pool->Count;
+                if (const auto* ai = AIManager::Get())
+                {
+                    result["behaviours"] = ai->Count;
+                    unsigned free = 0;
+                    for (auto it = ai->Free; it; it = it->NextFree)
+                    {
+                        if (free >= ai->Brains.size() || !std::ranges::any_of(ai->Brains, [it](const AIBrain& b)
+                        {
+                            return it.Get() == &b && !b.InUse;
+                        }))
+                            return { { "error", "invalid mission controller free list" } };
+                        ++free;
+                    }
+                    result["free"] = free;
+                }
+                for (auto character : pool->Active())
+                {
+                    if (!character || !character->Brain || !character->Brain->IsRunning() || character->Brain->Remove)
                         continue;
-                    auto& actor = *brain.Body;
+                    const auto& brain = *character->Brain;
+                    auto& actor = *character;
                     const auto id = actor.Object.ID();
                     const auto partner = PartnerSlot(actor.Object.Key);
                     if (action == "strike" && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy)
@@ -221,6 +248,13 @@ namespace multiplayer::tests
                         return { { "struck", id } };
                     }
                     result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate } });
+                    if (solver && solver->Assemblies && actor.Collider && actor.Collider->Owner == character)
+                    {
+                        const auto assembly = actor.Collider->Assembly;
+                        if (assembly && assembly->Index < solver->AssemblyCapacity && solver->Assemblies[assembly->Index] == assembly &&
+                            assembly->Count == 1 && assembly->Fixtures && assembly->Fixtures->Body && assembly->Fixtures->Body->World == solver->World)
+                            result["actors"].back()["assembly"] = assembly->Index;
+                    }
                     if (actor.Attachments)
                         result["actors"].back()["model"] = actor.Attachments->Weapon.GetAddress();
                     if (const auto weapon = actor.Carried.Weapon)
@@ -313,14 +347,14 @@ namespace multiplayer::tests
         hooks.HookFunction(WeaponSound::Fire, [this](auto& original, GPointer<WeaponSound> sound, GPointer<const Vector4> origin, float interval)
         {
             original(sound, origin, interval);
-            auto* ai = AIManager::Get();
-            if (!ai || !sound || !sound->Claimed || !sound->Definition)
+            const auto* pool = CharacterPool::Get();
+            if (!pool || !sound || !sound->Claimed || !sound->Definition)
                 return;
-            for (const auto& brain : ai->Brains)
+            for (auto actor : pool->Active())
             {
-                if (!brain.IsRunning() || !IsPartner(brain.Body->Object.Key))
+                if (!actor || !actor->Brain || !actor->Brain->IsRunning() || !IsPartner(actor->Object.Key))
                     continue;
-                auto gun = brain.Body->Carried.Weapon;
+                auto gun = actor->Carried.Weapon;
                 if (gun && gun->Primary && gun->Primary->Sound == sound)
                 {
                     ++sounds;

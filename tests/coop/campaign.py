@@ -104,7 +104,7 @@ def main():
                 return
             host = party.add("Host", host=True)
             if args.scenario == "squad":
-                squad(party, host)
+                squad(party, host, ready)
                 return
             if args.scenario == "collection":
                 collection(party, host)
