@@ -86,6 +86,25 @@ namespace multiplayer::tests
                 }
             return result;
         }
+        if (action == "victory")
+        {
+            // Only the final primary sets the clear flag before MissionState::Complete.
+            // Calling Complete alone shows the report but records an attempt.
+            if (!world->Objectives || world->ObjectiveCount > protocol::Mission::Limit)
+                return { { "error", "objectives not ready" } };
+            for (auto& row : std::span(world->Objectives.Get(), world->ObjectiveCount))
+            {
+                if (!row.Definition || !(row.Definition->Flags & 1) || row.State == 3)
+                    continue;
+                row.State = 1;
+                if (row.Definition->Target)
+                    row.Progress = row.Definition->Target - 1;
+                Objective::Advance(GPointer<Objective>::Of(&row), 0);
+                result["id"] = row.Definition->ID();
+                return result;
+            }
+            return { { "error", "no terminal objective" } };
+        }
         if (action == "objectives")
         {
             const auto score = *MissionScore::Current;

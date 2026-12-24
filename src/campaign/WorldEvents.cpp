@@ -39,7 +39,8 @@ namespace multiplayer::campaign
             return;
         const auto room = network.GetRoom();
         outcome.Update(local, *game, now);
-        if (game->Next || room.Local >= Capacity || !objectives.Update(local, *world, now))
+        // A late baseline must never replace the final report during the fade.
+        if (game->Next || room.Local >= Capacity || (game->MissionState.Flags & 2) || game->MissionState.Phase.Get() == &game->Ending || !objectives.Update(local, *world, now))
             return;
         scenery.Update(local, *world);
         for (std::uint8_t source = 0; source < Capacity; ++source)
@@ -60,6 +61,8 @@ namespace multiplayer::campaign
                     break;
                 case Operation::Flow:
                     outcome.Apply(event);
+                    if (game->Next || (game->MissionState.Flags & 2))
+                        return;
                     break;
                 case Operation::Projectile:
                     if (projectiles.Apply(event, local) && room.Mode == Role::Host)

@@ -9,6 +9,7 @@ import time
 
 from collection import collection
 from combat import firefight, gunfire, launch, loadouts, strikes
+from link import Link, reconnect
 from lobby import lobby
 from party import Party
 from progression import leave, results
@@ -86,7 +87,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     parser.add_argument("--scenario", choices=("recovery", "lobby", "launch", "strike", "firefight", "gunfire", "loadouts", "scenery", "compound",
-                                               "travel", "checkpoint", "scripts", "quit", "abandon", "results", "wait", "collection"), default="recovery")
+                                               "travel", "checkpoint", "scripts", "quit", "abandon", "results", "wait", "collection", "link"), default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for the travel scenario")
     args = parser.parse_args()
     if not __debug__:
@@ -108,6 +109,13 @@ def main():
                 return
             level = args.level if args.scenario == "travel" else 3
             host.enter(0 if args.scenario in ("strike", "firefight", "loadouts") else level)
+            if args.scenario == "link":
+                with Link(party.port) as link:
+                    guest = party.add("Guest", port=link.port)
+                    guest.join()
+                    ready(host, guest)
+                    reconnect(host, guest, link)
+                return
             guest = party.add("Guest")
             guest.join()
             if args.scenario == "recovery":

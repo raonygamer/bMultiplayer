@@ -65,6 +65,23 @@ namespace
     /// Exercises typed mission data and the opaque bits shared with death vectors.
     void TestMission()
     {
+        MissionReport report;
+        REQUIRE(!report.Valid());
+        report.Version = 1;
+        report.Counts = { 1, 1, 3, 4, 6, 1, 1 };
+        REQUIRE(report.Valid());
+        for (auto& value : report.Counts)
+        {
+            const auto original = value;
+            value = 128;
+            REQUIRE(!report.Valid());
+            value = original;
+        }
+        report.Counts[0] = 2;
+        REQUIRE(!report.Valid());
+        report.Counts[0] = 0;
+        report.Version = 2;
+        REQUIRE(!report.Valid());
         Mission state = {};
         state.Scores[5] = 14;
         state.Rows = { { 42, 2, 2 }, { 109, 0, 3 } };

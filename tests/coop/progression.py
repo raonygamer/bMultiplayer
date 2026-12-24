@@ -65,7 +65,10 @@ def save(client):
 
 def results(host, guest, host_first):
     """Run both save orders, including an active next mission behind the guest's results."""
-    host.probe("complete")
+    host.probe("victory")
+    totals = host.probe("objectives")["counts"]
+    assert totals[0] == 1
+    guest.wait(lambda: guest.probe("objectives").get("counts") == totals, "receive the host's final primary", 4)
     for client in (host, guest):
         client.wait(lambda: page(client).startswith("Results"), "show the results")
     time.sleep(2)

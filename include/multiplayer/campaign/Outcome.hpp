@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 
 namespace multiplayer::campaign
 {
@@ -42,7 +43,8 @@ namespace multiplayer::campaign
         void Leave();
 
         /// @param request Authoritative action for the current mission.
-        void Apply(Request request);
+        /// @param report Objective counters captured before the host leaves the world.
+        void Apply(Request request, const protocol::MissionReport& report);
 
         /// @param state Receiver of the native request.
         /// @param request Requested outcome.

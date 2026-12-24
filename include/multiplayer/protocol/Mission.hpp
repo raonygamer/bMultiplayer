@@ -16,6 +16,27 @@ namespace multiplayer::protocol
         std::uint32_t State;    ///< BLACK objective state.
     };
 
+    /// Objective totals attached to an authoritative mission completion.
+    /// The older flow command leaves the extension zeroed.
+    struct MissionReport
+    {
+        std::uint8_t Version = 0;                ///< One when the host supplied the final totals.
+        std::array<std::uint8_t, 7> Counts = {}; ///< Primary clear flag followed by six signed counters.
+
+        /// @return True for a known format and counts BLACK can display.
+        bool Valid() const noexcept
+        {
+            if (Version != 1 || Counts[0] > 1)
+                return false;
+            for (const auto value : Counts)
+                if (value > 127)
+                    return false;
+            return true;
+        }
+    };
+
+    static_assert(sizeof(MissionReport) == 8);
+
     /// BKCO v19 mission baseline. The first version carries no title pointers.
     struct Mission
     {
