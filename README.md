@@ -104,6 +104,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check that paused games skip stale shots. |
+| `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## SDK

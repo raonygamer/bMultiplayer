@@ -9,6 +9,8 @@
 
 namespace multiplayer::campaign
 {
+    class Combat;
+
     /// Records launches on their owner and plays them through the native pool on the other machines.
     class Projectiles
     {
@@ -16,7 +18,8 @@ namespace multiplayer::campaign
         /// @param service Current session.
         /// @param channel Reliable world operations.
         /// @param population AI ownership.
-        Projectiles(API& service, Events& channel, Actors& population);
+        /// @param combat Reuses the same positional gunfire as primary shots.
+        Projectiles(API& service, Events& channel, Actors& population, Combat& combat);
 
         /// @param hooks Registration group owned by bFoundry.
         /// @return Whether the launch functions resolved.
@@ -102,6 +105,7 @@ namespace multiplayer::campaign
         API& network;                                                                                  ///< Participant snapshots.
         Events& events;                                                                                ///< Shared reliable order.
         Actors& actors;                                                                                ///< Ownership of local AI.
+        Combat& shots;                                                                                 ///< Partner weapon sounds and hearing.
         foundry::GPointer<Arguments> arguments;                                                        ///< One reusable title allocation.
         std::array<Entry, std::tuple_size_v<decltype(black::ProjectilePool::Grenades)>> grenades = {}; ///< Native grenade slots.
         std::array<Entry, std::tuple_size_v<decltype(black::ProjectilePool::Rockets)>> rockets = {};   ///< Native rocket slots.

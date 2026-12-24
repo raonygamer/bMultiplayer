@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/Projectiles.hpp>
 
 #include <foundry/GAllocator.hpp>
+#include <multiplayer/campaign/Combat.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -10,10 +11,11 @@ namespace multiplayer::campaign
 {
     using namespace black;
 
-    Projectiles::Projectiles(API& service, Events& channel, Actors& population) :
+    Projectiles::Projectiles(API& service, Events& channel, Actors& population, Combat& combat) :
         network(service),
         events(channel),
-        actors(population)
+        actors(population),
+        shots(combat)
     {
     }
 
@@ -214,6 +216,10 @@ namespace multiplayer::campaign
         }
         replay = nullptr;
         launching = {};
+        // The native projectile pool spawns ordnance without firing a weapon.
+        // Only the player's launch needs a partner report. AI uses its own gun.
+        if (shot.Side == ProjectilePool::Player && shot.Type != Launch::Kind::Hand)
+            shots.ReportLaunch(event.Actor(), shot.Type, GPointer<const Vector4>::Of(&arguments->Transform[3]));
         return true;
     }
 }

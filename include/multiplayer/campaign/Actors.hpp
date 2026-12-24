@@ -185,8 +185,19 @@ namespace multiplayer::campaign
         void Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now);
 
         static constexpr unsigned Joints = black::WeaponBones::SoldierJoints; ///< Skeleton shared by BLACK's humanoid models.
-        using Palette = std::array<black::MuzzleTransform, Joints>;           ///< One skinning buffer.
-        std::array<foundry::GPointer<Palette>, Capacity> palettes = {};       ///< Two render poses per pistol user on the title heap.
+
+        /// Model-space matrices retained for a queued character draw.
+        /// @note The soldier skin's first joint maps to -1. The uploader at
+        ///       0x16F474 reads it unconditionally, one matrix before Current.
+        ///       Keep that unused entry addressable on both alternating frames.
+        struct Palette
+        {
+            black::MuzzleTransform Unused;                         ///< Entry -1 in the skin map.
+            std::array<black::MuzzleTransform, Joints> Transforms; ///< Entries 0 through 24.
+        };
+
+        static_assert(offsetof(Palette, Transforms) == sizeof(black::MuzzleTransform));
+        std::array<foundry::GPointer<Palette>, Capacity> palettes = {}; ///< Two render poses per pistol user on the title heap.
 
         std::bitset<256> requested = {}; ///< Weapon resources requested in this mission.
 

@@ -111,17 +111,44 @@ namespace multiplayer::campaign
             partner->Carried.Weapon->Suppressed = suppressed;
         Flash(block.Muzzle, shot.Pellets.front().Direction, suppressed ? Quiet : effect, attached ? partner : nullptr);
 
-        if (!partner)
+        if (partner)
+            Report(*partner, shot.Type, entry, suppressed, GPointer<const Vector4>::Of(&block.Muzzle.Frame.Position));
+    }
+
+    void Combat::ReportLaunch(std::uint8_t slot, Launch::Kind kind, GPointer<const Vector4> position)
+    {
+        auto* partner = actors.Partner(slot);
+        const auto* database = WeaponDatabase::Get();
+        if (!partner || !database || !database->Table || kind == Launch::Kind::Hand)
             return;
-        const auto position = GPointer<const Vector4>::Of(&block.Muzzle.Frame.Position);
-        const auto weapon = partner->Carried.Weapon;
+
+        // A reliable launch can arrive after the shooter changed weapons.
+        // The launch type still identifies the sound, including the M16A2's grenade.
+        const auto name = kind == Launch::Kind::Rocket ? *ResourceKey::Encode("BG1_RPG") : *ResourceKey::Encode("BG1_GRL");
+        for (unsigned id = 0; id < database->Table->Count; ++id)
+        {
+            const auto* entry = database->Definition(id);
+            if (entry && entry->Name == name && entry->Optics)
+            {
+                Report(*partner, id, *entry, false, position);
+                return;
+            }
+        }
+    }
+
+    void Combat::Report(Character& partner, std::uint32_t id, const WeaponDefinition& entry, bool suppressed, GPointer<const Vector4> position)
+    {
+        const auto slot = PartnerSlot(partner.Object.Key);
+        if (slot >= Capacity || !partner.Brain)
+            return;
+        const auto weapon = partner.Carried.Weapon;
         const auto sound = weapon && weapon->Primary ? weapon->Primary->Sound : nullptr;
         if (sound && sound->Claimed && WeaponSound::Fire)
         {
             auto& bound = shooters[slot].Voice;
             if (bound.Name != entry.Name || bound.Sound != sound || bound.Definition != sound->Definition.GetAddress())
             {
-                Bind(sound, entry, partner->Brain->Type);
+                Bind(sound, entry, partner.Brain->Type);
                 bound = { sound, entry.Name, sound->Definition.GetAddress() };
             }
             if (sound->Definition)
@@ -133,12 +160,12 @@ namespace multiplayer::campaign
         auto* ai = AIManager::Get();
         if (!ai)
             return;
-        const auto noise = (*WeaponDatabase::NoiseClasses)[shot.Type];
+        const auto noise = (*WeaponDatabase::NoiseClasses)[id];
         // Hearing reads suppression back from the shooter during this call.
         const auto saved = weapon ? weapon->Suppressed : 0;
         if (weapon)
             weapon->Suppressed = suppressed;
-        AIManager::ReportShot(noise, GPointer<AIManager>::Of(ai), position, GPointer<Character>::Of(partner));
+        AIManager::ReportShot(noise, GPointer<AIManager>::Of(ai), position, GPointer<Character>::Of(&partner));
         if (weapon)
             weapon->Suppressed = saved;
     }

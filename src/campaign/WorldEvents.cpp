@@ -4,10 +4,10 @@ namespace multiplayer::campaign
 {
     using namespace black;
 
-    WorldEvents::WorldEvents(API& service, Actors& characters, const Combat& shots) :
+    WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots) :
         network(service),
         events(service),
-        projectiles(service, events, characters),
+        projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles),
         travel(service, events),
         life(service, travel),

@@ -383,7 +383,10 @@ namespace multiplayer::campaign
         if (!requested.test(weapon))
         {
             requested.set(weapon);
-            foundry::GetRuntime().GetMissionTools().GetWeapons().Require(name);
+            auto& supply = foundry::GetRuntime().GetMissionTools().GetWeapons();
+            supply.Require(name);
+            if (name == *black::ResourceKey::Encode("BG1_BNS"))
+                supply.Require(*black::ResourceKey::Encode("BG1_GRL"));
         }
         Character::SetWeaponModel(state.Body, name);
         state.Model = attachments->Weapon;

@@ -101,7 +101,11 @@ namespace multiplayer::campaign
             return;
         const auto block = foundry::GAllocator::Allocate(sizeof(Palette) * 2 + 15);
         if (block)
+        {
             palettes[slot] = GPointer<Palette>((block.GetAddress() + 15) & ~15u);
+            for (auto& frame : std::span(palettes[slot].Get(), 2))
+                frame.Unused = {};
+        }
     }
 
     void Actors::InstallView(foundry::HookGroup& hooks, const Life& life)
@@ -126,7 +130,7 @@ namespace multiplayer::campaign
             const auto buffer = animation.GetBuffer();
             if (!buffer)
                 return original(body, flags);
-            auto& pose = palettes[slot][*buffer];
+            auto& pose = palettes[slot][*buffer].Transforms;
             if (!PoseArm(*rig, pose))
                 return original(body, flags);
             RestorePalette restore{ animation.Current, std::exchange(animation.Current, GPointer<MuzzleTransform>::Of(pose.data())) };

@@ -3,6 +3,7 @@
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 
 namespace multiplayer::campaign
@@ -20,6 +21,12 @@ namespace multiplayer::campaign
         /// @param sample Latest local state.
         /// @param now Current time in milliseconds.
         void Update(const Player& sample, std::uint64_t now);
+
+        /// Play an accepted partner launch through the actor's positional voice.
+        /// @param slot Firing partner.
+        /// @param kind Native launch path.
+        /// @param position Aligned launch position retained in title memory.
+        void ReportLaunch(std::uint8_t slot, Launch::Kind kind, foundry::GPointer<const black::Vector4> position);
 
         /// @return Partner whose bullets are being simulated, otherwise Unassigned.
         std::uint8_t GetShooter() const noexcept
@@ -61,6 +68,13 @@ namespace multiplayer::campaign
         /// @param entry Local definition matched by name.
         /// @param block Reusable replay storage, including the aligned shot origin.
         void Announce(std::uint8_t slot, const Shot& shot, const black::WeaponDefinition& entry, Replay& block);
+
+        /// @param partner Validated partner body.
+        /// @param id Zero-based weapon number used by enemy hearing.
+        /// @param entry Matching local weapon definition.
+        /// @param suppressed Whether this shot used a suppressor.
+        /// @param position Weapon position in title memory.
+        void Report(black::Character& partner, std::uint32_t id, const black::WeaponDefinition& entry, bool suppressed, foundry::GPointer<const black::Vector4> position);
 
         /// @param block Current shot coordinates.
         /// @param reach Native distance to the first impact.

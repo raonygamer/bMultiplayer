@@ -17,6 +17,16 @@ def launch(shooter, observers, weapon, *, close=False):
     primary = weapon in ("BG1_GRL", "BG1_RPG")
     category = "rockets" if rocket else "launcher" if weapon else "hand"
     before = {c: c.probe("ordnance") for c in clients}
+    fire = {c: c.probe("gunfire") for c in clients}
+
+    def reports():
+        for client in clients:
+            after = client.probe("gunfire")
+            expected = int(client is not shooter and bool(weapon))
+            assert after["sounds"] - fire[client]["sounds"] == expected, (client.name, weapon, after)
+            expected_noise = expected if client.probe()["slot"] == 0 else 0
+            assert after["noises"] - fire[client]["noises"] == expected_noise, (client.name, weapon, after)
+
     if close:
         # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
         shooter.key("g", .34)
@@ -24,6 +34,7 @@ def launch(shooter, observers, weapon, *, close=False):
             c.wait(lambda: c.probe("ordnance")["detonated"] > before[c]["detonated"],
                    "detonate against the wall", 2)
         impact(clients, before, category)
+        reports()
         return
 
     seen = {}
@@ -58,6 +69,7 @@ def launch(shooter, observers, weapon, *, close=False):
         c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
         assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
     impact(clients, before, category)
+    reports()
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
 
 
@@ -462,6 +474,10 @@ def gunfire(host, guest, ally):
         print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)
 
 
+WEAPONS = ("PST", "GK1", "MGN", "SHG", "RM1", "SMG", "SM3", "MP1", "P90", "ASR",
+           "AK1", "M16", "BNS", "HVY", "SNR", "RPG", "GRL")
+
+
 def loadouts(host, guest):
     """Cross the mission's model dictionaries on a real weapon switch, then switch back."""
     def model():
@@ -472,8 +488,6 @@ def loadouts(host, guest):
         player = guest.call("mission").get("player", {})
         return player.get("weapon") == name and not player.get("switching", True)
 
-    names = ("PST", "GK1", "MGN", "SHG", "RM1", "SMG", "SM3", "MP1", "P90", "ASR",
-             "AK1", "M16", "BNS", "HVY", "SNR", "RPG", "GRL")
     models = {}
     initial = model()
     assert initial
@@ -481,7 +495,7 @@ def loadouts(host, guest):
     gx, _, gz = guest.probe()["position"][:3]
     host.look(math.atan2(gx - hx, gz - hz), -.14)
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-    for tag in names:
+    for tag in WEAPONS:
         name = "BG1_" + tag
         previous = model()
         rounds = 1 if tag in ("RPG", "GRL") else 10
@@ -505,3 +519,69 @@ def loadouts(host, guest):
         host.wait(grip, f"draw {name} with the correct support hand", 4)
         models[observed] = name
     print(f"Verified {len(models)} distinct third-person attachments", flush=True)
+
+
+def voices(host, guest, squad):
+    """Require a successful positional play on each weapon, including imported sound banks."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+
+    def actors():
+        return host.probe("actors")["actors"]
+
+    def partner():
+        return next(a for a in actors() if a["partner"] == 1)
+
+    def check(get, prior, name, count):
+        def played():
+            actor = get()
+            return actor if actor["audible"] - prior["audible"] >= count else None
+
+        result = host.wait(played, f"play {count} positional shots from {name}", 3)
+        assert result["held"] == result["voice_weapon"] == name and result["claimed"], result
+        assert result["sample"] and result["gain"] > 0, result
+        assert result["attempted"] - prior["attempted"] == result["audible"] - prior["audible"] == count, result
+
+    if not squad:
+        hx, _, hz = host.probe()["position"][:3]
+        gx, _, gz = guest.probe()["position"][:3]
+        host.look(math.atan2(gx - hx, gz - hz), -.15)
+        guest.look(math.remainder(host.call("mission")["camera"]["heading"] + 1.5, math.tau), .65)
+        for tag in WEAPONS:
+            name = "BG1_" + tag
+            rounds = 1 if tag in ("RPG", "GRL") else 10
+            assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+
+            def equipped():
+                player = guest.call("mission").get("player", {})
+                return (player.get("weapon") == name and not player.get("switching", True)
+                        and partner().get("held") == name and guest.probe()["animation"] == 0)
+
+            guest.wait(equipped, f"finish raising {name}", 8)
+            time.sleep(.45)
+            before = guest.probe()["rounds"]
+            prior = partner()
+            guest.key("Mouse1", .32)
+            time.sleep(.5)
+            fired = before - guest.probe()["rounds"]
+            assert fired > 0, (name, before, guest.probe()["rounds"])
+            check(partner, prior, name, fired)
+            print(f"Partner {name} played {fired} round(s)", flush=True)
+
+    actor = next(a for a in actors() if a["partner"] == 15 and (a["type"] < 36) == squad and a.get("held"))
+    key = actor["key"]
+
+    def npc():
+        return next(a for a in actors() if a["key"] == key)
+
+    # Use a nearby, stationary character. Keep AI firing decisions separate from voice selection.
+    x, y, z = host.probe()["position"][:3]
+    assert host.call("enemy", action="move", slot=actor["slot"], position=[x - 1.05, y, z + .5], heading=0)["ok"]
+    for tag in WEAPONS:
+        name = "BG1_" + tag
+        assert host.probe("arm", target=key, weapon=name)["armed"], name
+        time.sleep(.32)
+        prior = npc()
+        assert host.probe("report", target=key)["fired"], name
+        check(npc, prior, name, 1)
+        time.sleep(.55)
+    print(f"Verified {len(WEAPONS)} {'squad' if squad else 'enemy'} weapon voices", flush=True)
