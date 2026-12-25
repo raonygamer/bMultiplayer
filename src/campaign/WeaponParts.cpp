@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/WeaponParts.hpp>
 
+#include <multiplayer/campaign/WeaponClips.hpp>
+
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/ResourceKey.hpp>
 
@@ -52,6 +54,7 @@ namespace multiplayer::campaign
         // Both model tables can change with a replacement mesh. Match the
         // hierarchy and every detail strip before separating any triangles.
         using black::ResourceKey;
+        /// Joint numbers, closed magazine seats and matching mesh sections.
         constexpr Mapping Weapons[] = {
             { *ResourceKey::Encode("BG1_AK1"), 42, 31, { .0191f, .0053f, .2425f }, { { { 0x29938759, { { { 0, 1 }, { 48, 49 }, { 60, 63 }, { 66, 69 } } } }, { 0x2DDF4B71, { { { 64, 91 }, { 96, 103 } } } } } } },
             { *ResourceKey::Encode("BG1_ASR"), 43, 32, { .0193f, .0104f, .1968f }, { { { 0x81D2C318, { { { 62, 69 } } } }, { 0x67159B49, { { { 326, 345 } } } }, { 0xD59DE2FA, { { { 229, 234 }, { 308, 311 }, { 315, 316 }, { 320, 321 }, { 343, 356 } } } } } } },
@@ -89,6 +92,7 @@ namespace multiplayer::campaign
     /// buffers, selection masks and level-of-detail thresholds are borrowed.
     struct WeaponParts::Geometry
     {
+        /// A draw using a subset of the stage model's indices.
         struct Part
         {
             black::PickupModel Model;                 ///< Copy of the dictionary entry.
@@ -195,27 +199,47 @@ namespace multiplayer::campaign
         }
     };
 
+    unsigned WeaponParts::Bone(std::uint64_t key) noexcept
+    {
+        const auto* mapping = Find(key);
+        return mapping ? mapping->Bone : 0;
+    }
+
     Joint WeaponParts::Sample(std::uint64_t key, const black::WeaponRig& rig, Vector wrist, const black::MuzzleTransform& support) noexcept
     {
         const auto* map = Find(key);
         if (!map || !rig.Palette || !rig.Muzzle || !rig.Palette->Current || rig.Palette->Count != static_cast<std::int16_t>(map->Count))
             return {};
         const auto& root = rig.Muzzle->Local;
-        const Joint gun{ XYZ(root.Right), XYZ(root.Up), XYZ(root.Forward) };
-        const auto& clip = rig.Palette->Current[map->Bone];
+        const auto& part = rig.Palette->Current[map->Bone];
+        const ClipPose frame{
+            { XYZ(root.Right), XYZ(root.Up), XYZ(root.Forward), wrist },
+            { XYZ(support.Right), XYZ(support.Up), XYZ(support.Forward), XYZ(support.Position) },
+            { XYZ(part.Right), XYZ(part.Up), XYZ(part.Forward), XYZ(part.Position) }
+        };
+        return Sample(key, frame, rig.Palette->Sampled);
+    }
+
+    Joint WeaponParts::Sample(std::uint64_t key, const ClipPose& frame, float phase) noexcept
+    {
+        const auto* map = Find(key);
+        if (!map)
+            return {};
+        const auto& gun = frame.Gun;
+        const auto& clip = frame.Magazine;
+        const auto& wrist = gun.Position;
         Vector delta{};
         for (unsigned i = 0; i < 3; ++i)
             delta[i] = clip.Position[i] - wrist[i];
         // Rotate around the animated locator, not around the weapon's
         // pivot. The joint axes match the barrel when the latch closes.
-        Joint relative{ gun.Inverse(XYZ(clip.Right)), gun.Inverse(XYZ(clip.Up)), gun.Inverse(XYZ(clip.Forward)), gun.Inverse(delta) };
+        Joint relative{ gun.Inverse(clip.Right), gun.Inverse(clip.Up), gun.Inverse(clip.Forward), gun.Inverse(delta) };
         if (map->Detail.front().Grip.front())
         {
             // The pistol clip reuses one locator. Outside the view it jumps
             // from the ejected magazine to the spare. Follow the replacement
             // in the hand until the two locators meet during insertion.
             const bool glock = key == *ResourceKey::Encode("BG1_GK1");
-            const auto phase = rig.Palette->Sampled;
             if (phase < (glock ? 37.f : 13.f) || phase > (glock ? 75.f : 87.f))
                 return {};
             // Both pistol magazine joints face backward at rest.
@@ -227,11 +251,19 @@ namespace multiplayer::campaign
             if (phase < (glock ? 55.f : 26.f))
             {
                 constexpr Joint Insert{ { 0, 0, -1 }, { 0, -1, 0 }, { -1, 0, 0 }, { -.071f, -.067f, .022f } };
-                const Joint hand{ XYZ(support.Right), XYZ(support.Up), XYZ(support.Forward), XYZ(support.Position) };
-                auto spare = hand.Transform(Insert);
+                auto spare = frame.Support.Transform(Insert);
                 for (unsigned i = 0; i < 3; ++i)
                     spare.Position[i] -= wrist[i];
                 relative = { gun.Inverse(spare.Right), gun.Inverse(spare.Up), gun.Inverse(spare.Forward), gun.Inverse(spare.Position) };
+            }
+            // The soldier's knuckles extend beyond the first-person wrist.
+            // Carry the base in the palm until the magazine enters the well.
+            if (glock)
+            {
+                const auto weight = std::clamp((69.f - phase) / 12.f, 0.f, 1.f);
+                const auto offset = gun.Inverse(frame.Support.Rotate({ -.044f, .017f, 0 }));
+                for (unsigned i = 0; i < 3; ++i)
+                    relative.Position[i] += weight * offset[i];
             }
         }
         const auto seat = relative.Rotate(map->Seat);

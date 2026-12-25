@@ -24,10 +24,9 @@ namespace multiplayer::campaign
             };
             if (orthogonal(frame.Right, 0) && orthogonal(frame.Up, 1) && orthogonal(frame.Forward, 2))
                 return frame;
-            constexpr float Radians = std::numbers::pi_v<float> / 180.f;
-            const float x = std::sin(player.Yaw * Radians), z = std::cos(player.Yaw * Radians);
-            const float y = std::sin(player.Pitch * Radians), horizontal = std::cos(player.Pitch * Radians);
-            return { { z, 0, -x }, { -x * y, horizontal, -z * y }, { x * horizontal, y, z * horizontal }, frame.Position };
+            auto fallback = Joint::View(player.Yaw, player.Pitch);
+            fallback.Position = frame.Position;
+            return fallback;
         }
 
         /// @param first Previous sample.
@@ -48,6 +47,30 @@ namespace multiplayer::campaign
             if (result.Speed > .001f)
                 result.Direction = { x / result.Speed, 0, z / result.Speed };
             return result;
+        }
+
+        /// @param previous Gait used by the previous draw.
+        /// @param pose New interpolated pose. Only locomotion is filtered.
+        /// @param step Time since the last update in milliseconds.
+        void Stride(const PlayerFrame& previous, PlayerFrame& pose, std::uint64_t step) noexcept
+        {
+            // Movement is derived from displacement. On stopping, capsule
+            // corrections of a few centimetres can flip the selected stride
+            // through 180 degrees in one frame. Brake through neutral without
+            // moving the hit capsule or delaying the sight line.
+            float x = previous.Speed * previous.Direction[0];
+            float z = previous.Speed * previous.Direction[2];
+            const float along = x * pose.Direction[0] + z * pose.Direction[2];
+            const auto speed = pose.Speed < .2f || (along < 0.f && pose.Speed < .8f) ? 0.f : pose.Speed;
+            const auto dx = speed * pose.Direction[0] - x;
+            const auto dz = speed * pose.Direction[2] - z;
+            const auto change = std::sqrt(dx * dx + dz * dz);
+            const auto limit = static_cast<float>(step) * .045f;
+            const auto scale = change > limit ? limit / change : 1.f;
+            x += dx * scale;
+            z += dz * scale;
+            pose.Speed = std::sqrt(x * x + z * z);
+            pose.Direction = pose.Speed > .001f ? Vector{ x / pose.Speed, 0, z / pose.Speed } : Vector{};
         }
     }
 
@@ -82,11 +105,15 @@ namespace multiplayer::campaign
             unit = player.Unit;
         }
         const auto elapsed = now - received;
-        frame = elapsed < duration ? Blend(from, to, static_cast<float>(elapsed) / duration) : to;
-        if (elapsed > 150)
+        auto next = elapsed < duration ? Blend(from, to, static_cast<float>(elapsed) / duration) : to;
+        if (elapsed > 150 || !player.Playing || player.Down || player.Joining)
         {
-            frame.Speed = 0;
-            frame.Direction = {};
+            next.Speed = 0;
+            next.Direction = {};
         }
+        else if (duration && now - sampled < 150)
+            Stride(frame, next, now - sampled);
+        sampled = now;
+        frame = next;
     }
 }

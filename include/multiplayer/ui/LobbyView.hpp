@@ -81,7 +81,7 @@ namespace multiplayer::ui
         std::size_t GetPosition(foundry::ui::scene::Point point) const;
 
     private:
-        using NodeID = foundry::ui::scene::NodeID;
+        using NodeID = foundry::ui::scene::NodeID; ///< Handle of a lobby scene element.
 
         /// One item in the menu or status list.
         struct Line

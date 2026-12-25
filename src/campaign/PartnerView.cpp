@@ -381,22 +381,89 @@ namespace multiplayer::campaign
         }
     }
 
+    void Actors::PrepareSoldier(const Character& body, std::size_t index)
+    {
+        const auto held = body.Carried.Weapon;
+        if (index >= soldiers.size() || !held || !held->Definition || held->ID >= parts.size() - 1)
+            return;
+        const auto key = held->Definition->Name;
+        if (!IsSidearm(key) && !library.Find(held->ID, key))
+            return;
+        PrepareGrip(Capacity + index);
+        if (body.Attachments)
+            parts[held->ID + 1].Prepare(key, body.Attachments->Weapon);
+    }
+
+    void Actors::Discharge(const Character& body, float time, float interval)
+    {
+        const auto held = body.Carried.Weapon;
+        if (!active || !body.Brain || body.Brain->Index >= soldiers.size() || IsPartner(body.Object.Key) ||
+            !held || !held->Definition || !held->Primary || !(interval > 0.f))
+            return;
+        auto& motion = soldiers[body.Brain->Index];
+        motion.Bind(body.Object.Key, held->Definition->Name, time);
+        motion.Fire(time, interval, held->Primary->Rounds);
+    }
+
     bool Actors::ApplyArms(black::WeaponRig& rig, std::size_t slot)
     {
         const auto body = rig.Owner;
-        if (slot >= Capacity || !body || !rig.Bones || !rig.Palette || rig.Palette->Count != Joints || !palettes[slot] || !body->Carried.Weapon ||
-            body->LifeState != Character::Alive || partners[slot].Body != body || !partners[slot].Model)
+        if (slot >= palettes.size() || !body || !rig.Bones || !rig.Palette || rig.Palette->Count != Joints || !palettes[slot] ||
+            !body->Carried.Weapon || !body->Carried.Weapon->Definition || body->LifeState != Character::Alive)
             return false;
-        const auto* player = network.GetPlayer(static_cast<std::uint8_t>(slot));
         const auto buffer = rig.Palette->GetBuffer();
-        ArmPose arms;
-        if (!buffer || !player || player->Weapon != partners[slot].Weapon || !partners[slot].Arms.Read(lastUpdate, arms))
+        if (!buffer)
             return false;
-        const auto& camera = partners[slot].Movement.GetFrame().View;
+        const auto held = body->Carried.Weapon;
+        const auto key = held->Definition->Name;
+        Joint camera;
+        ArmPose arms;
+        SupportPath* path = nullptr;
+        if (slot < Capacity)
+        {
+            auto& partner = partners[slot];
+            const auto* player = network.GetPlayer(static_cast<std::uint8_t>(slot));
+            if (partner.Body != body || !partner.Model || !player || player->Weapon != partner.Weapon || !partner.Arms.Read(lastUpdate, arms))
+                return false;
+            camera = partner.Movement.GetFrame().View;
+            path = &partner.Reach;
+        }
+        else
+        {
+            const auto brain = body->Brain;
+            const auto* world = black::World::Get();
+            const auto* clips = library.Find(held->ID, key);
+            if (!world || !clips || !brain || !brain->IsRunning() || brain->Body != body || brain->Remove || !body->Attachments ||
+                !body->Attachments->Weapon || body->Hit || brain->Melee || brain->Throw || held->State >= 0x1B ||
+                body->FireRequest == black::AnimationRequest::Throw || body->FireRequest == black::AnimationRequest::Strike ||
+                body->FireRequest == black::AnimationRequest::Hit)
+                return false;
+            const float time = world->Timer.Time;
+            auto& motion = soldiers[slot - Capacity];
+            motion.Bind(body->Object.Key, key, time);
+            const bool reload = held->State == 4 || body->FireRequest == black::AnimationRequest::Reload;
+            const bool aim = held->Aiming || brain->Fire || held->State == 1;
+            ClipPose frame;
+            float phase;
+            arms = motion.Sample(*clips, time, reload, aim, held->Primary ? held->Primary->Rounds : 0, phase, frame);
+            if (arms.Action == Player::Reloading)
+                arms.Magazine = WeaponParts::Sample(key, frame, phase);
+            const auto& angles = brain->Angles;
+            if (!(std::abs(angles[1]) <= 720.f && std::abs(angles[2]) <= 720.f && std::abs(angles[3]) <= 100.f))
+                return false;
+            auto sightLine = XYZ(held->Aim);
+            if (sightLine != Vector{})
+            {
+                for (unsigned i = 0; i < 3; ++i)
+                    sightLine[i] -= body->Position[i];
+                sightLine[1] -= body->Crouch ? 1.05f : 1.5f;
+            }
+            camera = motion.Sight(time, angles, sightLine, arms.Aiming);
+            path = &motion.Reach;
+        }
         const auto view = RelativeView(*body, camera.Right, camera.Up, camera.Forward);
         auto& pose = palettes[slot][*buffer].Transforms;
-        const auto definition = body->Carried.Weapon->Definition;
-        if (!definition || !Retarget(partners[slot].Reach, lastUpdate, definition->Name, partners[slot].Sidearm, rig, pose, arms, view))
+        if (!Retarget(*path, lastUpdate, key, IsSidearm(key), rig, pose, arms, view))
             return false;
         magazines[slot] = arms.Magazine;
         prepared[slot] = rig.Palette->Current;
@@ -412,9 +479,14 @@ namespace multiplayer::campaign
             {
                 if (!active || !rig || !rig->Owner || !rig->Weapon || rig->Owner->Rig != rig)
                     return original(rig);
-                const auto slot = PartnerSlot(rig->Owner->Object.Key);
+                std::size_t slot = PartnerSlot(rig->Owner->Object.Key);
                 if (slot >= Capacity)
-                    return original(rig);
+                {
+                    const auto brain = rig->Owner->Brain;
+                    if (!brain || brain->Index >= soldiers.size() || rig->Owner->Type == Character::Player)
+                        return original(rig);
+                    slot = Capacity + brain->Index;
+                }
                 prepared[slot] = nullptr;
                 const auto saved = rig->Weapon->Local;
                 if (!ApplyArms(*rig, slot))
@@ -451,7 +523,7 @@ namespace multiplayer::campaign
                     return original(body, flags);
                 slot = Capacity + body->Brain->Index;
                 const auto held = body->Carried.Weapon;
-                if (!palettes[slot] || !body->Brain->IsRunning() || body->Brain->Body != body || !held || !held->Definition || !IsSidearm(held->Definition->Name))
+                if (!palettes[slot] || !body->Brain->IsRunning() || body->Brain->Body != body || !held || !held->Definition || held->ID >= parts.size() - 1)
                     return original(body, flags);
             }
             if (!palettes[slot] || body->LifeState != Character::Alive)
@@ -464,14 +536,16 @@ namespace multiplayer::campaign
             if (!buffer)
                 return original(body, flags);
             auto& pose = palettes[slot][*buffer].Transforms;
-            if ((slot >= Capacity || prepared[slot] != animation.Current) && ((slot < Capacity && !partners[slot].Sidearm) || !PoseArm(*rig, pose)))
+            const bool sidearm = slot < Capacity ? partners[slot].Sidearm : IsSidearm(body->Carried.Weapon->Definition->Name);
+            if (prepared[slot] != animation.Current && (!sidearm || !PoseArm(*rig, pose)))
                 return original(body, flags);
             RestorePalette restore{ animation.Current, std::exchange(animation.Current, GPointer<MuzzleTransform>::Of(pose.data())) };
-            if (slot < Capacity && prepared[slot] == restore.Saved && body->Attachments)
+            if (prepared[slot] == restore.Saved && body->Attachments)
             {
                 const auto free = std::ranges::find(body->Accessories, nullptr);
                 auto& split = palettes[slot][*buffer].Split;
-                if (free != body->Accessories.end() && parts[partners[slot].Weapon].Place(*body->Attachments, magazines[slot], split))
+                const auto weapon = slot < Capacity ? partners[slot].Weapon : body->Carried.Weapon->ID + 1;
+                if (free != body->Accessories.end() && parts[weapon].Place(*body->Attachments, magazines[slot], split))
                 {
                     // BLACK queues the mesh pointers and the two world frames
                     // in Character::Submit. No other update sees extra equipment.

@@ -113,6 +113,63 @@ def enemies(client):
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
 
 
+def soldier(host, guest):
+    """Follow an AI weapon change, fire and full magazine exchange at both actual draws."""
+    guest.wait(lambda: enemies(host) and enemies(host).keys() == enemies(guest).keys(),
+               "share the Veblensk patrol", 14)
+    actors = enemies(host)
+    target = max(actors, key=lambda key: actors[key]["position"][2])
+    slot = actors[target]["slot"]
+    x, y, z = guest.probe()["position"][:3]
+    partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    for peer in (host, guest):
+        peer.look(0, -.05)
+    assert host.call("enemy", action="move", slot=slot, position=[x, y, z + 4], heading=math.pi)["ok"]
+
+    def draw(peer):
+        return next((a for a in peer.probe("actors", joints=True)["actors"] if a["key"] == target), {})
+
+    for peer in (host, guest):
+        peer.wait(lambda: draw(peer).get("posed"), "retarget the patrol rifle", 10)
+    assert host.probe("arm", target=target, weapon="BG1_GK1")["armed"]
+    for peer in (host, guest):
+        peer.wait(lambda: draw(peer).get("drawn") == "BG1_GK1", "submit the new sidearm", 10)
+    assert host.call("enemy", action="target", slot=slot, target=partner["slot"])["ok"]
+
+    def exchange(peer):
+        previous = 0
+        fired = detached = 0
+        farthest = 0.
+        seated = False
+        start = time.monotonic()
+        while time.monotonic() - start < 30:
+            frame = draw(peer)
+            if not frame.get("draw") or frame["draw"] == previous:
+                continue
+            previous = frame["draw"]
+            assert frame["drawn"] == "BG1_GK1" and frame["posed"]
+            if not frame.get("pellets"):
+                continue
+            if "magazine" in frame:
+                farthest = max(farthest, frame["grip"])
+                detached += 1
+                fired = frame["pellets"]
+            elif detached and frame["grip"] < .18:
+                seated = True
+                if frame["pellets"] > fired:
+                    break
+        assert detached >= 2 and farthest > .24 and seated and frame.get("pellets", 0) > fired, (
+            peer.name, detached, farthest, seated, fired, frame.get("pellets"))
+        print(peer.name, "AI reloaded, fired again and held the new pistol with both hands",
+              detached, "detached draws, maximum reach", round(farthest, 3))
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        other = pool.submit(exchange, guest)
+        exchange(host)
+        other.result()
+
+
 def explosives(host, guest, link=None, *, debris=False):
     """Only the firing player gets credit, even when the host reuses a guest rocket's slot."""
     guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),

@@ -40,6 +40,8 @@ The host runs AI. A guest holds its last enemy positions if the host pauses or c
 
 Each game reserves seven additional controllers, behaviours and collision registrations for the other players. All sixteen mission AI slots remain available. BLACK still constructs the characters, registers them with the solver and processes their collisions. Leaving the room returns the original living list. On a build without the required sites, partners borrow spare slots and give them back to mission spawns. Squad bodies are excluded from enemy searches even in missions with only hostile models.
 
+Partners send their camera and first-person wrist poses. Each machine places the hands on the world weapon and solves the soldier’s elbows locally. The leg animation keeps its strafe direction while the gun follows the sights. Enemy and squad actions use first-person firing and reload tracks read from the local disc. A missing track keeps the native animation. Hit reactions, melee and grenade throws stay under BLACK’s control.
+
 Primary bullets use the original spread and the receiving game's own weapon definitions. Remote shots use the partner’s voice and the gun’s animated muzzle for flashes and tracers. Hit detection keeps the original pellet paths. Enemy hearing runs on the host. On a counted magazine the guest stops firing at the host's remaining round count. The host sends confirmed deaths back through BLACK's native death handler. The firing player gets kill credit, including the original category for melee, headshots and explosions. When BLACK reuses a spawn, a late death or melee request only affects its original occupant.
 
 Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. Health and ammunition stay local.
@@ -114,6 +116,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
+| `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## SDK

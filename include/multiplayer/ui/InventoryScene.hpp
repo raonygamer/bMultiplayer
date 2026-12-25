@@ -24,9 +24,9 @@ namespace multiplayer::ui
         std::optional<campaign::Item> TakeDrop() noexcept;
 
     private:
-        using NodeID = foundry::ui::scene::NodeID;
-        static constexpr std::size_t Columns = 3; ///< Slots per row.
-        static constexpr std::size_t Lines = 2;   ///< Rows visible at once.
+        using NodeID = foundry::ui::scene::NodeID; ///< Handle of an inventory scene element.
+        static constexpr std::size_t Columns = 3;  ///< Slots per row.
+        static constexpr std::size_t Lines = 2;    ///< Rows visible at once.
 
         /// Components of one item slot.
         struct Card

@@ -8,6 +8,8 @@
 
 namespace multiplayer::campaign
 {
+    struct ClipPose;
+
     /// Held gun and detachable magazine. The native renderer retains the
     /// mesh descriptors and world frame on its own frame list.
     class WeaponParts
@@ -27,6 +29,16 @@ namespace multiplayer::campaign
         /// @param support Support hand before the weapon offset is applied.
         /// @return Motion relative to the seated magazine, or identity.
         static Joint Sample(std::uint64_t key, const black::WeaponRig& rig, Vector wrist, const black::MuzzleTransform& support) noexcept;
+
+        /// @param key Equipped weapon key.
+        /// @return Palette index of the detachable part, zero when fixed.
+        static unsigned Bone(std::uint64_t key) noexcept;
+
+        /// @param key Equipped weapon key.
+        /// @param frame Hands and magazine from the same source key.
+        /// @param phase Reload time in 60 Hz ticks.
+        /// @return Magazine transform relative to its seat on the world model.
+        static Joint Sample(std::uint64_t key, const ClipPose& frame, float phase) noexcept;
 
         /// @param key Equipped weapon key.
         /// @param model Resolved attachment obtained from the game.

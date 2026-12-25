@@ -18,7 +18,7 @@ namespace multiplayer::ui
         using black::MenuInput;
         using foundry::interface::MenuTiming;
         using foundry::ui::scene::MenuAction;
-        using Sound = FrontEnd::Sound;
+        using Sound = FrontEnd::Sound; ///< Native front-end navigation cue.
 
         constexpr std::array<std::uint8_t, 4> Categories = { ServerRules::Weapons, ServerRules::Ammo, ServerRules::Health, ServerRules::Attachments }; ///< Individual pickup rows.
         constexpr std::array<const char*, 3> Modes = { "CAMPAIGN", "OFF", "ON" };                                                                      ///< Reward overrides in wire order.

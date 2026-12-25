@@ -417,9 +417,17 @@ namespace multiplayer::tests
                             sample["requests"] = gestures[partner].Count;
                         }
                         sample["aim"] = weapon->Aim;
-                        if (partner < Capacity && grips[partner].Weapon)
+                        if (brain.Index < shots.size() && shots[brain.Index].Owner == id)
                         {
-                            const auto& draw = grips[partner];
+                            sample["pellets"] = shots[brain.Index].Sequence;
+                            sample["trajectory"] = shots[brain.Index].Direction;
+                        }
+                        const auto slot = partner < Capacity ? static_cast<std::size_t>(partner) : Capacity + brain.Index;
+                        sample["wait"] = weapon->Wait;
+                        if (slot < grips.size() && weapon->Definition && grips[slot].Weapon == weapon->Definition->Name && grips[slot].Owner == id)
+                        {
+                            const auto& draw = grips[slot];
+                            sample["draw"] = draw.Sequence;
                             sample["drawn"] = ResourceKey::Decode(draw.Weapon);
                             sample["grip"] = draw.Distance;
                             sample["posed"] = draw.Modified;
@@ -560,10 +568,33 @@ namespace multiplayer::tests
                 ++blasts;
             original(score);
         });
+        // FireMode::Fire uses an instant trace for AI and the travelling
+        // bullet pool for players. Here EBX still owns the mode and the
+        // direction at ESP+0x40 already includes the pellet's spread.
+        constexpr foundry::game::CodeSite Trace[] = { { { 0x001DC00D }, "F3 0F 10 44 24 1C 0F 28 4C 24 40 0F 28 5C 24 30" } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "shot direction", Trace))
+            hooks.HookInstruction(Trace[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                using bjit::guest::Register;
+                const GPointer<const FireMode> gun(cpu.GetRegister(Register::EBX));
+                const auto body = gun && gun->Weapon ? gun->Weapon->Owner : nullptr;
+                if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < shots.size())
+                {
+                    const GPointer<const ShotTrace> trace(cpu.GetRegister(Register::ESP));
+                    auto& shot = shots[body->Brain->Index];
+                    shot.Owner = body->Object.ID();
+                    ++shot.Sequence;
+                    shot.Direction = trace->Direction;
+                }
+            });
         hooks.HookFunction(Character::Submit, [this](auto& original, GPointer<Character> body, std::uint32_t flags)
         {
-            const auto slot = body ? PartnerSlot(body->Object.Key) : Unassigned;
-            if (slot < Capacity && body->Carried.Weapon && body->Carried.Weapon->Definition && body->Rig && body->Rig->Bones && body->Rig->Palette)
+            if (!body)
+                return original(body, flags);
+            std::size_t slot = PartnerSlot(body->Object.Key);
+            if (slot >= Capacity && body->Brain)
+                slot = Capacity + body->Brain->Index;
+            if (slot < grips.size() && body->Carried.Weapon && body->Carried.Weapon->Definition && body->Rig && body->Rig->Bones && body->Rig->Palette)
             {
                 const auto& pose = *body->Rig->Palette;
                 const auto joints = body->Rig->Bones->Joints;
@@ -576,6 +607,8 @@ namespace multiplayer::tests
                     const auto& left = pose.Current[joints[WeaponBones::LeftWrist]].Position;
                     const auto& right = pose.Current[joints[WeaponBones::RightWrist]].Position;
                     auto& draw = grips[slot];
+                    draw.Owner = body->Object.ID();
+                    ++draw.Sequence;
                     draw.Weapon = body->Carried.Weapon->Definition->Name;
                     draw.Distance = std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
                     draw.Modified = !pose.GetBuffer();

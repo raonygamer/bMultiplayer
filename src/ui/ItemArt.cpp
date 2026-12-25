@@ -69,7 +69,9 @@ namespace multiplayer::ui
         /// Screen-space vertex after the icon's orthographic projection.
         struct Vertex
         {
-            float X, Y, Z;           ///< Screen coordinates and depth.
+            float X;                 ///< Horizontal screen coordinate.
+            float Y;                 ///< Vertical screen coordinate.
+            float Z;                 ///< Projected depth.
             float Light;             ///< Key and rim lighting.
             std::array<float, 2> UV; ///< Coordinates in the source diffuse map.
         };
@@ -93,7 +95,8 @@ namespace multiplayer::ui
         /// Decoded once during icon creation. The pickup assets use DXT with specularity in alpha.
         struct Diffuse
         {
-            unsigned Columns = 0, Lines = 0;   ///< Dimensions of the most detailed mip.
+            unsigned Columns = 0;              ///< Width of the most detailed mip.
+            unsigned Lines = 0;                ///< Height of the most detailed mip.
             std::vector<std::uint32_t> Pixels; ///< BGRA texels in linear order.
 
             /// @param model Borrowed pickup geometry and textures.
@@ -141,6 +144,7 @@ namespace multiplayer::ui
         /// Temporary supersampled depth and lighting. No graphics API or frames in flight are accessed.
         struct Surface
         {
+            /// Nearest covered point of one supersampled texel.
             struct Sample
             {
                 float Depth = -std::numeric_limits<float>::max(); ///< Closest surface.

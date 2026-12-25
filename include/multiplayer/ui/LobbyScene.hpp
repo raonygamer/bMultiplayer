@@ -42,7 +42,7 @@ namespace multiplayer::ui
         bool IsPlayedOut() const override;
 
     private:
-        using Field = EndpointEntry::Field;
+        using Field = EndpointEntry::Field; ///< Editable part of the server endpoint.
 
         /// @param time Native frame time.
         /// @param input Pointer and text entry.

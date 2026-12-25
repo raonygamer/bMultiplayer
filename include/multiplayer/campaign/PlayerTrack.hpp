@@ -39,6 +39,7 @@ namespace multiplayer::campaign
         PlayerFrame frame;          ///< Pose evaluated for the current title tick.
         PlayerFrame from;           ///< Initial pose, kept until the next packet.
         PlayerFrame to;             ///< Most recent network target.
+        std::uint64_t sampled = 0;  ///< Previous local gait tick.
         std::uint64_t received = 0; ///< Local arrival time of the target.
         std::uint32_t identity = 0; ///< Source session ID.
         std::uint8_t load = 0;      ///< Current load generation.

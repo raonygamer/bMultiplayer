@@ -150,6 +150,22 @@ namespace multiplayer::campaign
                 return original(rig, request);
             if (request->Kind == black::AnimationRequest::Hit && network.GetRoom().Mode == Role::Host)
                 Record(*rig, *request);
+            if (request->Kind == black::AnimationRequest::Reload && rig->Owner && rig->Owner->Type != Character::Player)
+            {
+                const auto& body = *rig->Owner;
+                const auto held = body.Carried.Weapon;
+                const auto* world = World::Get();
+                if (world && body.Brain && body.Brain->Index < soldiers.size() && !IsPartner(body.Object.Key) && held && held->Definition)
+                {
+                    const auto key = held->Definition->Name;
+                    if (const auto* source = library.Find(held->ID, key))
+                    {
+                        auto& motion = soldiers[body.Brain->Index];
+                        motion.Bind(body.Object.Key, key, world->Timer.Time);
+                        motion.Reload(*source, world->Timer.Time);
+                    }
+                }
+            }
             // The weapon simulation finished at 0x1F08AD. Substitute only
             // the pose, leaving damage, ammunition and projectiles to the
             // corresponding network handlers.
@@ -526,6 +542,8 @@ namespace multiplayer::campaign
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = black::Game::Get();
         const auto room = network.GetRoom();
+        if (room.Mode == Role::Host || room.Mode == Role::Guest)
+            library.Start();
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
             authority = 0;
@@ -551,6 +569,8 @@ namespace multiplayer::campaign
             controls = {};
             retired = {};
             wounds = {};
+            soldiers = {};
+            prepared.fill(nullptr);
             nextGeneration = 0;
             requested.reset();
             for (auto& part : parts)

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace multiplayer::campaign
 {
@@ -112,6 +113,14 @@ namespace multiplayer::campaign
         rotation.Position = frame.Position;
         frame = rotation;
         return true;
+    }
+
+    Joint Joint::View(float yaw, float pitch) noexcept
+    {
+        constexpr float Radians = std::numbers::pi_v<float> / 180.f;
+        const float x = std::sin(yaw * Radians), z = std::cos(yaw * Radians);
+        const float y = std::sin(pitch * Radians), horizontal = std::cos(pitch * Radians);
+        return { { z, 0, -x }, { -x * y, horizontal, -z * y }, { x * horizontal, y, z * horizontal } };
     }
 
     Vector Joint::Rotate(Vector local) const noexcept

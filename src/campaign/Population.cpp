@@ -54,8 +54,7 @@ namespace multiplayer::campaign
                 continue;
             equipment.Characters[armed++] = { sample.Key, sample.Hit.Generation(), held->ID, held->Suppressed != 0,
                                               held->State == 4 || actor.FireRequest == black::AnimationRequest::Reload };
-            if (IsSidearm(held->Definition->Name))
-                PrepareGrip(Capacity + brain.Index);
+            PrepareSoldier(actor, brain.Index);
         }
         network.Publish(protocol::LoadoutChannel, equipment.Encode(armed));
         // A zero key makes an empty population distinct from a lost datagram.
@@ -270,8 +269,8 @@ namespace multiplayer::campaign
         }
         if (!control.Reloading)
             control.Reloaded = false;
-        if (held && held->Definition && IsSidearm(held->Definition->Name))
-            PrepareGrip(Capacity + brain->Index);
+        if (held && held->Definition)
+            PrepareSoldier(*brain->Body, brain->Index);
     }
 
     void Actors::Receive(black::World& world, std::uint64_t now)

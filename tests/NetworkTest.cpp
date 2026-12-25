@@ -103,7 +103,22 @@ namespace
         sample.Feet[0] = 11.f;
         track.Update(sample, 210, 210, 6);
         REQUIRE(frame.Feet[0] == 11.f);
-        track.Update(sample, 210, 400, 6);
+        sample.Feet[2] = .018f;
+        sample.Speed = .56f;
+        sample.Movement = { 0, 0, 1 };
+        track.Update(sample, 242, 242, 6);
+        track.Update(sample, 242, 274, 6);
+        REQUIRE(frame.Feet[2] == .018f && frame.Speed < 4.f && frame.Direction[2] < 0.f);
+        track.Update(sample, 242, 274, 6);
+        REQUIRE(frame.Direction[2] < 0.f);
+        sample.Speed = 0.f;
+        track.Update(sample, 275, 315, 6);
+        track.Update(sample, 275, 354, 6);
+        REQUIRE(frame.Speed == 0.f);
+        sample.Speed = 4.5f;
+        track.Update(sample, 355, 390, 6);
+        REQUIRE(frame.Direction[2] > 0.f && frame.Speed > 0.f);
+        track.Update(sample, 355, 520, 6);
         REQUIRE(frame.Speed == 0.f);
     }
 

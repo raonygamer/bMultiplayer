@@ -8,6 +8,8 @@
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PartnerPool.hpp>
 #include <multiplayer/campaign/PlayerTrack.hpp>
+#include <multiplayer/campaign/SoldierMotion.hpp>
+#include <multiplayer/campaign/WeaponLibrary.hpp>
 #include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -100,6 +102,11 @@ namespace multiplayer::campaign
             return suspended && lastUpdate - lastReceived >= 1000 && IsFollowing();
         }
 
+        /// @param body Actual shooter in the current world.
+        /// @param time Simulation time of the discharge.
+        /// @param interval Current fire mode's interval in seconds.
+        void Discharge(const black::Character& body, float time, float interval);
+
         /// @param body Native victim of a hit.
         /// @return True for a partner or an AI whose damage belongs to the host.
         bool IsRemote(const black::Character& body) const noexcept;
@@ -125,6 +132,10 @@ namespace multiplayer::campaign
         /// @param slot Partner or offset NPC index.
         /// @return True for a successfully mapped attachment and skin.
         bool ApplyArms(black::WeaponRig& rig, std::size_t slot);
+
+        /// @param body AI actor with a live controller.
+        /// @param index Brain slot.
+        void PrepareSoldier(const black::Character& body, std::size_t index);
 
         /// @param weapon Held model key.
         /// @return Whether the model uses the two-handed pistol grip.
@@ -220,8 +231,10 @@ namespace multiplayer::campaign
         std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per soldier on the title heap.
 
         std::array<foundry::GPointer<black::MuzzleTransform>, Capacity + protocol::NPCCount> prepared{}; ///< Matching skin buffer for the updated weapon socket.
+        WeaponLibrary library;                                                                           ///< Native first-person actions from the mounted game.
         std::array<WeaponParts, 256> parts{};                                                            ///< Per-weapon stage geometry shared between soldiers.
-        std::array<Joint, Capacity> magazines{};                                                         ///< Animated magazine transforms at the current weapon sample.
+        std::array<SoldierMotion, protocol::NPCCount> soldiers{};                                        ///< Same time base as the title weapon simulation.
+        std::array<Joint, Capacity + protocol::NPCCount> magazines{};                                    ///< Animated magazine transforms at the current weapon sample.
         std::bitset<256> requested = {};                                                                 ///< Weapon resources requested in this mission.
 
         /// Host animation state indexed by brain slot. Keys change on slot reuse.

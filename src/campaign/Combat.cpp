@@ -55,6 +55,8 @@ namespace multiplayer::campaign
         {
             auto* world = enabled ? World::Get() : nullptr;
             const auto weapon = gun ? gun->Weapon : nullptr;
+            if (world && weapon && weapon->Owner && weapon->Owner.Get() != &world->Local && source == Unassigned && gun->Data)
+                actors.Discharge(*weapon->Owner, world->Timer.Time, gun->Data->ShotInterval);
             if (!world || !weapon || !weapon->Definition || weapon->Owner.Get() != &world->Local || source != Unassigned || capturing)
                 return original(gun);
             pending.Time = clock;

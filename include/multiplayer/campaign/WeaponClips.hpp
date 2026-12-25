@@ -1,0 +1,48 @@
+#pragma once
+
+#include <multiplayer/campaign/ArmPose.hpp>
+
+#include <span>
+#include <vector>
+
+namespace multiplayer::campaign
+{
+    /// Weapon-space joints sampled from a first-person animation in a mounted weapon bundle.
+    struct ClipPose
+    {
+        Joint Gun;      ///< Animated barrel basis at the trigger wrist.
+        Joint Support;  ///< Support palm in the same space.
+        Joint Magazine; ///< Magazine locator before correction for the world model.
+
+        /// @param a Preceding key.
+        /// @param b Following key.
+        /// @param t Fractional key interval.
+        /// @return Both hands and the removable part at the same instant.
+        static ClipPose Blend(const ClipPose& a, const ClipPose& b, float t) noexcept;
+    };
+
+    /// One authored action. Retains only the three transforms that a campaign soldier needs.
+    struct WeaponClip
+    {
+        std::vector<ClipPose> Keys; ///< Source poses at the clip's own sample rate.
+        float Frames = 0.f;         ///< Length in the title's 60 Hz animation clock.
+        float Stride = 0.f;         ///< Animation ticks per key interval.
+
+        /// @param phase Animation ticks since this action started.
+        /// @return Interpolated pose, clamped to the ends of this clip.
+        ClipPose At(float phase) const noexcept;
+    };
+
+    /// First-person actions decoded once from the player's disc. No guest pointers survive a level change.
+    struct WeaponClips
+    {
+        std::array<WeaponClip, 4> Shots; ///< The pistols select one of four firing takes.
+        unsigned Count = 0;              ///< Number of valid firing takes.
+        WeaponClip Reload;               ///< Whole magazine or shell loading action.
+
+        /// @param bundle An unrelocated first-person .db read through the mounted disc.
+        /// @param magazine Magazine bone selected for this model, or zero if none detaches.
+        /// @return The validated clip set, empty for incomplete or unsupported bundles.
+        static WeaponClips Read(std::span<const std::byte> bundle, unsigned magazine);
+    };
+}

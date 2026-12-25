@@ -25,6 +25,11 @@ namespace multiplayer::campaign
         /// @return Child in parent space.
         Joint Transform(const Joint& child) const noexcept;
 
+        /// @param yaw Heading in degrees, positive toward world X.
+        /// @param pitch Elevation in degrees.
+        /// @return Upright view looking along the indicated axis.
+        static Joint View(float yaw, float pitch) noexcept;
+
         /// @param from First orientation and position.
         /// @param to Second orientation and position.
         /// @param t Fraction between zero and one.

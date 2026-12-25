@@ -32,6 +32,8 @@ namespace multiplayer::tests
         /// Hand separation and weapon at the original skinned draw.
         struct GripSample
         {
+            std::uint64_t Owner = 0;                                                       ///< Spawn seen on this draw.
+            unsigned Sequence = 0;                                                         ///< Submission serial for this slot.
             std::uint64_t Weapon = 0;                                                      ///< Resource identifier at submission.
             float Distance = 0.f;                                                          ///< Metres between the two wrists.
             std::array<black::MuzzleTransform, black::WeaponBones::SoldierJoints> Bones{}; ///< Captured for the optional pose checks.
@@ -41,7 +43,17 @@ namespace multiplayer::tests
             bool Modified = false;                                                         ///< Draw reads a private set of transforms.
         };
 
-        std::array<GripSample, Capacity> grips{}; ///< Most recent partner draw.
+        std::array<GripSample, Capacity + protocol::NPCCount> grips{}; ///< Most recent partner or AI draw.
+
+        /// First projectile direction as delivered to the title.
+        struct Trajectory
+        {
+            std::uint64_t Owner = 0;          ///< Spawn firing from this slot.
+            unsigned Sequence = 0;            ///< Count of observed discharges.
+            std::array<float, 4> Direction{}; ///< Actual shot including spread.
+        };
+
+        std::array<Trajectory, protocol::NPCCount> shots{}; ///< Native AI shot history.
 
         /// Positional play calls at the return from SoundChannel::Play.
         struct Playback

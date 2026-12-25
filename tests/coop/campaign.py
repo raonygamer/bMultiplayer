@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, strikes, suppressors, voices
+from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, soldier, strikes, suppressors, voices
 from focus import focus
 from inventory import inventory, throwing
 from link import Link, reconnect, replace_host, silence
@@ -153,7 +153,7 @@ def main():
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
         "recovery", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
-        "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "strike",
+        "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
@@ -215,7 +215,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris"):
+            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario in ("grenades", "gestures"):
                 level = 4
@@ -325,6 +325,9 @@ def main():
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)
+            elif args.scenario == "soldier":
+                ready(host, guest)
+                soldier(host, guest)
             elif args.scenario == "firefight":
                 ready(host, guest)
                 firefight(host, guest)
