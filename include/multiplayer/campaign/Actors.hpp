@@ -9,7 +9,9 @@
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PartnerPool.hpp>
 #include <multiplayer/campaign/PlayerTrack.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/SoldierMotion.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/campaign/WeaponLibrary.hpp>
 #include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
@@ -68,7 +70,24 @@ namespace multiplayer::campaign
     {
     public:
         /// @param network Borrowed campaign service.
-        explicit Actors(API& network);
+        /// @param settings Rules received before processing the title frame.
+        Actors(API& network, const RoomSettings& settings);
+
+        /// @return Whether partner attacks may injure the local player.
+        bool FriendlyFire() const noexcept
+        {
+            return active && settings.Get() && settings.Get()->FriendlyFire;
+        }
+
+        /// @return Strength of enemy attacks, including while the host plays alone.
+        float EnemyDamage() const noexcept
+        {
+            return settings.Get() ? ServerRules::Scale(settings.Get()->EnemyDamage) : 1.f;
+        }
+
+        /// @param body Character whose role is being checked.
+        /// @return Whether the native enemy is independent of the connected squad.
+        static bool IsEnemy(const black::Character& body) noexcept;
         /// Registers controller, animation and targeting callbacks once at startup.
         /// @param hooks Runtime lifetime group.
         /// @param life Spectator target for drawing partners.
@@ -113,6 +132,32 @@ namespace multiplayer::campaign
         bool IsRemote(const black::Character& body) const noexcept;
 
     private:
+        /// Chase a point by its script identity, never by a pointer across a unit change.
+        struct Wave
+        {
+            Identity Source = {};   ///< Mission-owned point.
+            float Ends = 0;         ///< Expiry in simulation seconds.
+            unsigned Remaining = 0; ///< Companions which have not yet found space.
+        };
+
+        /// @param hooks Permanent lifetime group.
+        void InstallWaves(foundry::HookGroup& hooks);
+        /// @param world Resident mission.
+        void Reinforce(black::World& world);
+        /// @param point Verified, resident enemy template.
+        /// @param key Unique network identity for this extra actor.
+        /// @return Whether a new, independent enemy was created.
+        bool Recruit(const black::CharacterSpawn& point, Identity key);
+        /// @param world Resident mission.
+        /// @param pool Character allocator.
+        /// @param point Source recovered from the current mission object lists.
+        /// @return Whether its models and attributes are safe to use.
+        static bool Resident(const black::World& world, const black::CharacterPool& pool, const black::CharacterSpawn& point);
+        /// @param pool Active character table.
+        /// @param incoming Body currently under construction, if any.
+        /// @return Whether an extra relinquished a slot to the native campaign.
+        static bool YieldReinforcement(black::CharacterPool& pool, const black::Character* incoming = nullptr);
+
         /// @param hooks Lifetime of the campaign hooks.
         /// @return False if the pool and enemy scan instructions do not match.
         bool InstallPool(foundry::HookGroup& hooks);
@@ -308,6 +353,12 @@ namespace multiplayer::campaign
         bool suspended = false;                                     ///< A host pause or a missing stream holds positions without running local AI.
         PartnerPool reserve;                                        ///< Extra slots for players outside the mission AI roster.
         bool spawning = false;                                      ///< A partner is checking native collision headroom.
+        SpawnRate spawnRate;                                        ///< Carry fractional count between successful points.
+        std::array<Wave, protocol::NPCCount> waves{};               ///< Fixed backlog bounded by the native population.
+        std::uint64_t nextWave = 0;                                 ///< Earliest retry in milliseconds.
+        std::uint8_t waveSerial = 0;                                ///< Separate successive cohorts using one origin.
+        bool pendingWaves = false;                                  ///< Avoid inspecting the queue on ordinary frames.
+        const RoomSettings& settings;                               ///< Host authority for combat and spawns.
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.

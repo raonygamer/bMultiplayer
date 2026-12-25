@@ -5,8 +5,11 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
 #include <foundry/black/UnitProp.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +23,14 @@ namespace multiplayer::campaign
 
     namespace
     {
+        using bjit::guest::Register;
+        /// Player strike dispatches to Character::Strike at 0x1ED6C4, with native hit feedback.
+        constexpr foundry::game::CodeSite PlayerStrike = { { 0x001ED5D0 }, "55 8B EC 83 E4 F0 83 EC 24 8B 45 14 05 A0 00 00 00" };
+        /// Group zero normally rejects a strike before computing its damage.
+        constexpr foundry::game::CodeSite StrikeTeam = { { 0x001DFAA4 }, "85 C0 0F 84 ? ? ? ? 8B 45 0C 0F 28 08 0F 28 87 F0 00 00 00" };
+        /// All melee branches join here with the actual power, replacing the caller's hint.
+        constexpr foundry::game::CodeSite StrikePower = { { 0x001DFB52 }, "F3 0F 11 45 10 75 14 F3 0F 10 8F F0 02 00 00 F3 0F 5C C8" };
+
         /// @param requested Hit sound class sent by the host.
         /// @return A noise mapped to a loaded weapon, or zero before the armoury is ready.
         unsigned SelectNoise(unsigned requested)
@@ -97,6 +108,30 @@ namespace multiplayer::campaign
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
             !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
             return false;
+        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower };
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign strikes", sites))
+            return false;
+        hooks.HookInstruction(StrikeTeam.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (source == Unassigned || !actors.FriendlyFire())
+                return;
+            const GPointer<const Character> body(cpu.GetRegister(Register::EDI));
+            if (body && body->Type == Character::Player)
+                cpu.GetRegister(Register::EAX) = 1;
+        });
+        hooks.HookInstruction(StrikePower.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const auto scale = actors.EnemyDamage();
+            if (scale == 1.f)
+                return;
+            const GPointer<const Character> victim(cpu.GetRegister(Register::EDI));
+            if (victim && victim->Type == Character::Player)
+            {
+                const auto attacker = *GPointer<GPointer<const Character>>(cpu.GetRegister(Register::EBP) + 0x14);
+                if (attacker && Actors::IsEnemy(*attacker))
+                    cpu.GetXMM(0).F32[0] *= scale;
+            }
+        });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
             // Both 0x1E7963 and 0x1DFB85 count the player's group. A partner
@@ -112,11 +147,18 @@ namespace multiplayer::campaign
             if (!body || !actors.IsRemote(*body))
                 return original(body, first, direction, third, attacker);
             const auto* world = World::Get();
-            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{} || IsPartner(body->Object.Key))
+            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{})
                 return;
             Event event(Operation::Melee);
             Write(event.Data, 10, body->Object.Key);
-            event.SetGeneration(actors.Generation(body->Object.Key));
+            if (const auto target = PartnerSlot(body->Object.Key); target != Unassigned)
+            {
+                if (!actors.FriendlyFire())
+                    return;
+                Write(event.Data, 38, network.GetParticipant(target));
+            }
+            else
+                event.SetGeneration(actors.Generation(body->Object.Key));
             Write(event.Data, 22, Vector4{ (*direction)[0], (*direction)[1], (*direction)[2], 0 });
             events.Post(event);
         });
@@ -211,10 +253,45 @@ namespace multiplayer::campaign
 
     void Damage::Strike(const Event& event, World& world)
     {
+        const auto room = network.GetRoom();
         const auto* player = network.GetPlayer(event.Actor());
-        if (network.GetRoom().Mode != Role::Host || !player || !player->Ready || player->Down || player->Joining || player->Unit != world.Unit)
+        if (!player || !player->Ready || player->Down || player->Joining || player->Unit != world.Unit)
             return;
         const auto key = Read<Identity>(event.Data, 10);
+        const auto slot = PartnerSlot(key);
+        if (slot != Unassigned)
+        {
+            if (!actors.FriendlyFire() || slot == event.Actor() || network.GetParticipant(slot) != Read<std::uint32_t>(event.Data, 38))
+                return;
+            const auto* victim = network.GetPlayer(slot);
+            if (!victim || !victim->Ready || victim->Down || victim->Joining || victim->Unit != world.Unit || victim->Level != player->Level)
+                return;
+            const auto& a = victim->Feet;
+            const auto& b = player->Feet;
+            if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 3.f))
+                return;
+            if (slot != room.Local)
+            {
+                if (room.Mode == Role::Host)
+                    events.Post(event, true);
+                return;
+            }
+            auto* partner = actors.Partner(event.Actor());
+            if (partner && Direction(Read<Vector4>(event.Data, 22)))
+            {
+                using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
+                const StrikePlayer strike(PlayerStrike.Address);
+                // Attribute the native call only for its duration, including the
+                // score guard if the blow downs this player.
+                const auto previous = std::exchange(source, event.Actor());
+                strike(GPointer<Character>::Of(&world.Local), 0, ray, 1.f, GPointer<Character>::Of(partner));
+                source = previous;
+                kind = 0;
+            }
+            return;
+        }
+        if (room.Mode != Role::Host)
+            return;
         auto* target = Actors::Find(key);
         auto* attacker = actors.Partner(event.Actor());
         if (!target || !attacker || target->LifeState != Character::Alive || IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)

@@ -77,7 +77,8 @@ namespace multiplayer::campaign
             if (!pool || !manager || spawning)
                 return original(pool);
             const bool extended = reserve.Extended(*pool);
-            if ((!extended && (!manager->Free || pool->Count >= pool->Capacity)) || !FreeBehaviours(*manager))
+            if ((!manager->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*manager)) && !YieldReinforcement(*pool) &&
+                (!extended || !FreeBehaviours(*manager)))
                 YieldPartner(*pool);
             // When the mission itself is full, let BLACK retire a mission character
             // by the usual distance rule. Partners occupy the tail of this table.
@@ -105,7 +106,8 @@ namespace multiplayer::campaign
             if (!manager || cpu.GetRegister(Register::ECX) != GPointer<void>::Of(&manager->Behaviours).GetAddress())
                 return;
             auto* pool = CharacterPool::Get();
-            if (pool && YieldPartner(*pool, GPointer<Character>(cpu.GetRegister(Register::EDI)).Get()) && FreeBehaviours(*manager))
+            const auto* incoming = GPointer<Character>(cpu.GetRegister(Register::EDI)).Get();
+            if (pool && (YieldReinforcement(*pool, incoming) || YieldPartner(*pool, incoming)) && FreeBehaviours(*manager))
                 cpu.ContinueAt(Search.Address);
         });
         hooks.HookInstruction(Release.Address, [this](InstructionContext& cpu)

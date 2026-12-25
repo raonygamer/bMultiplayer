@@ -157,7 +157,8 @@ namespace multiplayer::campaign
             if (!list)
                 continue;
             for (unsigned j = 0; j < size; ++j)
-                if (list[j] && list[j]->Object.Key == key)
+                if (list[j] && (list[j]->Object.Key == key ||
+                                (IsReinforcement(key) && ReinforcementKey(list[j]->Object.Key, static_cast<std::uint8_t>(key[1])) == key)))
                     return list[j];
         }
         return {};
@@ -207,33 +208,22 @@ namespace multiplayer::campaign
             if (pose.Life || pose.Health <= 0 || Find(pose.Key) || std::ranges::contains(retired, pose.Key, &Casualty::Key))
                 continue;
             const auto point = FindSpawn(*objects, pose.Key);
-            if (!point || !point->Definition || !point->Definition->Profile || !point->Allowed || !point->Data || !point->Record ||
-                (point->Actor && point->Actor->LifeState <= 1 && point->Actor->Object.Key == pose.Key))
+            if (!point || !Resident(world, *pool, *point) || (point->Actor && point->Actor->LifeState <= 1 && point->Actor->Object.Key == pose.Key))
                 continue;
-            const auto kind = point->Definition->Kind;
-            if (kind > black::CharacterDefinition::LastEnemy)
-                continue;
-            if (kind >= black::CharacterDefinition::FirstEnemy)
-            {
-                const auto type = black::AIBrain::FirstEnemy + kind - black::CharacterDefinition::FirstEnemy;
-                // The pool retains old entries after a unit is released. Check
-                // the resident dictionaries before trusting its body pointer.
-                const auto shared = world.GunSounds->Characters;
-                const bool resident = std::ranges::any_of(world.Slots, [type](const black::UnitSlot& slot)
-                {
-                    return slot.State == black::UnitSlot::Ready && slot.Active && slot.Stage && slot.Stage->Models && slot.Stage->Models->Has(type);
-                });
-                if (!pool->Types[type].Body || (!resident && (!shared || !shared->Has(type))))
-                    continue;
-            }
-            if (!ai->Free && reserve.Extended(*pool))
-                return;
+            const bool extra = IsReinforcement(pose.Key);
             if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
             {
-                if (!YieldPartner(*pool) || !ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
+                if (extra)
+                    continue;
+                if (!YieldReinforcement(*pool) && ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool)))
+                    return;
+                if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
                     return;
             }
-            black::CharacterSpawn::Spawn(point);
+            if (extra)
+                Recruit(*point, pose.Key);
+            else
+                black::CharacterSpawn::Spawn(point);
         }
     }
 

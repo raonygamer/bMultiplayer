@@ -66,10 +66,10 @@ class Party:
             else:
                 os.environ["BRUNNER_DEBUG_TOKEN"] = self.token
 
-    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None, bindings=None):
+    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None, bindings=None, rules=None):
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc, bindings)
+        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc, bindings, rules)
         return client
 
 
@@ -87,7 +87,7 @@ class Client:
         self.display = None
         self.log = self.root / "runner.log"
 
-    def prepare(self, host, lobby, port, bindings):
+    def prepare(self, host, lobby, port, bindings, rules=None):
         mods = self.root / "mods"
         mods.mkdir()
         # Copy only the known build outputs. Never import the user's settings or third-party mods.
@@ -109,7 +109,7 @@ class Client:
         settings = {"bfoundry/settings.json": config}
         if not lobby:
             settings["bmultiplayer/session.json"] = {
-                "role": "host" if host else "guest", "address": "127.0.0.1", "port": port, "name": self.name,
+                **(rules or {}), "role": "host" if host else "guest", "address": "127.0.0.1", "port": port, "name": self.name,
             }
         if "bgraphics" in packages:
             settings["bgraphics/settings.json"] = {"bgraphics": {
@@ -122,8 +122,8 @@ class Client:
         enabled = {json.loads(m.read_text())["uuid"]: True for m in mods.glob("*/mod.json")}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port, settings, disc, bindings):
-        self.prepare(host, lobby, port, bindings)
+    def start(self, host, lobby, port, settings, disc, bindings, rules):
+        self.prepare(host, lobby, port, bindings, rules)
         if settings is not None:
             assert self.party.gameplay
             path = self.root / "mods/data/gameplay-enhancements/settings.json"

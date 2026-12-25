@@ -11,6 +11,7 @@
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/Shot.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/campaign/Transfer.hpp>
 #include <multiplayer/campaign/Volume.hpp>
@@ -809,6 +810,12 @@ namespace
         }
         REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
 
+        std::array<std::uint8_t, 4 + Event::Short> swing = {};
+        swing[8] = static_cast<std::uint8_t>(Operation::Melee);
+        Write(swing, 42, 0xFFFFFFFFu);
+        REQUIRE(RecordSize(Kind::World, swing) == swing.size());
+        Write(swing, 26, 0xFFFFFFFFu);
+        REQUIRE(!RecordSize(Kind::World, swing));
         std::array<std::uint8_t, 4 + Event::Short> step = {};
         step[8] = static_cast<std::uint8_t>(Operation::Crossing);
         REQUIRE(!RecordSize(Kind::World, step));
@@ -1170,10 +1177,46 @@ namespace
         REQUIRE(host->Publish(GrenadeChannel, rules));
         REQUIRE(host->Publish(LoadoutChannel, rules));
         REQUIRE(host->Publish(PauseChannel, rules));
+        for (std::uint8_t multiple = 1; multiple <= ServerRules::PopulationLimit; ++multiple)
+        {
+            campaign::SpawnRate rate;
+            unsigned actors = 0;
+            for (unsigned i = 0; i < ServerRules::Unit; ++i)
+                actors += rate.Take(multiple, false);
+            REQUIRE(actors == multiple);
+            REQUIRE(rate.Take(multiple, true) >= 1);
+        }
+        constexpr auto extra = campaign::ReinforcementKey({ 88, 17 }, 42);
+        REQUIRE(campaign::IsReinforcement(extra) && !IsPartner(extra));
+        REQUIRE(!campaign::IsReinforcement(PartnerKey(0)));
+        REQUIRE(campaign::ReinforcementKey({ 88, 17 }, 43) != extra);
+        REQUIRE(campaign::ReinforcementKey({ 89, 17 }, 42) != extra);
         campaign::RoomSettings authority, follower;
         ServerRules settings{ RuleMode::Off, ServerRules::Weapons | ServerRules::Health, RuleMode::On };
         REQUIRE(!settings.IsExclusive(1) && settings.IsExclusive(2) && settings.IsExclusive(0) && !settings.IsExclusive(3) && !settings.IsExclusive(4));
         REQUIRE(!ServerRules::Decode({}));
+        constexpr std::array<std::uint8_t, 4> previous = { 1, 1, ServerRules::Weapons | ServerRules::Health, 2 };
+        REQUIRE(ServerRules::Decode(previous) == settings);
+        REQUIRE(authority.Set(*host, settings));
+        REQUIRE(std::ranges::equal(host->GetValue(ServerRules::Channel), previous));
+        REQUIRE(!settings.FriendlyFire && ServerRules::Scale(settings.EnemyDamage) == 1.f);
+        settings.EnemyDamage = 3;
+        settings.EnemyHealth = 11;
+        settings.EnemyCount = 9;
+        settings.FriendlyFire = true;
+        REQUIRE(ServerRules::Decode(settings.Encode()) == settings);
+        REQUIRE(ServerRules::Scale(settings.EnemyHealth) == 2.75f);
+        for (unsigned i = 4; i < 7; ++i)
+        {
+            auto malformed = settings.Encode();
+            malformed[i] = 0;
+            REQUIRE(!ServerRules::Decode(malformed));
+            malformed[i] = 1 + (i == 6 ? ServerRules::PopulationLimit : ServerRules::Maximum);
+            REQUIRE(!ServerRules::Decode(malformed));
+        }
+        const auto encoded = settings.Encode();
+        for (unsigned size = 1; size < encoded.size(); ++size)
+            REQUIRE(!ServerRules::Decode(Bytes(encoded).first(size)));
         for (unsigned i = 0; i < settings.Encode().size(); ++i)
         {
             auto malformed = settings.Encode();

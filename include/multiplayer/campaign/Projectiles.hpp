@@ -47,6 +47,7 @@ namespace multiplayer::campaign
             std::uint32_t Participant = 0;  ///< Identity independent of the lobby slot.
             std::uint8_t Slot = Unassigned; ///< Sender of the accepted shot.
             std::uint8_t Load = 0;          ///< Shooter's mission generation.
+            bool Hostile = false;           ///< Distinguish enemy ordnance from neutral scenery.
         };
 
         /// Both allocations and retirement use the native slot index.

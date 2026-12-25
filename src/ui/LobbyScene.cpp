@@ -22,7 +22,16 @@ namespace multiplayer::ui
 
         constexpr std::array<std::uint8_t, 4> Categories = { ServerRules::Weapons, ServerRules::Ammo, ServerRules::Health, ServerRules::Attachments }; ///< Individual pickup rows.
         constexpr std::array<const char*, 3> Modes = { "CAMPAIGN", "OFF", "ON" };                                                                      ///< Reward overrides in wire order.
-        constexpr float FadeMilliseconds = 180.f;                                                                                                      ///< Match the native fullscreen pages.
+        constexpr std::size_t FirstPickup = 7;                                                                                                         ///< Individual pickups follow the master switch.
+
+        /// @param quarters Native strength in increments of one quarter.
+        /// @return Room multiplier in the menu's numeric alphabet.
+        std::string Multiplier(std::uint8_t quarters)
+        {
+            return std::format("{:.2f}X", ServerRules::Scale(quarters));
+        }
+
+        constexpr float FadeMilliseconds = 180.f; ///< Match the native fullscreen pages.
 
         /// @param a First snapshot of a host.
         /// @param b Another LAN response.
@@ -223,7 +232,7 @@ namespace multiplayer::ui
             return room.Mode == Role::Host ? 3 : room.Local < Capacity ? 2
                                                                        : 1;
         case LobbyPage::Rules:
-            return 3 + Categories.size();
+            return FirstPickup + Categories.size();
         }
         return 0;
     }
@@ -330,26 +339,49 @@ namespace multiplayer::ui
         panel.Title = "SERVER RULES";
         panel.Status = host ? "HOST" : "VIEW ONLY";
         panel.CompactValues = true;
-        panel.Rows[0] = { "INFINITE AMMO", Modes[static_cast<unsigned>(value.Infinite)] };
-        panel.Rows[1] = { "M16A2", Modes[static_cast<unsigned>(value.M16A2)] };
-        panel.Rows[2] = { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : value.Exclusive ? "CUSTOM"
-                                                                                                            : "OFF" };
-        for (std::size_t i = 0; i < Categories.size(); ++i)
-            panel.Rows[3 + i] = { Names[i], value.Exclusive & Categories[i] ? "EXCLUSIVE" : "SHARED" };
-        for (auto& row : panel.Rows)
+        const std::array<LobbyRow, FirstPickup> main = { { { "INFINITE AMMO", Modes[static_cast<unsigned>(value.Infinite)] },
+                                                           { "M16A2", Modes[static_cast<unsigned>(value.M16A2)] },
+                                                           { "ENEMY DAMAGE", Multiplier(value.EnemyDamage) },
+                                                           { "ENEMY HEALTH", Multiplier(value.EnemyHealth) },
+                                                           { "ENEMY COUNT", Multiplier(value.EnemyCount) },
+                                                           { "FRIENDLY FIRE", value.FriendlyFire ? "ON" : "OFF" },
+                                                           { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : value.Exclusive ? "CUSTOM"
+                                                                                                                                               : "OFF" } } };
+        for (std::size_t i = 0; i < panel.Count; ++i)
         {
+            const auto index = panel.First + i;
+            auto& row = panel.Rows[i];
+            if (index < main.size())
+                row = main[index];
+            else
+            {
+                const auto item = index - main.size();
+                row = { Names[item], value.Exclusive & Categories[item] ? "EXCLUSIVE" : "SHARED" };
+            }
             row.Enabled = host && rules.has_value();
             if (!rules)
                 row.Value = "...";
         }
         panel.Details = {};
-        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : "NOW" };
-        panel.Details[1] = { "PLAYERS", "ALL" };
-        panel.Details[2] = { "CHANGES", "HOST ONLY" };
-        panel.Hint = selected == 0 ? "CAMPAIGN USES THE HOST'S AMMO SETTINGS" : selected == 1 ? "START WITH THE M16A2 ON THE NEXT MISSION LOAD"
-                                                                                              : "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP";
-        if (!rules)
-            panel.Hint = "WAITING FOR SERVER RULES";
+        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : selected == 3 || selected == 4 ? "NEW SPAWNS"
+                                                                                                     : "NOW" };
+        panel.Details[1] = { "CHANGES", "HOST ONLY" };
+        if (rules)
+        {
+            panel.Details[3] = { "DAMAGE", main[2].Value };
+            panel.Details[4] = { "HEALTH", main[3].Value };
+            panel.Details[5] = { "COUNT", main[4].Value };
+        }
+        constexpr std::array<const char*, FirstPickup> Hints = {
+            "CAMPAIGN USES THE HOST'S AMMO SETTINGS",
+            "START WITH THE M16A2 ON THE NEXT MISSION LOAD",
+            "DAMAGE DEALT BY ENEMIES TO PLAYERS",
+            "STARTING HEALTH OF NEW ENEMIES",
+            "MISSION TARGETS TAKE PRIORITY WHEN AI SLOTS FILL UP",
+            "ALLOW DAMAGE BETWEEN PLAYERS",
+            "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP"
+        };
+        panel.Hint = rules ? Hints[std::min(selected, Hints.size() - 1)] : "WAITING FOR SERVER RULES";
     }
 
     void LobbyScene::AdjustRule(int direction)
@@ -362,10 +394,19 @@ namespace multiplayer::ui
             auto& mode = selected ? next.M16A2 : next.Infinite;
             mode = static_cast<RuleMode>(Adjacent(static_cast<std::size_t>(mode), Modes.size(), direction));
         }
-        else if (selected == 2)
+        else if (selected < 5)
+        {
+            auto& scale = selected == 2 ? next.EnemyDamage : selected == 3 ? next.EnemyHealth
+                                                                           : next.EnemyCount;
+            const auto maximum = selected == 4 ? ServerRules::PopulationLimit : ServerRules::Maximum;
+            scale = static_cast<std::uint8_t>(1 + Adjacent(scale - 1, maximum, direction));
+        }
+        else if (selected == 5)
+            next.FriendlyFire = !next.FriendlyFire;
+        else if (selected == FirstPickup - 1)
             next.Exclusive = next.Exclusive == ServerRules::All ? 0 : ServerRules::All;
         else
-            next.Exclusive ^= Categories[selected - 3];
+            next.Exclusive ^= Categories[selected - FirstPickup];
         if (lobby.Settings.Set(lobby.Network, next))
         {
             rules = next;

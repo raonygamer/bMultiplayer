@@ -29,8 +29,17 @@ namespace multiplayer::campaign
 
     bool RoomSettings::Set(API& network, const ServerRules& settings) noexcept
     {
-        const auto data = settings.Encode();
-        if (network.GetRoom().Mode != Role::Host || !ServerRules::Decode(data) || !network.Publish(ServerRules::Channel, data))
+        auto data = settings.Encode();
+        if (network.GetRoom().Mode != Role::Host || !ServerRules::Decode(data))
+            return false;
+        // Rooms using the original rules still speak the four-byte format.
+        Bytes wire(data);
+        if (!settings.FriendlyFire && settings.EnemyCount == ServerRules::Unit && settings.EnemyHealth == ServerRules::Unit && settings.EnemyDamage == ServerRules::Unit)
+        {
+            data[0] = 1;
+            wire = wire.first(4);
+        }
+        if (!network.Publish(ServerRules::Channel, wire))
             return false;
         host = network.GetParticipant(0);
         preferences = settings;

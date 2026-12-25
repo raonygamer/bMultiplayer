@@ -47,6 +47,13 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.Local }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "rules")
+        {
+            const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));
+            if (!rules)
+                return JSON::object();
+            return { { "enemy_damage", ServerRules::Scale(rules->EnemyDamage) }, { "enemy_health", ServerRules::Scale(rules->EnemyHealth) }, { "enemy_count", ServerRules::Scale(rules->EnemyCount) }, { "friendly_fire", rules->FriendlyFire }, { "exclusive", rules->Exclusive }, { "m16a2", static_cast<int>(rules->M16A2) }, { "ammo", static_cast<int>(rules->Infinite) } };
+        }
         if (action == "lobby")
         {
             result["port"] = room.Port;
@@ -371,7 +378,7 @@ namespace multiplayer::tests
                         WeaponSound::Fire(channel, GPointer<const Vector4>::Of(&actor.Position), held->Definition->Optics->Player.ShotInterval);
                         return { { "fired", true } };
                     }
-                    if (action == "strike" && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy)
+                    if (action == "strike" && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
                     {
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
                         return { { "struck", id } };

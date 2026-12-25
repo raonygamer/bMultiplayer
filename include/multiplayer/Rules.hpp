@@ -24,28 +24,53 @@ namespace multiplayer
         static constexpr std::uint8_t Attachments = 8;                             ///< Suppressors.
         static constexpr std::uint8_t All = Weapons | Ammo | Health | Attachments; ///< All physical pickups.
 
+        static constexpr std::uint8_t Unit = 4;                   ///< Multipliers are measured in quarter steps.
+        static constexpr std::uint8_t Maximum = 4 * Unit;         ///< Largest health or damage multiplier.
+        static constexpr std::uint8_t PopulationLimit = 3 * Unit; ///< At most two reinforcements per original.
+
         RuleMode Infinite = RuleMode::Campaign; ///< Host override for all players.
         std::uint8_t Exclusive = All;           ///< Which kinds are removed for everyone on collection.
 
         RuleMode M16A2 = RuleMode::Campaign; ///< Starting weapon bonus on the next mission load.
+
+        std::uint8_t EnemyDamage = Unit; ///< Enemy attacks against players.
+        std::uint8_t EnemyHealth = Unit; ///< Health of newly spawned hostiles.
+        std::uint8_t EnemyCount = Unit;  ///< Requested opponents per campaign spawn.
+        bool FriendlyFire = false;       ///< Allow one player to harm another.
+
+        /// @param steps Multiplier in quarter steps.
+        /// @return Scale to apply to the native value.
+        static constexpr float Scale(std::uint8_t steps) noexcept
+        {
+            return static_cast<float>(steps) / Unit;
+        }
 
         /// @param other Rules to compare.
         /// @return Whether every rule agrees.
         bool operator==(const ServerRules& other) const = default;
 
         /// @return Versioned wire value. No native layout or padding is transmitted.
-        constexpr std::array<std::uint8_t, 4> Encode() const noexcept
+        constexpr std::array<std::uint8_t, 8> Encode() const noexcept
         {
-            return { 1, static_cast<std::uint8_t>(Infinite), Exclusive, static_cast<std::uint8_t>(M16A2) };
+            return { 2, static_cast<std::uint8_t>(Infinite), Exclusive, static_cast<std::uint8_t>(M16A2), EnemyDamage, EnemyHealth, EnemyCount, static_cast<std::uint8_t>(FriendlyFire) };
         }
 
         /// @param value Current RULE value from the host.
         /// @return Validated rules, empty for absent or unsupported versions.
         static constexpr std::optional<ServerRules> Decode(Bytes value) noexcept
         {
-            if (value.size() != 4 || value[0] != 1 || value[1] > static_cast<std::uint8_t>(RuleMode::On) || (value[2] & ~All) || value[3] > static_cast<std::uint8_t>(RuleMode::On))
+            if (((value.size() != 8 || value[0] != 2) && (value.size() != 4 || value[0] != 1)) || value[1] > static_cast<std::uint8_t>(RuleMode::On) || (value[2] & ~All) || value[3] > static_cast<std::uint8_t>(RuleMode::On))
                 return {};
-            return ServerRules{ static_cast<RuleMode>(value[1]), value[2], static_cast<RuleMode>(value[3]) };
+            ServerRules rules{ static_cast<RuleMode>(value[1]), value[2], static_cast<RuleMode>(value[3]) };
+            if (value[0] == 1)
+                return rules;
+            if (!value[4] || value[4] > Maximum || !value[5] || value[5] > Maximum || !value[6] || value[6] > PopulationLimit || value[7] > 1)
+                return {};
+            rules.EnemyDamage = value[4];
+            rules.EnemyHealth = value[5];
+            rules.EnemyCount = value[6];
+            rules.FriendlyFire = value[7] != 0;
+            return rules;
         }
 
         /// @return Explicit ammunition setting, or no override for the campaign.

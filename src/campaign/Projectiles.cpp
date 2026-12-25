@@ -80,6 +80,19 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Character::QueueBlast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, Velocity origin, unsigned radius, unsigned side, unsigned kind)
         {
+            // Scale only the individual contribution. At 0x1C834D BLACK adds
+            // simultaneous hits together, including blasts from scenery.
+            if (body && body->Type == Character::Player)
+            {
+                if (side == ProjectilePool::Ally && exploding.Participant)
+                {
+                    if (!actors.FriendlyFire() || network.GetParticipant(exploding.Slot) != exploding.Participant)
+                        return;
+                    side = ProjectilePool::Player;
+                }
+                else if (side == ProjectilePool::Enemy && exploding.Hostile)
+                    power *= actors.EnemyDamage();
+            }
             // 0x1C8327 keeps the first source unless a stronger hit arrives
             // before 0x1CE80F applies the accumulated damage.
             if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < blasts.size() && (!body->Explosion.Active || power > body->Explosion.Power))
@@ -135,6 +148,7 @@ namespace multiplayer::campaign
             const auto index = free - used.begin();
             entry = rocket ? &rockets[index] : &grenades[index];
             entry->Shooter = launching;
+            entry->Shooter.Hostile = side == ProjectilePool::Enemy;
             entry->Path = {};
             if ((rocket ? rocketUpdates : grenadeUpdates) && replay && (replay->ID() >> 32) == network.GetParticipant(replay->Actor()))
                 entry->Path = Flight(replay->Actor(), replay->ID());
@@ -197,7 +211,7 @@ namespace multiplayer::campaign
         const auto frame = GPointer<const ProjectilePool::Transform>::Of(&arguments->Transform);
         const auto velocity = GPointer<const Vector4>::Of(&arguments->Velocity);
         const auto side = shot.Side == ProjectilePool::Player ? ProjectilePool::Ally : shot.Side;
-        if (event.Actor() && shot.Side == ProjectilePool::Player && network.GetRoom().Mode == Role::Host)
+        if (shot.Side == ProjectilePool::Player)
             launching = { network.GetParticipant(event.Actor()), event.Actor(), shooter->Load };
         replay = &event;
         switch (shot.Type)

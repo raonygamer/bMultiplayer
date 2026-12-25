@@ -58,9 +58,15 @@ namespace multiplayer::campaign
                Rate <= 30 && std::isfinite(Health);
     }
 
-    Actors::Actors(API& service) :
+    Actors::Actors(API& service, const RoomSettings& rules) :
+        settings(rules),
         network(service)
     {
+    }
+
+    bool Actors::IsEnemy(const Character& body) noexcept
+    {
+        return body.Type != Character::Player && !IsPartner(body.Object.Key) && body.Brain && body.Brain->Type >= AIBrain::FirstEnemy;
     }
 
     Character* Actors::Find(Identity key) noexcept
@@ -132,13 +138,14 @@ namespace multiplayer::campaign
         if (!black::WeaponRig::Request || !AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
             !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
             return false;
-        if (!black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
+        if (!black::CharacterSpawn::Create || !black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
             return false;
         if (!reserve.Install(hooks))
             foundry::Logger::Warn("multiplayer: extra controllers unavailable, sharing mission slots");
         if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
         InstallView(hooks, life);
+        InstallWaves(hooks);
         hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
         {
             if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
@@ -544,6 +551,12 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (room.Mode == Role::Host || room.Mode == Role::Guest)
             library.Start();
+        if (room.Mode != Role::Host || !game || !game->IsInMission() || game->Next)
+        {
+            spawnRate = {};
+            pendingWaves = false;
+            nextWave = 0;
+        }
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
             authority = 0;
@@ -586,6 +599,8 @@ namespace multiplayer::campaign
         active = room.Mode == Role::Host || room.Mode == Role::Guest;
         if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
             reserve.Restore();
+        if (pendingWaves && room.Mode == Role::Host && local.Playing && now >= nextWave)
+            Reinforce(*world);
         if (sample && room.Mode == Role::Host && room.Members != 1)
             Send(local);
         if (room.Mode == Role::Guest)

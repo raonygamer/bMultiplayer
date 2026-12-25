@@ -14,6 +14,23 @@ namespace multiplayer::campaign
 
     namespace
     {
+        using bjit::guest::Register;
+        using foundry::game::CodeSite;
+
+        /// Primary, secondary and held fire each refuse an allied target before a bullet exists.
+        constexpr std::array<CodeSite, 3> TriggerChecks = { { { { 0x001EF3F7 }, "85 C0 74 12 39 90 C4 00 00 00 75 0A 8B B0 9C 03 00 00" },
+                                                              { { 0x001EF432 }, "85 C0 74 12 39 90 C4 00 00 00 75 0A 8B 90 9C 03 00 00" },
+                                                              { { 0x001EF628 }, "85 C0 74 21 39 98 C4 00 00 00 75 19 8B 88 9C 03 00 00" } } };
+
+        /// Bullet hits on living characters normally compare their teams before computing damage.
+        constexpr CodeSite CheckTeam = { { 0x001D8A46 }, "84 DB 75 27 8B 57 04 8B 82 F0 00 00 00 8B 90 84 03 00 00" };
+        /// Evaluate range and falloff using the firing player's weapon.
+        constexpr CodeSite Falloff = { { 0x001D8A71 }, "84 DB 8B 47 0C F3 0F 10 44 24 14 F3 0F 10 15" };
+        /// The player handler has checked life state and invulnerability and loaded the shooter in ESI.
+        constexpr CodeSite CheckBurst = { { 0x001ED9CC }, "8B 86 78 03 00 00 83 F8 FF 74 12 6A 01 50 A1" };
+        /// Past the AI-only blank burst gate, before pain feedback and the health subtraction.
+        constexpr CodeSite ApplyHit = { { 0x001EDA02 }, "8D 86 A0 00 00 00 8B 08 8B 50 04 89 4C 24 20" };
+
         /// Bullet::Step calls WorldHit::Trace after pushing the world, mask 0x54, no ignored body,
         /// 1 and the result in reverse order. The character intersection skips that body at 0x1CDDFD.
         constinit const foundry::game::CodeSite CharacterRay = { { 0x001E2779 }, "E8 72 88 FF FF 84 C0 74 0D 8D 44 24 30 8B CE E8" };
@@ -29,10 +46,25 @@ namespace multiplayer::campaign
     {
         if (!BulletPool::Update || !BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current || !Character::TakeDamage)
             return false;
-        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner bullet trace", { &CharacterRay, 1 }))
+        const std::array sites = { CharacterRay, CheckTeam, Falloff, CheckBurst, ApplyHit };
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner bullet trace", sites))
             return false;
-        // A local bullet naturally passes through its owner. Only replace the empty exclusion on
-        // the replayed bullet's character test. Other rays, including sight and cover, stay native.
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad trigger safety", TriggerChecks))
+            return false;
+        for (const auto& check : TriggerChecks)
+            hooks.HookInstruction(check.Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!actors.FriendlyFire())
+                    return;
+                // Clear this test's scratch copy only. Retain the green reticle,
+                // the native aim point and actual affiliation for everyone else.
+                auto& target = cpu.GetRegister(Register::EAX);
+                const GPointer<const Character> body(target);
+                if (body && body->Type == 1 && IsPartner(body->Object.Key))
+                    target = 0;
+            });
+        // Only the victim simulates a hit on their own player. Keep the remote
+        // shooter's body out of the ray and leave cover and sight masks alone.
         hooks.HookInstruction(CharacterRay.Address, [this](bjit::hook::InstructionContext& cpu)
         {
             if (source == Unassigned)
@@ -40,10 +72,47 @@ namespace multiplayer::campaign
             if (auto* partner = actors.Partner(source))
             {
                 constexpr std::uint32_t IgnoreArgument = 8;
-                auto ignored = GPointer<GPointer<Character>>(cpu.GetRegister(bjit::guest::Register::ESP) + IgnoreArgument);
+                const auto stack = cpu.GetRegister(Register::ESP);
+                auto ignored = GPointer<GPointer<Character>>(stack + IgnoreArgument);
+                if (actors.FriendlyFire())
+                {
+                    constexpr unsigned PlayerMask = 8; // Player intersection at 0x1CDED0.
+                    *GPointer<std::uint32_t>(stack + 4) |= PlayerMask;
+                }
                 if (!*ignored)
                     *ignored = GPointer<Character>::Of(partner);
             }
+        });
+        hooks.HookInstruction(CheckTeam.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (source == Unassigned || !actors.FriendlyFire())
+                return;
+            const auto target = GPointer<Character>(cpu.GetRegister(Register::ECX));
+            if (target && target->Type == Character::Player)
+                cpu.ContinueAt(Falloff.Address);
+        });
+        hooks.HookInstruction(CheckBurst.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (source == Unassigned || !actors.FriendlyFire())
+                return;
+            if (auto* partner = actors.Partner(source))
+            {
+                // Replay weapons deliberately borrow the local inventory. Attribute
+                // this hit to the actual attacker without persisting a borrowed body.
+                auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
+                hit->Shooter = GPointer<Character>::Of(partner);
+                cpu.GetRegister(Register::ESI) = hit->Shooter.GetAddress();
+                cpu.ContinueAt(ApplyHit.Address);
+            }
+        });
+        hooks.HookInstruction(ApplyHit.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const auto scale = actors.EnemyDamage();
+            if (scale == 1.f || source != Unassigned)
+                return;
+            const auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
+            if (hit->Shooter && Actors::IsEnemy(*hit->Shooter))
+                hit->Damage *= scale;
         });
         hooks.HookFunction(BulletPool::Update, [this](auto& original, GPointer<BulletPool> pool)
         {

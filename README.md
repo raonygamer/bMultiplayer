@@ -20,6 +20,8 @@ The host's pause stops the mission for the entire squad. Guests see **PAUSED BY 
 
 Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
 
+**FRIENDLY FIRE** starts off. Turning it on permits shots, melee and explosives between players. Campaign allies keep their existing protection. **ENEMY DAMAGE** applies to enemy attacks on players. **ENEMY HEALTH** and **ENEMY COUNT** affect new spawns. The three multipliers start at 1× and move in 0.25× steps. Damage and health range from 0.25× to 4×, and count ranges from 0.25× to 3×. The host preserves scripted enemies when reducing the count. Reinforcements wait for an open spawn point and free controller slots, so a crowded encounter may have fewer enemies than requested. Use the same build on every machine.
+
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Select a weapon, ammo box, grenade, kit or detached suppressor and confirm to drop it. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
@@ -28,7 +30,7 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
 ```
 
-The host can also set `"infinite_ammo"`, `"m16a2"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default.
+The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"`.
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
 
@@ -109,6 +111,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 | Combat | What the test checks |
 | --- | --- |
+| `rules` | Check a host-configured encounter, friendly fire in both directions and the guest's rule values across unit boundaries. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |

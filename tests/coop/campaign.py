@@ -16,6 +16,7 @@ from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, results, street
 from release import release
+from rules import server_rules
 from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
@@ -152,7 +153,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
-        "recovery", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "recovery", "rules", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
@@ -172,6 +173,9 @@ def main():
                    release=args.scenario == "release") as party:
             if party.release:
                 release(party)
+                return
+            if args.scenario == "rules":
+                server_rules(party, ready)
                 return
             if args.scenario == "revision":
                 if not args.other_game or not args.other_game.is_file():

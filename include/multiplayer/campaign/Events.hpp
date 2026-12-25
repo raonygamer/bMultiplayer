@@ -10,7 +10,7 @@ namespace multiplayer::campaign
         Death = 1,  ///< Host-confirmed death.
         Prop,       ///< Destroyed scenery.
         Projectile, ///< Launched grenade or rocket.
-        Melee,      ///< Guest strike.
+        Melee,      ///< Strike against an enemy or another player.
         Flow,       ///< Mission outcome.
         Objective,  ///< Secondary objective collected.
         Crossing,   ///< Guest step through a shared one-shot area.

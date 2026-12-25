@@ -25,9 +25,11 @@
 #endif
 
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 
 namespace multiplayer
 {
@@ -80,6 +82,17 @@ namespace multiplayer
                             return !options.contains(key) ? RuleMode::Campaign : options.at(key).get<bool>() ? RuleMode::On
                                                                                                              : RuleMode::Off;
                         };
+                        const auto multiplier = [&](const char* key, unsigned upper)
+                        {
+                            const auto value = options.value(key, 1.) * ServerRules::Unit;
+                            if (!(value >= 1 && value <= upper && std::floor(value) == value))
+                                throw std::invalid_argument(key);
+                            return static_cast<std::uint8_t>(value);
+                        };
+                        rules.FriendlyFire = options.value("friendly_fire", false);
+                        rules.EnemyDamage = multiplier("enemy_damage", ServerRules::Maximum);
+                        rules.EnemyHealth = multiplier("enemy_health", ServerRules::Maximum);
+                        rules.EnemyCount = multiplier("enemy_count", ServerRules::PopulationLimit);
                         rules.Infinite = toggle("infinite_ammo");
                         rules.M16A2 = toggle("m16a2");
                         rules.Exclusive = options.value("exclusive_pickups", true) ? ServerRules::All : 0;
@@ -177,7 +190,7 @@ namespace multiplayer
             campaign::Ammunition Reserves;                                         ///< Shared reserve and HUD decisions.
             campaign::Progression Missions;                                        ///< Guest mission transitions.
             session::Session Network;                                              ///< Shared service.
-            campaign::Actors Characters{ Network };                                ///< Native partner and AI controllers.
+            campaign::Actors Characters{ Network, Settings };                      ///< Native partner and AI controllers.
             campaign::Combat Shots{ Network, Characters };                         ///< Native shot replay.
             campaign::WorldEvents Effects{ Network, Characters, Shots, Settings }; ///< Host-confirmed world events.
 

@@ -99,6 +99,10 @@ namespace multiplayer::protocol
         // Crossing carries a key at byte 14 and two consecutive world-space points.
         if (data[8] == 7)
             return data[11] && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
+        // A strike carries four direction lanes. The last word stamps the
+        // target participant and can contain any 32-bit pattern.
+        if (data[8] == 4)
+            return IsFinite(data, 26, 4) ? 46 : 0;
         if (data[8] != 6 && !IsFinite(data, 26, 5))
             return 0;
         if (data[8] == 3)
