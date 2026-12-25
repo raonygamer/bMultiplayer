@@ -37,6 +37,23 @@ namespace multiplayer::campaign
         float factor = 0;  ///< Reciprocal of one plus the cosine.
     };
 
+    /// Two fixed lengths and a preferred direction for the elbow or knee.
+    struct Limb
+    {
+        Vector Hinge{}; ///< Solved elbow or knee.
+        Vector End{};   ///< Reachable wrist or ankle.
+        Swing Upper;    ///< Rotation at the shoulder or hip.
+        Swing Lower;    ///< Rotation applied to the lower bone in character space.
+
+        /// @param root Shoulder or hip position.
+        /// @param hinge Original elbow or knee position.
+        /// @param end Original wrist or ankle position.
+        /// @param destination Desired hand or foot location.
+        /// @param pole Direction in which the limb should bend.
+        /// @return Whether both rotations and the reachable endpoint were found.
+        bool Reach(Vector root, Vector hinge, Vector end, Vector destination, Vector pole) noexcept;
+    };
+
     /// Two-link arm with a fixed-length shoulder and forearm, solved in character space.
     struct Grip
     {
@@ -45,14 +62,6 @@ namespace multiplayer::campaign
         Swing Upper;       ///< Shoulder rotation.
         Swing Lower;       ///< Elbow rotation.
         Swing Hand;        ///< Palm rotation around the grip.
-
-        /// @param shoulder Root of the animated upper arm.
-        /// @param elbow Animated elbow.
-        /// @param wrist Animated palm.
-        /// @param destination Desired wrist in character space.
-        /// @param pole Anatomical elbow direction away from the ribs.
-        /// @return True when both bone rotations and the reachable wrist were found.
-        bool Reach(Vector shoulder, Vector elbow, Vector wrist, Vector destination, Vector pole) noexcept;
 
         /// @param shoulder Animated shoulder.
         /// @param elbow Original elbow.

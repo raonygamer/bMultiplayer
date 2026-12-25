@@ -4,6 +4,7 @@
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Grip.hpp>
+#include <multiplayer/campaign/LegTrack.hpp>
 #include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PartnerPool.hpp>
@@ -199,6 +200,7 @@ namespace multiplayer::campaign
             std::uint8_t Weapon = 0;                  ///< Last requested model.
             std::uint8_t Action = 0;                  ///< Last action presented to the character animator.
             PlayerTrack Movement;                     ///< Time-aligned remote body and viewpoint.
+            std::array<LegTrack, 2> Legs;             ///< Independent leg transitions between native gait samples.
             ArmTrack Arms;                            ///< First-person pose timeline.
             SupportPath Reach;                        ///< Last rendered path to and from the magazine.
             bool Sidearm = false;                     ///< Weapon model needs the two-handed pistol grip.

@@ -84,15 +84,49 @@ namespace multiplayer::campaign
             auto& upper = pose[map[base]];
             auto& lower = pose[map[base + 1]];
             auto& palm = pose[map[base + 2]];
-            Grip grip;
-            if (!grip.Reach(XYZ(upper.Position), XYZ(lower.Position), XYZ(palm.Position), goal.Position, pole))
+            Limb arm;
+            if (!arm.Reach(XYZ(upper.Position), XYZ(lower.Position), XYZ(palm.Position), goal.Position, pole))
                 return false;
-            Turn(upper, grip.Upper);
-            Turn(lower, grip.Lower);
-            std::ranges::copy(grip.Elbow, lower.Position.begin());
-            goal.Position = grip.Wrist;
+            Turn(upper, arm.Upper);
+            Turn(lower, arm.Lower);
+            std::ranges::copy(arm.Hinge, lower.Position.begin());
+            goal.Position = arm.End;
             WriteJoint(palm, goal);
             return true;
+        }
+
+        /// @param pose Private copy of the current skin.
+        /// @param map Native joint to skin transform indices.
+        /// @param legs Previous samples for this partner.
+        /// @param time Level time in seconds.
+        /// @param speed Horizontal gait speed.
+        void Step(std::span<MuzzleTransform> pose, const std::int32_t* map, std::array<LegTrack, 2>& legs, float time, float speed) noexcept
+        {
+            // In SH and TM skins the two chains follow the head in the
+            // logical hierarchy. Their physical palette order can differ.
+            constexpr unsigned FirstLeg = WeaponBones::Head + 1;
+            static_assert(FirstLeg + 2 * 4 == WeaponBones::SoldierJoints);
+            for (unsigned i = FirstLeg; i < WeaponBones::SoldierJoints; ++i)
+                if (static_cast<std::size_t>(map[i]) >= pose.size())
+                    return;
+            const auto read = [&](unsigned i)
+            {
+                const auto& bone = pose[map[i]];
+                return Joint{ XYZ(bone.Right), XYZ(bone.Up), XYZ(bone.Forward), XYZ(bone.Position) };
+            };
+            unsigned i = FirstLeg;
+            for (auto& track : legs)
+            {
+                LegTrack::Pose leg{ read(i), read(i + 1), read(i + 2), read(i + 3) };
+                if (track.Follow(leg, time, speed))
+                {
+                    WriteJoint(pose[map[i]], leg.Hip);
+                    WriteJoint(pose[map[i + 1]], leg.Knee);
+                    WriteJoint(pose[map[i + 2]], leg.Ankle);
+                    WriteJoint(pose[map[i + 3]], leg.Toe);
+                }
+                i += 4;
+            }
         }
 
         /// @param body Character providing the model-to-world axes.
@@ -465,6 +499,12 @@ namespace multiplayer::campaign
         auto& pose = palettes[slot][*buffer].Transforms;
         if (!Retarget(*path, lastUpdate, key, IsSidearm(key), rig, pose, arms, view))
             return false;
+        if (slot < Capacity)
+        {
+            const auto* world = black::World::Get();
+            if (world)
+                Step(pose, rig.Bones->Joints.Get(), partners[slot].Legs, world->Timer.Time, partners[slot].Movement.GetFrame().Speed);
+        }
         magazines[slot] = arms.Magazine;
         prepared[slot] = rig.Palette->Current;
         return true;

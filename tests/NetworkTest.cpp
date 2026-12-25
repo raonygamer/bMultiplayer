@@ -3,6 +3,7 @@
 #include <multiplayer/campaign/Flight.hpp>
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/LegTrack.hpp>
 #include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/Magazine.hpp>
 #include <multiplayer/campaign/PlayerTrack.hpp>
@@ -166,6 +167,58 @@ namespace
         REQUIRE(track.Read(263, pose) && std::abs(pose.Magazine.Position[1] + 1.24f) < .0001f);
         pose.Gun.Up[0] = std::numeric_limits<float>::quiet_NaN();
         REQUIRE(!sample.Encode(player, pose, 65596));
+    }
+
+    /// A change of direction cannot exchange the two planted feet in one draw.
+    void TestFootwork()
+    {
+        using Pose = campaign::LegTrack::Pose;
+        const auto length = [](const campaign::Joint& first, const campaign::Joint& second)
+        {
+            const auto& a = first.Position;
+            const auto& b = second.Position;
+            return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        };
+        Pose step;
+        step.Hip.Position = { .1f, .8f, 0.f };
+        step.Knee.Position = { .1f, .57f, .33f };
+        step.Ankle.Position = { .1f, .16f, .4f };
+        step.Toe.Position = { .1f, .07f, .52f };
+        campaign::LegTrack track;
+        REQUIRE(!track.Follow(step, 1.f, 1.3f));
+        Pose stop = step;
+        stop.Knee.Position = { .1f, .4f, .05f };
+        stop.Ankle.Position = { .1f, .19f, -.31f };
+        stop.Toe.Position = { .1f, .1f, -.19f };
+        auto current = stop;
+        REQUIRE(track.Follow(current, 1.033f, .5f));
+        REQUIRE(current.Hip.Position == stop.Hip.Position);
+        REQUIRE(length(current.Ankle, step.Ankle) < .14f);
+        REQUIRE(std::abs(length(current.Hip, current.Knee) - length(stop.Hip, stop.Knee)) < .0001f);
+        REQUIRE(std::abs(length(current.Knee, current.Ankle) - length(stop.Knee, stop.Ankle)) < .0001f);
+        REQUIRE(std::abs(length(current.Ankle, current.Toe) - length(stop.Ankle, stop.Toe)) < .0001f);
+        auto paused = stop;
+        REQUIRE(track.Follow(paused, 1.033f, .5f) && paused.Ankle.Position == current.Ankle.Position);
+        for (int tick = 2; tick <= 8; ++tick)
+        {
+            auto next = stop;
+            track.Follow(next, 1.f + .033f * static_cast<float>(tick), 0.f);
+            REQUIRE(length(current.Ankle, next.Ankle) < .13f);
+            current = next;
+        }
+        REQUIRE(current.Ankle.Position == stop.Ankle.Position);
+        REQUIRE(!track.Follow(step, 2.f, 0.f));
+
+        // A planted boot can also twist without translating its ankle.
+        auto pivot = step;
+        pivot.Ankle = pivot.Toe = campaign::Joint::View(90.f, 0.f);
+        pivot.Ankle.Position = step.Ankle.Position;
+        pivot.Toe.Position = { .22f, .07f, .4f };
+        REQUIRE(track.Follow(pivot, 2.033f, 0.f));
+        REQUIRE(length(pivot.Ankle, step.Ankle) < .0001f);
+        REQUIRE(pivot.Ankle.Forward[0] > 0.f && pivot.Ankle.Forward[0] < .36f);
+        REQUIRE(std::abs(length(pivot.Ankle, pivot.Toe) - length(step.Ankle, step.Toe)) < .0001f);
+        REQUIRE(!track.Follow(step, .1f, 0.f));
     }
 
     /// The rifle skeleton releases its fore-end to support a sidearm. Keep the
@@ -1234,6 +1287,7 @@ int main()
     TestLoadouts();
     TestPlayerTrack();
     TestArmPose();
+    TestFootwork();
     TestGrip();
     TestRescue();
     TestMission();
