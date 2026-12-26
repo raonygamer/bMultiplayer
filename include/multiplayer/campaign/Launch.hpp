@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <cstddef>
@@ -7,7 +9,7 @@
 namespace multiplayer::campaign
 {
     /// Extension of the reliable world record for thrown and fired projectiles.
-    struct Launch
+    struct MULTIPLAYER_API Launch
     {
         /// Projectile class used in a BKCO launch.
         enum class Kind : std::uint8_t

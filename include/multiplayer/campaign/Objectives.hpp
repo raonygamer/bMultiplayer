@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 
@@ -9,7 +11,7 @@
 namespace multiplayer::campaign
 {
     /// Keeps mission progress and unique collection identities across streaming unit boundaries.
-    class Objectives
+    class MULTIPLAYER_API Objectives
     {
     public:
         /// @param service Active lobby.

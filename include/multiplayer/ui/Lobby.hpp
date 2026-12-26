@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
 
@@ -11,10 +13,10 @@ namespace multiplayer::ui
 {
     /// @param error Last server response or timeout.
     /// @return Status line for a pending guest.
-    std::string_view Admission(JoinError error) noexcept;
+    MULTIPLAYER_API std::string_view Admission(JoinError error) noexcept;
 
     /// Connection settings kept between native page transitions.
-    struct Lobby
+    struct MULTIPLAYER_API Lobby
     {
         /// Subscribes to both profile menus.
         /// @param service Campaign transport owned by the mod.

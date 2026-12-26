@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 namespace multiplayer::campaign
 {
     /// Geometry shared by script sweeps and a pending streaming boundary.
-    class Volume
+    class MULTIPLAYER_API Volume
     {
     public:
         /// @param inverse World-to-area transform, translation in the final row.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <vector>
@@ -8,7 +10,7 @@
 namespace multiplayer::session
 {
     /// Fixed-capacity in-order queue. A full receiver withholds the cumulative receipt.
-    class Records
+    class MULTIPLAYER_API Records
     {
     public:
         /// @param data Complete wire record.
@@ -63,7 +65,7 @@ namespace multiplayer::session
     };
 
     /// Bounded transfer in one direction between a host and one guest.
-    class Baseline
+    class MULTIPLAYER_API Baseline
     {
     public:
         /// @param data Host baseline.
@@ -96,7 +98,7 @@ namespace multiplayer::session
     };
 
     /// Independent state for one peer, reset on a change of participant.
-    struct Replication
+    struct MULTIPLAYER_API Replication
     {
         std::array<Records, 2> Outgoing;                                ///< Shots and world events awaiting receipts.
         std::array<Records, 2> Incoming;                                ///< Shots and world events for the consumer.

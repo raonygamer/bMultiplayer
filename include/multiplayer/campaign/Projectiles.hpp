@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Flight.hpp>
@@ -12,7 +14,7 @@ namespace multiplayer::campaign
     class Combat;
 
     /// Records launches on their owner and plays them through the native pool on the other machines.
-    class Projectiles
+    class MULTIPLAYER_API Projectiles
     {
     public:
         /// @param service Current session.

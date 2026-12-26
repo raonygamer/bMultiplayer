@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 
@@ -11,7 +13,7 @@
 namespace multiplayer::campaign
 {
     /// Captures host one-shot links so a late guest can catch up after a player has left a volume.
-    class AreaHistory
+    class MULTIPLAYER_API AreaHistory
     {
     public:
         /// @param service Title-thread room shared with travel.

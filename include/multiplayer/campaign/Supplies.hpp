@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Transfer.hpp>
 
 #include <foundry/black/Game.hpp>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Native inventory operations for a voluntary drop. Never retains a weapon pointer across a frame.
-    struct Supplies
+    struct MULTIPLAYER_API Supplies
     {
         /// @param body Current local player.
         /// @param item Selection from a recent inventory snapshot.

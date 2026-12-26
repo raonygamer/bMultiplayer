@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/ArmPose.hpp>
@@ -43,7 +45,7 @@ namespace multiplayer::campaign
     };
 
     /// Fixed actor sample in BKCO v19 order.
-    struct Pose
+    struct MULTIPLAYER_API Pose
     {
         Identity Key;          ///< Spawn key, independent of the local brain index.
         std::uint8_t Life;     ///< Native life state.
@@ -66,7 +68,7 @@ namespace multiplayer::campaign
     static_assert(std::tuple_size_v<decltype(black::AIManager::Brains)> == protocol::NPCCount);
 
     /// Owns session partners and applies the host's character samples on the title thread.
-    class Actors
+    class MULTIPLAYER_API Actors
     {
     public:
         /// @param network Borrowed campaign service.

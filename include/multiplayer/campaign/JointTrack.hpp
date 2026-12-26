@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -9,7 +11,7 @@ namespace multiplayer::campaign
     /// Packed translations and XYZW rotations in a format-four animation track.
     /// @note USA 0x959A0 dispatches each channel. 0x957F0 expands a quaternion
     ///       component by inserting a zero byte below the stored 24 bits.
-    class JointTrack
+    class MULTIPLAYER_API JointTrack
     {
     public:
         using Key = std::array<float, 4>; ///< One translation or rotation sample.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::campaign
 {
     /// Guests can open their own menus. Only the host can suspend the shared simulation.
-    class Pause
+    class MULTIPLAYER_API Pause
     {
     public:
         /// @param hooks Lifetime of the campaign hooks.

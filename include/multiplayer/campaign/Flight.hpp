@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Events.hpp>
 
 namespace multiplayer::campaign
@@ -14,7 +16,7 @@ namespace multiplayer::campaign
     };
 
     /// One launch, independent of the pool slot each machine allocated for it.
-    class Flight
+    class MULTIPLAYER_API Flight
     {
     public:
         /// How to run a guest's next native update.

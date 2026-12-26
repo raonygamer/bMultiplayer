@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.78 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.1.79 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -10,7 +10,7 @@ endif()
 foundry_mods_dir(mods)
 set(package "${mods}/bmultiplayer")
 
-add_library(CampaignNetwork STATIC
+add_library(CampaignNetwork OBJECT
     src/campaign/ArmPose.cpp
     src/campaign/Event.cpp
     src/campaign/Flight.cpp
@@ -94,9 +94,9 @@ add_library(bMultiplayer SHARED
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
 target_compile_features(bMultiplayer PUBLIC cxx_std_23)
-target_link_libraries(bMultiplayer PRIVATE CampaignNetwork bFoundry::SDK)
-target_compile_definitions(bMultiplayer PRIVATE MULTIPLAYER_BUILD)
+target_link_libraries(bMultiplayer PRIVATE CampaignNetwork PUBLIC bFoundry::SDK)
 foreach(target CampaignNetwork bMultiplayer)
+    target_compile_definitions(${target} PRIVATE MULTIPLAYER_BUILD)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON SKIP_BUILD_RPATH ON)
     if(NOT MSVC)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror=shadow)
@@ -129,8 +129,6 @@ endif()
 brunner_test_option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests")
 if(BMULTIPLAYER_BUILD_TESTS)
     enable_testing()
-    brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp
-        SOURCES src/campaign/JointTrack.cpp src/campaign/WeaponClips.cpp src/campaign/SoldierMotion.cpp
-        LIBRARIES CampaignNetwork bFoundry::SDK)
-    brunner_add_test(campaign-network tests/NetworkTest.cpp SOURCES src/ui/EndpointEntry.cpp LIBRARIES CampaignNetwork)
+    brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-network tests/NetworkTest.cpp LIBRARIES bMultiplayer::SDK)
 endif()

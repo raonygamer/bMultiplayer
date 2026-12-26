@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/Rules.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/LobbyView.hpp>
@@ -24,7 +26,7 @@ namespace multiplayer::ui
     };
 
     /// A single front-end page owns the room browser, draft input and navigation.
-    class LobbyScene final : public foundry::ui::PageScene
+    class MULTIPLAYER_API LobbyScene final : public foundry::ui::PageScene
     {
     public:
         /// @param state Settings shared across visits.

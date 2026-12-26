@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <string>
@@ -8,7 +10,7 @@
 namespace multiplayer::platform
 {
     /// IPv4 bytes in wire order and port in host order.
-    struct Endpoint
+    struct MULTIPLAYER_API Endpoint
     {
         std::array<std::uint8_t, 4> Address = {}; ///< Numeric IPv4 address.
         std::uint16_t Port = 0;                   ///< UDP port.
@@ -31,7 +33,7 @@ namespace multiplayer::platform
     };
 
     /// One nonblocking IPv4 UDP socket.
-    class Socket
+    class MULTIPLAYER_API Socket
     {
     public:
         /// Starts closed.

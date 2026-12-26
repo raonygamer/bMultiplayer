@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Follows a living teammate through BLACK's world camera while the local player is down.
-    class Spectator
+    class MULTIPLAYER_API Spectator
     {
     public:
         /// @param hooks Startup registrations, retained until shutdown.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <cstddef>
 #include <multiplayer/API.hpp>
 
@@ -13,7 +15,7 @@ namespace multiplayer::campaign
     };
 
     /// BKCO trigger event without the reliable stream's serial.
-    struct Shot
+    struct MULTIPLAYER_API Shot
     {
         std::uint32_t Time;                ///< Sender's monotonic clock.
         std::uint8_t Level;                ///< Mission resource.

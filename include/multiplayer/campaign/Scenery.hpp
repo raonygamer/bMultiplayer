@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Events.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -12,7 +14,7 @@
 namespace multiplayer::campaign
 {
     /// Per-load journal of irreversible damage to mission placements.
-    class Scenery
+    class MULTIPLAYER_API Scenery
     {
     public:
         /// @param service Current session.

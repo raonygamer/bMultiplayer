@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::campaign
 {
     /// Drives an admitted guest through BLACK's own mission loader.
-    class Progression
+    class MULTIPLAYER_API Progression
     {
     public:
         /// @param hooks Mod lifetime registrations.

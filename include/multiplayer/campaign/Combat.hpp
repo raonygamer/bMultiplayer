@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <multiplayer/campaign/Actors.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::campaign
 {
     /// Captures native shots and simulates partner bullets in a separate fixed pool per shooter.
-    class Combat
+    class MULTIPLAYER_API Combat
     {
     public:
         /// @param service Session owned by this mod.

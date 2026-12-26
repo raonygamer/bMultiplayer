@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Rally.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
@@ -12,7 +14,7 @@
 namespace multiplayer::campaign
 {
     /// Keeps the mission running through a player's fall and restores control on revival.
-    class Life
+    class MULTIPLAYER_API Life
     {
     public:
         /// @param service Current party.

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <array>
 #include <cstdint>
 #include <string_view>
@@ -22,7 +24,7 @@ namespace multiplayer::campaign
     };
 
     /// Stable identity and quantity, without pointers into a streaming unit.
-    struct Item
+    struct MULTIPLAYER_API Item
     {
         ItemKind Kind = ItemKind::Kit; ///< Kind given to the pickup manager.
         std::uint8_t ID = 0;           ///< Ammo pool or weapon definition ID.
@@ -42,7 +44,7 @@ namespace multiplayer::campaign
     };
 
     /// Snapshot taken only while the backpack is visible or a drop is requested.
-    struct Inventory
+    struct MULTIPLAYER_API Inventory
     {
         static constexpr unsigned WeaponCount = 17;                             ///< Standard weapon definitions.
         static constexpr unsigned AmmoCount = 10;                               ///< Reserve pools including grenades.

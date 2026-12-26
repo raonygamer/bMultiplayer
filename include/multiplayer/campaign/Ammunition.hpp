@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/Reserves.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::campaign
 {
     /// Applies the room override to player reserves, HUD and manual reloads.
-    class Ammunition
+    class MULTIPLAYER_API Ammunition
     {
     public:
         /// @param hooks Hook lifetime of this mod.

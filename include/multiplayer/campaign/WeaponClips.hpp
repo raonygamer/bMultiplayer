@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/ArmPose.hpp>
 
 #include <span>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Weapon-space joints sampled from a first-person animation in a mounted weapon bundle.
-    struct ClipPose
+    struct MULTIPLAYER_API ClipPose
     {
         Joint Gun;      ///< Animated barrel basis at the trigger wrist.
         Joint Support;  ///< Support palm in the same space.
@@ -22,7 +24,7 @@ namespace multiplayer::campaign
     };
 
     /// One authored action. Retains only the three transforms that a campaign soldier needs.
-    struct WeaponClip
+    struct MULTIPLAYER_API WeaponClip
     {
         std::vector<ClipPose> Keys; ///< Source poses at the clip's own sample rate.
         float Frames = 0.f;         ///< Length in the title's 60 Hz animation clock.
@@ -34,7 +36,7 @@ namespace multiplayer::campaign
     };
 
     /// First-person actions decoded once from the player's disc. No guest pointers survive a level change.
-    struct WeaponClips
+    struct MULTIPLAYER_API WeaponClips
     {
         std::array<WeaponClip, 4> Shots; ///< The pistols select one of four firing takes.
         unsigned Count = 0;              ///< Number of valid firing takes.

@@ -1,12 +1,14 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 /// BLACK state sampled through bFoundry.
 namespace multiplayer::campaign
 {
     /// Measures motion in the sender's simulation, independent of packet jitter.
-    class PlayerSampler
+    class MULTIPLAYER_API PlayerSampler
     {
     public:
         /// @return A snapshot without guest addresses, empty outside a live mission.

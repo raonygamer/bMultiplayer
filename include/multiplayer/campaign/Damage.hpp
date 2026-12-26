@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 
@@ -9,7 +11,7 @@ namespace multiplayer::campaign
     class Projectiles;
 
     /// Host decisions for damage to mission characters.
-    class Damage
+    class MULTIPLAYER_API Damage
     {
     public:
         /// @param service Current participation.

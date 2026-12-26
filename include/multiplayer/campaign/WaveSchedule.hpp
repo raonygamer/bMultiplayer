@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -9,7 +11,7 @@ namespace multiplayer::campaign
 {
     /// Hosts group the points activated by one simulation tick, including
     /// later arrivals whose individual script delays have not elapsed.
-    class WaveSchedule
+    class MULTIPLAYER_API WaveSchedule
     {
     public:
         /// One mission-owned spawn. Keep no title pointers across streaming.

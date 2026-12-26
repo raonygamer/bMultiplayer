@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/Supplies.hpp>
 
@@ -12,7 +14,7 @@
 namespace multiplayer::campaign
 {
     /// Arbitrates mission pickups and player transfers on the title thread.
-    class WorldItems
+    class MULTIPLAYER_API WorldItems
     {
     public:
         /// @param service Active party.

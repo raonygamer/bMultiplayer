@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Damage.hpp>
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
@@ -10,7 +12,7 @@
 namespace multiplayer::campaign
 {
     /// Coordinates ordered campaign operations after a joining guest restores the baseline.
-    class WorldEvents
+    class MULTIPLAYER_API WorldEvents
     {
     public:
         /// @param service Active session.

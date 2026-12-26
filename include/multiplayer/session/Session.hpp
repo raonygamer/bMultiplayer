@@ -1,12 +1,14 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/platform/Socket.hpp>
 #include <multiplayer/session/Replication.hpp>
 
 namespace multiplayer::session
 {
     /// Host-routed eight-player session. All network work is bounded and nonblocking.
-    class Session final : public API
+    class MULTIPLAYER_API Session final : public API
     {
     public:
         /// @param image Forty characters identifying the loaded XBE, valid through destruction.

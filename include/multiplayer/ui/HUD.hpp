@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/campaign/Pause.hpp>
@@ -10,7 +12,7 @@
 namespace multiplayer::ui
 {
     /// Native, non-interactive teammate and rescue indicators.
-    class HUD final : public foundry::ui::scene::Scene
+    class MULTIPLAYER_API HUD final : public foundry::ui::scene::Scene
     {
     public:
         /// @param service Current mission samples.

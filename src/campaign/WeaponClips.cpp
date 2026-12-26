@@ -1,6 +1,6 @@
 #include <multiplayer/campaign/WeaponClips.hpp>
 
-#include "JointTrack.hpp"
+#include <multiplayer/campaign/JointTrack.hpp>
 
 #include <foundry/black/FirstPersonFile.hpp>
 #include <foundry/black/ResourceKey.hpp>

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 #include <multiplayer/ui/EndpointEntry.hpp>
 
@@ -39,7 +41,7 @@ namespace multiplayer::ui
     };
 
     /// Grid of controller keys for one type of text field.
-    struct EntryPad
+    struct MULTIPLAYER_API EntryPad
     {
         std::string_view Keys; ///< One byte per key, including editing commands.
         std::size_t Columns;   ///< Buttons per row.
@@ -59,7 +61,7 @@ namespace multiplayer::ui
     };
 
     /// Layout, pointer picking and text metrics shared by all campaign pages.
-    class LobbyView
+    class MULTIPLAYER_API LobbyView
     {
     public:
         /// @param nodes Tree owned by the front-end page.

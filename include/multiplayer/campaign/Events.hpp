@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/protocol/Packet.hpp>
 
 namespace multiplayer::campaign
@@ -19,7 +21,7 @@ namespace multiplayer::campaign
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.
-    struct Event
+    struct MULTIPLAYER_API Event
     {
         static constexpr std::uint8_t Hit = 1;     ///< Death includes the killing hit and its sound class.
         static constexpr std::uint8_t Credit = 2;  ///< The recipient owns this kill.
@@ -61,7 +63,7 @@ namespace multiplayer::campaign
     };
 
     /// Routes guest requests through slot zero and tags them with each recipient's current mission.
-    class Events
+    class MULTIPLAYER_API Events
     {
     public:
         /// @param service Session used by the campaign.

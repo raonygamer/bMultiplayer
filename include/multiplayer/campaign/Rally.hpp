@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Travel.hpp>
 
 #include <foundry/black/Collision.hpp>
@@ -10,7 +12,7 @@
 namespace multiplayer::campaign
 {
     /// Safe placement after late joins, checkpoints and revives.
-    class Rally
+    class MULTIPLAYER_API Rally
     {
     public:
         /// @param party Current session.

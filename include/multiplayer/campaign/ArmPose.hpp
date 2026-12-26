@@ -1,12 +1,14 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/protocol/Packet.hpp>
 
 /// Retargeting of first-person hands to a campaign soldier.
 namespace multiplayer::campaign
 {
     /// One rigid transform, expressed in the parent's axes.
-    struct Joint
+    struct MULTIPLAYER_API Joint
     {
         Vector Right{ 1, 0, 0 };   ///< Positive local X.
         Vector Up{ 0, 1, 0 };      ///< Positive local Y.
@@ -50,7 +52,7 @@ namespace multiplayer::campaign
     };
 
     /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
-    struct PackedBasis
+    struct MULTIPLAYER_API PackedBasis
     {
         using Axis = std::array<std::int16_t, 3>; ///< Signed fixed-point components.
         Axis Up{ 0, 32767, 0 };                   ///< Vertical axis.
@@ -78,7 +80,7 @@ namespace multiplayer::campaign
     };
 
     /// Unreliable arm sample. A late packet must never carry over to a different gun or spawn.
-    struct ArmSample
+    struct MULTIPLAYER_API ArmSample
     {
         std::uint8_t Level = 0;                     ///< Campaign level.
         std::uint8_t Unit = 0;                      ///< Streaming unit.
@@ -108,7 +110,7 @@ namespace multiplayer::campaign
     static_assert(sizeof(ArmSample) == protocol::ArmsSize);
 
     /// Two consecutive first-person samples. Delivery and rendering have independent clocks.
-    class ArmTrack
+    class MULTIPLAYER_API ArmTrack
     {
     public:
         /// @param player Sender's latest campaign state.

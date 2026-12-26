@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -8,7 +10,7 @@
 namespace multiplayer::ui
 {
     /// Single-line lobby draft. Discarding a draft leaves the live connection settings unchanged.
-    class EndpointEntry
+    class MULTIPLAYER_API EndpointEntry
     {
     public:
         /// Input constraints and keyboard layout.

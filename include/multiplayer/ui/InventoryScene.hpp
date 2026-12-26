@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/ui/ItemArt.hpp>
 
 #include <foundry/ui/scene/Scene.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::ui
 {
     /// Controller, keyboard and mouse view of the local player's carried items.
-    class InventoryScene final : public foundry::ui::scene::Scene
+    class MULTIPLAYER_API InventoryScene final : public foundry::ui::scene::Scene
     {
     public:
         /// @param cache Immutable item renders, shared between visits.

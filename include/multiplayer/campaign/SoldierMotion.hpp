@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Loadouts.hpp>
 #include <multiplayer/campaign/WeaponClips.hpp>
@@ -7,7 +9,7 @@
 namespace multiplayer::campaign
 {
     /// One soldier's clip clock. Every time value belongs to the level, so host pause stops the pose.
-    class SoldierMotion
+    class MULTIPLAYER_API SoldierMotion
     {
     public:
         /// @param identity Native spawn identity.

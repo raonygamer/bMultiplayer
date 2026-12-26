@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.78 requires bRunner 1.1.1 and bFoundry 1.2.1 or newer with mod API 64. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.79 requires bRunner 1.1.1 and bFoundry 1.2.1 or newer with mod API 64. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -143,6 +143,8 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## SDK
+
+`bMultiplayer::SDK` gives native mods the [public headers](include/multiplayer) and the shared library that owns the live session. Use the query API for session access. Code that calls C++ helpers directly, such as [JointTrack](include/multiplayer/campaign/JointTrack.hpp) or [PlayerTrack](include/multiplayer/campaign/PlayerTrack.hpp), should use the same SDK revision and toolchain as the installed mod.
 
 Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.53`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
 

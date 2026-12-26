@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <bit>
@@ -134,20 +136,20 @@ namespace multiplayer::protocol
     /// @param type Shots or World.
     /// @param data Remaining records including the sequence field.
     /// @return Validated first record length, zero if malformed.
-    std::size_t RecordSize(Kind type, Bytes data) noexcept;
+    MULTIPLAYER_API std::size_t RecordSize(Kind type, Bytes data) noexcept;
 
     /// @param packet Complete datagram.
     /// @return Validated header or nothing for unknown or malformed traffic.
-    std::optional<Header> Decode(Bytes packet) noexcept;
+    MULTIPLAYER_API std::optional<Header> Decode(Bytes packet) noexcept;
 
     /// @param body Output of at least StateSize bytes.
     /// @param player Participant to transmit.
     /// @param receipts Receipts for the destination.
-    void EncodeState(Output body, const Player& player, Receipts receipts) noexcept;
+    MULTIPLAYER_API void EncodeState(Output body, const Player& player, Receipts receipts) noexcept;
 
     /// @param body Exactly StateSize bytes.
     /// @param player Destination for the validated sample.
     /// @param receipts Receipt fields.
     /// @return False if the sample has invalid geometry or flags.
-    bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept;
+    MULTIPLAYER_API bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept;
 }

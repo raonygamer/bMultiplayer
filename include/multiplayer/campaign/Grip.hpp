@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 namespace multiplayer::campaign
 {
     /// Motion of the off-screen hand as it moves between the belt and the gun.
-    class SupportPath
+    class MULTIPLAYER_API SupportPath
     {
     public:
         /// @param target Desired wrist in soldier space, after grip corrections.
@@ -21,7 +23,7 @@ namespace multiplayer::campaign
     };
 
     /// The shortest rotation between two bone directions.
-    struct Swing
+    struct MULTIPLAYER_API Swing
     {
         /// @param from Direction in the original pose.
         /// @param to Direction in the corrected pose.
@@ -38,7 +40,7 @@ namespace multiplayer::campaign
     };
 
     /// Two fixed lengths and a preferred direction for the elbow or knee.
-    struct Limb
+    struct MULTIPLAYER_API Limb
     {
         Vector Hinge{}; ///< Solved elbow or knee.
         Vector End{};   ///< Reachable wrist or ankle.
@@ -55,7 +57,7 @@ namespace multiplayer::campaign
     };
 
     /// Two-link arm with a fixed-length shoulder and forearm, solved in character space.
-    struct Grip
+    struct MULTIPLAYER_API Grip
     {
         Vector Elbow = {}; ///< New elbow preserving both segment lengths.
         Vector Wrist = {}; ///< Support wrist at the firing hand.

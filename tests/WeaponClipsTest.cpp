@@ -5,7 +5,7 @@
 #include <foundry/black/FirstPersonFile.hpp>
 #include <foundry/black/ResourceKey.hpp>
 
-#include "../src/campaign/JointTrack.hpp"
+#include <multiplayer/campaign/JointTrack.hpp>
 
 #include <cmath>
 #include <cstdio>

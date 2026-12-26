@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Inventory.hpp>
@@ -57,7 +59,7 @@ namespace multiplayer::campaign
     };
 
     /// Host-selected starting state of a voluntary drop.
-    struct Release
+    struct MULTIPLAYER_API Release
     {
         Vector Origin;  ///< Chest-height centre just past the player's capsule.
         Vector Forward; ///< Horizontal unit direction for collision clearance.
@@ -71,7 +73,7 @@ namespace multiplayer::campaign
     };
 
     /// Messages travel in the ordered world stream, tagged by both mission generations.
-    struct Transfer
+    struct MULTIPLAYER_API Transfer
     {
         Exchange Action = Exchange::Ready; ///< Protocol step.
         std::uint32_t Ticket = 0;          ///< Per-peer monotonically increasing request number.

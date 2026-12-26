@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/WeaponClips.hpp>
 
 #include <atomic>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Immutable first-person clips for AI soldiers, shared by all stages of a session.
-    class WeaponLibrary
+    class MULTIPLAYER_API WeaponLibrary
     {
     public:
         /// Begin reading on entry to multiplayer. Ignore subsequent calls on the title thread.

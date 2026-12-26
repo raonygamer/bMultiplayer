@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 #include <multiplayer/campaign/AreaHistory.hpp>
 
@@ -11,7 +13,7 @@
 namespace multiplayer::campaign
 {
     /// Shared script volumes and lifetime of BLACK's two resident unit buffers.
-    class Travel
+    class MULTIPLAYER_API Travel
     {
     public:
         /// @param service Active co-op session.

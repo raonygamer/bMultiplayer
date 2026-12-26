@@ -1,12 +1,14 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/ArmPose.hpp>
 
 /// Presentation of remote players between incoming network samples.
 namespace multiplayer::campaign
 {
     /// Body and camera evaluated at the same instant.
-    struct PlayerFrame
+    struct MULTIPLAYER_API PlayerFrame
     {
         Joint View;         ///< Orientation and eye of the remote camera.
         Vector Feet{};      ///< Base of the collision capsule.
@@ -20,7 +22,7 @@ namespace multiplayer::campaign
     };
 
     /// A bounded, one-sample blend for rendering and locomotion. Gameplay still uses authoritative snapshots.
-    class PlayerTrack
+    class MULTIPLAYER_API PlayerTrack
     {
     public:
         /// @param player Most recent session sample.

@@ -1,19 +1,11 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
-
-#if defined(_WIN32)
-#if defined(MULTIPLAYER_BUILD)
-#define MULTIPLAYER_API __declspec(dllexport)
-#else
-#define MULTIPLAYER_API __declspec(dllimport)
-#endif
-#else
-#define MULTIPLAYER_API __attribute__((visibility("default")))
-#endif
 
 /// Campaign networking shared with native bFoundry mods.
 namespace multiplayer

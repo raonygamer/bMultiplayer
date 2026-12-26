@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/ui/InventoryScene.hpp>
 
 #include <foundry/input/controls/ModAction.hpp>
@@ -7,7 +9,7 @@
 namespace multiplayer::ui
 {
     /// Routes both shortcuts and the native inventory to the same drop operation.
-    class Backpack
+    class MULTIPLAYER_API Backpack
     {
     public:
         /// Register the co-op controls before bFoundry builds its input pages.

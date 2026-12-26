@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Private controllers for squad members. The title retains all sixteen mission brains.
-    class PartnerPool
+    class MULTIPLAYER_API PartnerPool
     {
     public:
         /// @param hooks Installed before the title constructs its character managers.
