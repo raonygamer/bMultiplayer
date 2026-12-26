@@ -34,6 +34,11 @@ namespace multiplayer::campaign
         /// @return False for jumps, which are tested only at the destination.
         static bool Continuous(const Vector& start, const Vector& end) noexcept;
 
+        /// @param path Positions received since the last sweep.
+        /// @param next Sequence of the first position the walker has yet to consume.
+        /// @return True if the last swept position is still connected to the current one.
+        static bool Continues(const Path& path, std::uint64_t next) noexcept;
+
     private:
         /// @param point World position.
         /// @param axis Box axis.

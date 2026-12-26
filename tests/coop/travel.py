@@ -34,7 +34,10 @@ def pose(client):
 
 
 def settled(client, unit):
-    state = client.probe()
+    return at_unit(client.probe(), unit)
+
+
+def at_unit(state, unit):
     return (state.get("unit") == unit and not state["transition"] and not state["stalled"]
             and state["state"] == 0 and state["control"] and len(state["players"]) >= 2
             and all(player["ready"] and not player["joining"] and player["unit"] == unit
@@ -54,7 +57,31 @@ def wait_at_door(leader, other, unit):
     enter(leader, 2, unit + 1)
     leader.wait(lambda: pose(leader)["waiting"] == unit + 1, "wait for the squad", 6)
     time.sleep(.4)
-    assert settled(leader, unit) and settled(other, unit)
+    for client in (leader, other):
+        state = client.probe()
+        assert at_unit(state, unit), (client.name, unit, state.get("unit"), state["transition"], state["players"])
+
+
+def door_regroup(host, guest):
+    """Going back to a teammate cancels the earlier crossing, even on the host's inferred path."""
+    activate(guest, host, 1)
+    wait_at_door(guest, host, 1)
+    before = guest.lines().count("multiplayer: regrouped ")
+    guest.key("j", 2.25)
+    guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > before, "regroup from the door", 5)
+
+    def together(client):
+        players = client.probe()["players"]
+        return (len(players) == 2 and all(row["unit"] == 1 and not row["waiting"] for row in players)
+                and math.dist(players[0]["feet"], players[1]["feet"]) < 6)
+
+    for client in (host, guest):
+        client.wait(lambda: together(client), "observe both players back in unit one", 5)
+    wait_at_door(host, guest, 1)
+    enter(guest, 2, 2)
+    for client in (host, guest):
+        client.wait(lambda: settled(client, 2), "advance together on the next crossing", 15)
+    print("Regroup cancelled the old crossing. Both players reached unit two on the next one", flush=True)
 
 
 def boundary_loss(host, guest, link):

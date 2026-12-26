@@ -121,9 +121,14 @@ namespace multiplayer::campaign
             // host commits, including when more than two players are present.
             if (slot == 0 || peer->Joining || peer->Unit < world.Unit)
                 return true;
+            if (peer->Waiting == world.Unit + 1)
+                continue;
             const auto& walker = walkers[slot];
-            if (peer->Waiting != world.Unit + 1 && (walker.Participant != network.GetParticipant(slot) ||
-                                                    walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1))
+            if (walker.Participant != network.GetParticipant(slot) || walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1)
+                return true;
+            // A regroup can arrive in BeginFrame before BLACK sweeps the new positions.
+            const auto* path = network.GetPath(slot);
+            if (!path || !Volume::Continues(*path, walker.Next))
                 return true;
         }
         return false;

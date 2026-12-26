@@ -150,9 +150,12 @@ namespace multiplayer::campaign
             }
             const auto* path = network.GetPath(slot);
             if (!path || path->First == path->End)
+            {
+                walker = {};
                 continue;
+            }
             const auto id = network.GetParticipant(slot);
-            bool landing = walker.Participant != id || walker.Load != partner->Load;
+            bool landing = walker.Participant != id || walker.Load != partner->Load || walker.Next > path->End;
             if (landing)
                 walker = { id, partner->Load, path->End - 1, {} };
             if (walker.Next < path->First)
@@ -165,11 +168,15 @@ namespace multiplayer::campaign
             {
                 const auto step = walker.Next++;
                 const auto& end = path->Points[step % path->Points.size()];
-                const auto& start = landing || step == path->First ? end : path->Points[(step - 1) % path->Points.size()];
+                const bool origin = landing || step == path->First;
+                const auto& start = origin ? end : path->Points[(step - 1) % path->Points.size()];
                 landing = false;
+                const bool continuous = !origin && Volume::Continuous(start, end);
+                if (!continuous)
+                    walker.Reached = {};
                 if (!InWorld(end))
                     continue;
-                Sweep(objects, world, walker, Volume::Continuous(start, end) ? start : end, end);
+                Sweep(objects, world, walker, continuous ? start : end, end);
                 if (world.Transition || world.LoadState != UnitSlot::Ready)
                     return;
             }

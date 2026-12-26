@@ -790,6 +790,28 @@ namespace
         REQUIRE(!gate.Returned({ 5, 0, -13 }, 1));
         REQUIRE(!gate.Returned({ 0, 0, -20 }, 1));
         REQUIRE(!gate.Continuous(after, { 0, 0, -7 }));
+
+        // A regroup may be followed by several ordinary steps before the title next tests the gate.
+        Path path;
+        const auto next = path.Points.size();
+        path.First = next - 1;
+        path.End = next;
+        path.Points.back() = before;
+        REQUIRE(gate.Continues(path, next));
+        path.Points[0] = after;
+        path.Points[1] = before;
+        path.End += 2;
+        REQUIRE(gate.Continues(path, next));
+        path.Points[0] = { 200, 18, -8 };
+        REQUIRE(!gate.Continues(path, next));
+        path.Points[1] = { 201, 18, -8 };
+        REQUIRE(!gate.Continues(path, next));
+        REQUIRE(gate.Continues(path, next + 1));
+        path.First = next;
+        REQUIRE(!gate.Continues(path, next));
+        REQUIRE(!gate.Continues(path, path.End + 1));
+        path.First = path.End;
+        REQUIRE(!gate.Continues(path, path.End));
     }
 
     /// Local hit, late launch, native slot reuse, packet loss and reordered host verdicts.

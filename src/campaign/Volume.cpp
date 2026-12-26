@@ -70,4 +70,14 @@ namespace multiplayer::campaign
         }
         return distance <= 9;
     }
+
+    bool Volume::Continues(const Path& path, std::uint64_t next) noexcept
+    {
+        if (next <= path.First || next > path.End || path.End - path.First > path.Points.size())
+            return false;
+        for (; next < path.End; ++next)
+            if (!Continuous(path.Points[(next - 1) % path.Points.size()], path.Points[next % path.Points.size()]))
+                return false;
+        return true;
+    }
 }
