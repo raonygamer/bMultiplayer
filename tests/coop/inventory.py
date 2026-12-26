@@ -266,7 +266,7 @@ def enemy_loot(party, host, guest, ready, shooter):
     assert present()
     distance = math.dist(guest.probe()["position"][:3], host.probe()["position"][:3])
     assert distance > 65
-    kills = shooter.probe()["kills"]
+    initial = shooter.probe()
     for _ in range(5):
         if not present():
             break
@@ -275,8 +275,17 @@ def enemy_loot(party, host, guest, ready, shooter):
         shooter.look(math.atan2(dx, dz), math.atan2(dy + 1.2, math.hypot(dx, dz)))
         shooter.key("Mouse1", .32)
         time.sleep(.25)
-    shooter.wait(lambda: shooter.probe()["kills"] == kills + 1 and not present(),
-                 "kill one distant enemy with live rounds", 5)
+    try:
+        shooter.wait(lambda: shooter.probe()["kills"] == initial["kills"] + 1 and not present(),
+                     "kill one distant enemy with live rounds", 5)
+    except TimeoutError:
+        print(f"{shooter.name} started with {initial['rounds']} rounds and {initial['kills']} kills, target {target}")
+        for client in (host, guest):
+            player = client.probe()
+            actors = [(a["slot"], a["health"], a["state"], a["position"][:3])
+                      for a in client.probe("actors")["actors"] if a["key"] == target]
+            print(f"{client.name} now has {player['rounds']} rounds and {player['kills']} kills, target copies {actors}")
+        raise
     shooter.move(origin)
 
     def replacements():
