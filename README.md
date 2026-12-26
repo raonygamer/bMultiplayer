@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.67 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.68 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -88,6 +88,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `demolition` | Join Foundry after the targets are destroyed. Check their states, lead the exit and save all three profiles. |
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint` | Regroup a downed player at a streaming boundary while the other is waiting for another unit. |
+| `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `scenery`, `compound` | Replay more destruction than fits in a single reliable window. Verify component indices after a piece breaks. |
 
 Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.

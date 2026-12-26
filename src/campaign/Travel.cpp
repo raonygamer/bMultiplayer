@@ -98,10 +98,24 @@ namespace multiplayer::campaign
     bool Travel::Waiting(const World& world) const
     {
         const auto room = network.GetRoom();
+        if (room.Mode == Role::Guest && room.Local == Unassigned)
+            return true;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
+            if (slot == room.Local || !(room.Members & (1 << slot)))
+                continue;
             const auto* peer = network.GetPlayer(slot);
-            if (slot == room.Local || !peer || !peer->Ready || peer->Down || peer->Level != world.Level || peer->Unit > world.Unit)
+            // A position expires long before the session removes a silent peer.
+            // Unloading the old buffer on that gap cannot be undone on reconnect.
+            if (!peer)
+                return true;
+            if (!peer->Ready || peer->Level != world.Level)
+            {
+                if (slot == 0)
+                    return true;
+                continue;
+            }
+            if (peer->Down || peer->Unit > world.Unit)
                 continue;
             // A guest can reach the gate first. Keep the old unit until the
             // host commits, including when more than two players are present.
@@ -134,7 +148,6 @@ namespace multiplayer::campaign
             if (auto* area = Boundary(pending.Key))
                 area->Armed = 1;
         pending = {};
-        missing = 0;
         if (!stalled)
             return;
         stalled = false;
@@ -157,7 +170,9 @@ namespace multiplayer::campaign
 
     void Travel::Prepare(Player& local)
     {
-        const auto id = network.GetParticipant(0);
+        // A reconnect to the same host keeps the current mission and its doorway.
+        const auto participant = network.GetParticipant(0);
+        const auto id = !participant && network.GetRoom().Mode == Role::Guest ? host : participant;
         if (id != host || local.Load != load || (!local.Ready && pending.Target))
         {
             if (pending.Target)
@@ -192,7 +207,7 @@ namespace multiplayer::campaign
             Release(&world, true);
     }
 
-    void Travel::Update(const Player& local, std::uint64_t now)
+    void Travel::Update(const Player& local)
     {
         auto* game = Game::Get();
         auto* world = local.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
@@ -216,13 +231,11 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         bool activate = false;
         bool follow = false;
-        bool present = false;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             const auto* peer = network.GetPlayer(slot);
             if (!peer || slot == room.Local || !peer->Ready || peer->Level != local.Level || peer->Joining)
                 continue;
-            present = true;
             if (peer->Unit == local.Unit && peer->NextActive)
                 activate = true;
             if (peer->Unit > local.Unit && peer->Unit <= world->Definition->UnitCount && (slot == 0 || local.Down))
@@ -236,11 +249,7 @@ namespace multiplayer::campaign
         }
         if (!pending.Target && !follow)
             return;
-        if (present)
-            missing = 0;
-        else if (!missing)
-            missing = now;
-        if (!next || !next->Active || (!follow && (Waiting(*world) || (!present && now - missing < 3000 && room.Local < Capacity))))
+        if (!next || !next->Active || (!follow && Waiting(*world)))
             return;
         Advance(*world);
     }

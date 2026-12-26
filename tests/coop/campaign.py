@@ -20,7 +20,7 @@ from rules import server_rules
 from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
-from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
+from travel import LEVELS, activate, boundary_loss, checkpoint, enter, late, scripts, settled, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -157,7 +157,7 @@ def main():
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
-        "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
+        "finish", "crossing", "checkpoint", "boundary-loss", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
@@ -226,7 +226,7 @@ def main():
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "boundary-loss"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -237,6 +237,8 @@ def main():
                         reconnect(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
+                    elif args.scenario == "boundary-loss":
+                        boundary_loss(host, guest, link)
                     elif args.scenario == "blast-loss":
                         explosives(host, guest, link)
                     elif args.scenario == "crossing":

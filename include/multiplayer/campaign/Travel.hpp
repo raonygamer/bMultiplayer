@@ -25,8 +25,7 @@ namespace multiplayer::campaign
         /// @param local Outgoing sample with the local boundary request.
         void Prepare(Player& local);
         /// @param local Most recent local sample.
-        /// @param now Monotonic milliseconds.
-        void Update(const Player& local, std::uint64_t now);
+        void Update(const Player& local);
         /// @param world Ready mission where a regroup has just placed the player.
         /// @param helper Partner at the destination.
         void Placed(black::World& world, const Player& helper);
@@ -87,7 +86,6 @@ namespace multiplayer::campaign
         Crossing pending;                            ///< Local deferred advance.
         std::uint32_t host = 0;                      ///< Current room identity.
         std::uint8_t load = 0;                       ///< Local mission generation.
-        std::uint64_t missing = 0;                   ///< Start of a gap in teammate updates.
         bool stalled = false;                        ///< Only resume waits initiated here.
         bool advancing = false;                      ///< Reentering the title after the group has caught up.
     };

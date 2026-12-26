@@ -57,6 +57,37 @@ def wait_at_door(leader, other, unit):
     assert settled(leader, unit) and settled(other, unit)
 
 
+def boundary_loss(host, guest, link):
+    """Hold the old buffer across a stale pose, a reconnect and a real departure."""
+    activate(guest, host, 1)
+    wait_at_door(guest, host, 1)
+    loads = [pose(c)["load"] for c in (host, guest)]
+    link.block = "both"
+    guest.wait(lambda: len(guest.probe()["players"]) == 1, "expire only the host position", 5)
+    time.sleep(3.5)
+    assert guest.probe()["members"] == 3 and pose(guest)["waiting"] == 2
+    assert host.probe()["unit"] == guest.probe()["unit"] == 1
+    link.block = None
+    guest.wait(lambda: settled(host, 1) and settled(guest, 1), "recover the same door", 6)
+    assert pose(guest)["waiting"] == 2
+    guest.wait(lambda: enemies(host) and enemies(host).keys() == enemies(guest).keys(),
+               "recover the patrol in the retained unit", 9)
+    print("Both players kept unit one and its patrol while positions expired", flush=True)
+    link.block = "down"
+    guest.wait(lambda: not guest.probe()["members"], "wait for readmission", 19)
+    time.sleep(.5)
+    assert guest.probe()["unit"] == 1
+    link.block = None
+    guest.wait(lambda: settled(host, 1) and settled(guest, 1), "regroup in the same unit", 18)
+    assert [pose(c)["load"] for c in (host, guest)] == loads
+    activate(host, guest, 1)
+    wait_at_door(host, guest, 1)
+    guest.probe("stop")
+    host.wait(lambda: host.probe()["members"] == 1 and host.probe()["unit"] == 2,
+              "release the host when the other participant actually leaves", 18)
+    print("Reconnected without reloading, then the host advanced after the guest left", flush=True)
+
+
 def checkpoint(host, guest):
     """The guest reaches the next door, stalls, then recovers a downed host."""
     activate(guest, host, 1)

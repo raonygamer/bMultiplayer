@@ -35,7 +35,7 @@ namespace multiplayer::campaign
 
     void WorldEvents::Update(const Player& local, std::uint64_t now)
     {
-        travel.Update(local, now);
+        travel.Update(local);
         life.Update(local, now);
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = Game::Get();
