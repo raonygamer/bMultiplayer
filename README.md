@@ -11,6 +11,7 @@ Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNE
 ```sh
 cmake --preset linux-release
 cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
+out/build/linux-release/tests/brunner-tests --filter campaign
 ctest --test-dir out/build/linux-release --output-on-failure
 ```
 

@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/SoldierMotion.hpp>
 #include <multiplayer/campaign/WeaponClips.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <foundry/black/FirstPersonFile.hpp>
 #include <foundry/black/ResourceKey.hpp>
@@ -24,7 +25,7 @@ namespace
         if (!condition)
         {
             std::fprintf(stderr, "weapon clip check failed at line %d\n", line);
-            std::exit(1);
+            throw runner::tests::Failure{};
         }
     }
 
@@ -249,9 +250,12 @@ namespace
     }
 }
 
-int main()
+static int Run()
 {
     Channels();
     Bundles();
     Playback();
+    return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

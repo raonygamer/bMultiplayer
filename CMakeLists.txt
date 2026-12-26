@@ -126,13 +126,11 @@ if(BMULTIPLAYER_BUILD_SCENARIOS)
     target_sources(bMultiplayer PRIVATE tests/Characters.cpp tests/Scenario.cpp)
 endif()
 
-option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests" ${PROJECT_IS_TOP_LEVEL})
+brunner_test_option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests")
 if(BMULTIPLAYER_BUILD_TESTS)
     enable_testing()
-    add_executable(CampaignAnimationTests tests/WeaponClipsTest.cpp src/campaign/JointTrack.cpp src/campaign/WeaponClips.cpp src/campaign/SoldierMotion.cpp)
-    target_link_libraries(CampaignAnimationTests PRIVATE CampaignNetwork bFoundry::SDK)
-    add_test(NAME campaign-animation COMMAND CampaignAnimationTests)
-    add_executable(CampaignNetworkTests tests/NetworkTest.cpp src/ui/EndpointEntry.cpp)
-    target_link_libraries(CampaignNetworkTests PRIVATE CampaignNetwork)
-    add_test(NAME campaign-network COMMAND CampaignNetworkTests)
+    brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp
+        SOURCES src/campaign/JointTrack.cpp src/campaign/WeaponClips.cpp src/campaign/SoldierMotion.cpp
+        LIBRARIES CampaignNetwork bFoundry::SDK)
+    brunner_add_test(campaign-network tests/NetworkTest.cpp SOURCES src/ui/EndpointEntry.cpp LIBRARIES CampaignNetwork)
 endif()

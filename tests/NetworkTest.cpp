@@ -22,6 +22,7 @@
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/EndpointEntry.hpp>
 #include <multiplayer/ui/Marker.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -44,7 +45,7 @@ namespace
         if (!condition)
         {
             std::fprintf(stderr, "network check failed at line %d\n", line);
-            std::exit(1);
+            throw runner::tests::Failure{};
         }
     }
 
@@ -1383,7 +1384,7 @@ namespace
 }
 
 /// @return Zero after all transport checks complete.
-int main()
+static int Run()
 {
     using campaign::Magazine;
     Magazine shots;
@@ -1427,4 +1428,7 @@ int main()
     TestRevision();
     TestAdmission();
     TestRoom();
+    return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);
