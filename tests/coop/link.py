@@ -24,6 +24,7 @@ class Link:
         self.block = None
         self.impacts = set()
         self.pickups = set()
+        self.grants = set()
         self.dropped = self.duplicates = self.filtered = 0
 
     def __enter__(self):
@@ -37,6 +38,10 @@ class Link:
         assert not self.thread.is_alive()
         if self.error:
             raise self.error
+
+    def tickets(self, action, kind):
+        """Guest item messages observed on the impaired connection, without retransmissions."""
+        return {ticket for op, item, ticket in self.pickups.copy() if (op, item) == (action, kind)}
 
     def forward(self):
         try:
@@ -55,10 +60,14 @@ class Link:
                             kind = data[offset + 8]
                             if target == self.guest and kind == 8:
                                 self.impacts.add(data[offset + 14:offset + 22])
-                            elif target == self.host and kind == 9 and data[offset + 11] in (2, 6, 7):
-                                # Deduplicate item requests by action, pickup kind and ticket.
+                            elif kind == 9:
+                                # Match a delayed host grant to the guest's claim or offer.
+                                action = data[offset + 11]
                                 ticket = int.from_bytes(data[offset + 34:offset + 38], "little")
-                                self.pickups.add((data[offset + 11], data[offset + 40], ticket))
+                                if target == self.host and action in (2, 3, 6, 7):
+                                    self.pickups.add((action, data[offset + 40], ticket))
+                                elif target == self.guest and action == 4:
+                                    self.grants.add(ticket)
                             offset += 138 if kind == 3 else 46
                     if self.block == "both":
                         self.filtered += 1

@@ -148,7 +148,20 @@ namespace multiplayer::campaign
                 return parcel.Available(unit) && std::ranges::contains(manager.Occupied, 0) && Place(parcel, false);
             });
         }
-        if (!player.Playing || player.Down)
+        // BLACK continues to run contacts during a fall. Retire the local
+        // ticket before dispatching replies so teammates can use the item.
+        if (player.Down)
+        {
+            if (request)
+                Finish(false);
+            else if (selection)
+            {
+                selection.reset();
+                Report("DROP CANCELLED");
+            }
+            return;
+        }
+        if (!player.Playing)
             return;
         if (request && request->Action == Exchange::Grant && now >= until)
             Finish(false);

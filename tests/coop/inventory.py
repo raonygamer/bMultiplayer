@@ -83,9 +83,7 @@ def throwing(host, guest, link):
                "offer the dropped weapon", 5)
     time.sleep(1)
 
-    def tickets(action, kind):
-        return {ticket for op, item, ticket in link.pickups.copy() if (op, item) == (action, kind)}
-
+    tickets = link.tickets
     claim, commit, cancel = 2, 6, 7
     kit, weapon = 0, 2
     assert not tickets(claim, kit), link.pickups
@@ -95,6 +93,7 @@ def throwing(host, guest, link):
     try:
         assert guest.call("player", action="health", fraction=.35)["ok"]
         pending = guest.wait(lambda: tickets(claim, kit), "claim first aid while injured", 5)
+        guest.wait(lambda: link.grants.intersection(pending), "hold the first-aid grant", 4)
         guest.key("f", .35)
         guest.wait(lambda: tickets(cancel, kit) == pending and tickets(claim, weapon),
                    "cancel first aid and claim the weapon with one press", 4)
@@ -115,6 +114,53 @@ def throwing(host, guest, link):
     print("Full health left first aid free, Interact superseded an outstanding claim, both pickups committed once")
     assert link.dropped and link.duplicates
     print(f"Guest weapon settled and was retrieved with {link.dropped} lost and {link.duplicates} duplicate packets")
+
+    # BLACK still runs pickup contacts during the fall. Hold a fresh grant
+    # until that transition and make the survivor collect the same item.
+    guest.move(start)
+    before = tickets(claim, kit)
+    assert host.call("experiment", action="pickup", kind=kit, variant=1, position=point)["ok"]
+    guest.wait(lambda: drop_of(guest, kit), "receive a second first-aid kit", 6)
+    assert guest.call("player", action="health", fraction=.35)["ok"]
+    link.block = "world"
+    try:
+        guest.move(point)
+        delayed = guest.wait(lambda: link.grants.intersection(tickets(claim, kit) - before),
+                             "hold the grant during knockdown", 5)
+        guest.probe("down")
+        guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall with a reservation", 4)
+    finally:
+        link.block = None
+    assert host.call("player", action="health", fraction=.35)["ok"]
+    wounded = host.probe()["health"]
+    host.move(point)
+    host.wait(lambda: delayed <= tickets(cancel, kit) and not drops(host) and not drops(guest)
+              and host.probe()["health"] > wounded, "recover the downed guest's reservation", 6)
+    assert collected(kit).isdisjoint(delayed) and guest.probe()["state"] in (2, 3)
+    print("Knockdown released first aid to the survivor despite a delayed grant")
+
+
+def interrupted_drop(host, guest, link):
+    """Fall between reserving a weapon slot on the host and removing the guest's weapon."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    carried = contents(guest)["slots"]
+    offer, commit, cancel = 3, 6, 7
+    weapon = 2
+    link.block = "world"
+    try:
+        guest.key("b", .1)
+        pending = guest.wait(lambda: link.grants.intersection(link.tickets(offer, weapon)),
+                             "reserve a weapon slot on the host", 8)
+        assert drop_of(host, weapon) and not drop_of(guest, weapon)
+        guest.probe("down")
+        guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall during a weapon drop", 4)
+    finally:
+        link.block = None
+    guest.wait(lambda: pending <= link.tickets(cancel, weapon) and not drops(host) and not drops(guest),
+               "cancel the uncommitted weapon drop", 6)
+    assert pending.isdisjoint(link.tickets(commit, weapon))
+    assert sorted(contents(guest)["slots"]) == sorted(carried)
+    print("Guest kept both weapons and magazines, host retired the uncommitted drop")
 
 
 def readmission(host, guest, link):

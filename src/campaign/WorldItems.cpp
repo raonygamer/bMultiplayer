@@ -203,6 +203,9 @@ namespace multiplayer::campaign
             // the next world update. Only the host's copy can be claimed.
             return pickup.Object.ID() || !settings.Get()->IsExclusive(pickup.Kind) || network.GetRoom().Mode != Role::Guest;
         }
+        // A fall can start between a grant and the next contact in the same frame.
+        if (World::Get()->Local.LifeState != black::Character::Alive)
+            return false;
         auto& manager = **PickupManager::Current;
         const auto room = network.GetRoom();
         if (item->Dropped)

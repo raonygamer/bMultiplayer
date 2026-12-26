@@ -10,7 +10,7 @@ import time
 from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
 from focus import focus
-from inventory import enemy_loot, inventory, readmission, retained, throwing
+from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
-        "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "recovery", "rules", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -229,7 +229,7 @@ def main():
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario == "retarget":
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -240,6 +240,8 @@ def main():
                         reconnect(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
+                    elif args.scenario == "interrupted-drop":
+                        interrupted_drop(host, guest, link)
                     elif args.scenario in ("enemy-loot", "host-loot"):
                         shooter = host if args.scenario == "host-loot" else guest
                         enemy_loot(party, host, guest, ready, shooter)
