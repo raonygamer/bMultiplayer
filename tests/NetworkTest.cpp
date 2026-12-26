@@ -547,6 +547,15 @@ namespace
         const auto copy = Transfer::Decode(record);
         REQUIRE(copy && copy->Action == Exchange::Grant && copy->Ticket == 101 && copy->Item.Same(ammo));
         REQUIRE(copy->Item.Point == ammo.Point && copy->Item.Amount == 20 && copy->Item.Owner == 3 && copy->Item.Unit == 2);
+        REQUIRE(!ammo.Available(1) && ammo.Available(2) && ammo.Available(3));
+        auto claim = ammo;
+        claim.Unit = 3;
+        REQUIRE(claim.Same(ammo));
+        claim.Unit = 0;
+        REQUIRE(!claim.Available(3));
+        claim = ammo;
+        claim.Dropped = false;
+        REQUIRE(!claim.Available(3));
         Player owner{};
         owner.Feet = { 4.f, 3.f, 7.f };
         owner.View[3] = { 4.f, 4.6f, 7.f };

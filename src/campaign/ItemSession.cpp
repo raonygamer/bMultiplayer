@@ -15,6 +15,19 @@ namespace multiplayer::campaign
         ready = player.Ready && player.InMission && !player.Joining && player.Unit && owner;
         if (player.Load == load && owner == host && (!ready || level == player.Level))
             return;
+        // The title keeps the same pickup pool across readmission. Retire only
+        // the previous guest replicas before the host sends its current list.
+        if (host && owner != host && network.GetRoom().Mode == Role::Guest && player.Ready && player.InMission &&
+            player.Load == load && player.Level == level && *PickupManager::Current)
+        {
+            for (const auto& placed : ground)
+            {
+                if (!placed)
+                    continue;
+                const auto item = placed->Item;
+                Remove(item);
+            }
+        }
         host = owner;
         level = player.Level;
         load = player.Load;
@@ -25,6 +38,7 @@ namespace multiplayer::campaign
         ground = {};
         taken.clear();
         waiting.clear();
+        nextPlacement = 0;
         request.reset();
         selection.reset();
         synced = exchanging = removing = granting = false;
@@ -71,7 +85,7 @@ namespace multiplayer::campaign
             unit = player.Unit;
             for (const auto& entry : taken)
                 Remove(entry);
-            retry = true;
+            nextPlacement = 0;
         }
         auto& manager = **PickupManager::Current;
         for (std::size_t i = 0; i < ground.size(); ++i)
@@ -93,20 +107,21 @@ namespace multiplayer::campaign
                 if (room.Mode == Role::Host && !ground[i]->Reserved)
                     Publish(Exchange::Remove, item);
                 ground[i].reset();
-                retry = true;
+                nextPlacement = 0;
             }
             else if (room.Mode == Role::Host)
                 Observe(*ground[i], pickup);
             else if (ground[i]->Moving)
                 Follow(*ground[i], pickup);
         }
-        if (retry && !waiting.empty())
+        if (!waiting.empty() && now >= nextPlacement)
         {
+            // Native mission pickups can free slots without a tracked drop changing.
+            nextPlacement = now + 250;
             std::erase_if(waiting, [&](Parcel parcel)
             {
-                return parcel.Unit == unit && Place(parcel, false);
+                return parcel.Available(unit) && std::ranges::contains(manager.Occupied, 0) && Place(parcel, false);
             });
-            retry = false;
         }
         if (!player.Playing || player.Down)
             return;

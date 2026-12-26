@@ -193,6 +193,8 @@ namespace multiplayer::campaign
             if (!request && !selection && Supplies::CanTake(manager, World::Get()->Local, pickup))
             {
                 request = Transfer{ Exchange::Claim, ++sequence, *item };
+                // A retained weapon can be collected beyond its original doorway.
+                request->Item.Unit = unit;
                 Send(0, *request);
             }
             if (!request || request->Action != Exchange::Grant || !request->Item.Same(*item))
@@ -256,8 +258,10 @@ namespace multiplayer::campaign
     {
         if (const auto index = Supplies::Place(**PickupManager::Current, item, owner))
         {
-            ground[*index] = Placed{ item, item.Owner == network.GetRoom().Local ? clock + 1600 : 0, reserved };
-            if (ground[*index]->Locked && item.Kind != ItemKind::Weapon && (owner || synced))
+            // A baseline can contain old drops from a previous occupant of this slot.
+            const bool released = (owner || synced) && item.Owner == network.GetRoom().Local;
+            ground[*index] = Placed{ item, released ? clock + 1600 : 0, reserved };
+            if (released && item.Kind != ItemKind::Weapon)
             {
                 const auto& feet = World::Get()->Local.Position;
                 ground[*index]->Donor = { feet[0], feet[2] };

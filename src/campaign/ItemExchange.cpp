@@ -189,22 +189,29 @@ namespace multiplayer::campaign
             case Exchange::Move:
                 Move(item);
                 break;
-            case Exchange::Place:
+            case Exchange::Place: {
                 if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
                 {
                     if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < ground[*existing]->Item.Amount)
                         ground[*existing]->Item.Amount = item.Amount;
                     break;
                 }
-                if (item.Key && item.Dropped && waiting.size() < ground.size() && !std::ranges::any_of(waiting, [&](const Parcel& value)
+                if (!item.Key || !item.Dropped || !item.Unit)
+                    break;
+                const auto queued = std::ranges::find_if(waiting, [&](const Parcel& value)
                 {
                     return value.Same(item);
-                }))
+                });
+                if (queued != waiting.end())
                 {
-                    if (item.Unit != unit || !Place(item, false))
-                        waiting.push_back(item);
+                    if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Amount)
+                        queued->Amount = item.Amount;
+                    break;
                 }
+                if (waiting.size() < ground.size() && (!item.Available(unit) || !Place(item, false)))
+                    waiting.push_back(item);
                 break;
+            }
             case Exchange::Remove:
                 if (item.Key)
                 {

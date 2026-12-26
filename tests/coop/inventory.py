@@ -4,6 +4,7 @@ import math
 import time
 
 from lobby import press
+from travel import activate, enter, settled, wait_at_door
 
 
 def contents(client):
@@ -74,6 +75,55 @@ def throwing(host, guest, link):
                and not drops(guest), "recover one weapon and its original magazine", 8)
     assert link.dropped and link.duplicates
     print(f"Guest weapon settled and was retrieved with {link.dropped} lost and {link.duplicates} duplicate packets")
+
+
+def readmission(host, guest, link):
+    """The same title world must receive a fresh item list without keeping stale replicas."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    carried = contents(guest)["slots"]
+    guest.key("b", .1)
+    gun = landed(host, guest, 2)
+    loads = guest.lines().count("multiplayer: joining level ")
+    restores = guest.lines().count("multiplayer: restored ")
+    link.block = "down"
+    guest.wait(lambda: not guest.probe()["members"], "lose the old connection", 19)
+    link.block = None
+    guest.wait(lambda: guest.lines().count("multiplayer: restored ") > restores and settled(guest, 1),
+               "rejoin without reloading the mission", 15)
+    guest.wait(lambda: drop_of(guest, 2), "receive the weapon again", 8)
+    assert guest.lines().count("multiplayer: joining level ") == loads
+    assert len(drops(guest)) == len(drops(host)) == 1
+    take(guest, gun["position"])
+    guest.wait(lambda: contents(guest)["slots"] == carried and not drops(guest) and not drops(host),
+               "remove the only copy from both worlds", 7)
+    print("The guest recovered one original magazine across a session timeout", flush=True)
+
+
+def retained(party, host, guest, ready):
+    """A weapon can outlive the unit where its owner let go of it."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    activate(guest, host, 1)
+    wait_at_door(guest, host, 1)
+    carried = contents(guest)["slots"]
+    guest.key("b", .1)
+    gun = landed(host, guest, 2)
+    enter(host, 2, 2)
+    for client in (host, guest):
+        client.wait(lambda: settled(client, 2), "cross with the dropped gun still in reach", 15)
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+    players = host, guest, late
+    for client in players:
+        client.wait(lambda: settled(client, 2) and drop_of(client, 2), "restore the gun in unit two", 8)
+        assert len(drops(client)) == 1
+        copy = drop_of(client, 2)
+        assert copy["rounds"] == gun["rounds"] and copy["variant"] == gun["variant"]
+        assert math.dist(copy["position"][:3], gun["position"][:3]) < .05
+    take(guest, gun["position"])
+    guest.wait(lambda: contents(guest)["slots"] == carried and not any(drops(c) for c in players),
+               "recover the retained weapon for exactly one participant", 8)
+    print("A late joiner saw the original weapon in unit two and the guest recovered its magazine once", flush=True)
 
 
 def inventory(party, host, guest, ready):

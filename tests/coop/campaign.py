@@ -10,7 +10,7 @@ import time
 from collection import collection
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, soldier, strikes, suppressors, voices
 from focus import focus
-from inventory import inventory, throwing
+from inventory import inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
@@ -153,7 +153,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
-        "recovery", "rules", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
@@ -226,7 +226,7 @@ def main():
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "boundary-loss"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "boundary-loss", "readmission"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -239,6 +239,8 @@ def main():
                         throwing(host, guest, link)
                     elif args.scenario == "boundary-loss":
                         boundary_loss(host, guest, link)
+                    elif args.scenario == "readmission":
+                        readmission(host, guest, link)
                     elif args.scenario == "blast-loss":
                         explosives(host, guest, link)
                     elif args.scenario == "crossing":
@@ -257,6 +259,9 @@ def main():
             elif args.scenario == "inventory":
                 ready(host, guest)
                 inventory(party, host, guest, ready)
+            elif args.scenario == "retained":
+                ready(host, guest)
+                retained(party, host, guest, ready)
             elif args.scenario == "team-rescue":
                 ready(host, guest)
                 ally = party.add("Ally")

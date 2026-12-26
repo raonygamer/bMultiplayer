@@ -131,6 +131,7 @@ namespace multiplayer::campaign
         std::uint64_t clock = 0;                      ///< Current tick.
         std::uint64_t until = 0;                      ///< Deadline for local draw or collision.
         std::uint64_t clear = 0;                      ///< End of status message.
+        std::uint64_t nextPlacement = 0;              ///< Bounded retry for native slots freed outside the transfer hooks.
         std::string_view status;                      ///< Static text only.
         std::uint8_t load = 0;                        ///< Local mission number.
         std::uint8_t unit = 0;                        ///< Last observed unit.
@@ -142,6 +143,5 @@ namespace multiplayer::campaign
         bool granting = false;                        ///< Re-entering the native weapon decision on the guest.
         bool removing = false;                        ///< Applying a remote removal without triggering a second collection.
         bool exchanging = false;                      ///< Native full-slot weapon replacement.
-        bool retry = false;                           ///< Some remote objects need a free slot.
     };
 }
