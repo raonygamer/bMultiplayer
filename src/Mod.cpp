@@ -266,6 +266,6 @@ void MultiplayerSetReserveDefaults(multiplayer::RuleMode player, multiplayer::Ru
 /// @return Module callbacks or null on an ABI mismatch.
 FOUNDRY_EXPORT const foundry::ModModule* FoundryQueryMod(std::uint32_t version)
 {
-    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &multiplayer::Start, &multiplayer::Stop };
+    static constexpr foundry::ModModule Module = { foundry::ModABIVersion, sizeof(foundry::ModModule), &multiplayer::Start, &multiplayer::Stop, FOUNDRY_MOD_NAMESPACE };
     return version == Module.Version ? &Module : nullptr;
 }
