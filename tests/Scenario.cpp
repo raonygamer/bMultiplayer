@@ -31,6 +31,7 @@
 #include <bit>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace multiplayer::tests
 {
@@ -74,7 +75,28 @@ namespace multiplayer::tests
             return result;
         }
         if (action == "ordnance")
-            return { { "hand", throws }, { "launcher", launched }, { "rockets", rockets }, { "detonated", detonated }, { "impact", impact } };
+        {
+            const auto report = [](const Ordnance& sample) -> JSON
+            {
+                return { { "hand", sample.Hand }, { "launcher", sample.Launcher }, { "rockets", sample.Rockets }, { "detonated", sample.Detonated }, { "impact", sample.Impact } };
+            };
+            // Capture all sides on one title tick, including a replay that hit
+            // a wall and disappeared between two live projectile inspections.
+            Ordnance total;
+            auto sides = JSON::array();
+            for (const auto& entry : ordnance)
+            {
+                sides.push_back(report(entry));
+                total.Hand += entry.Hand;
+                total.Launcher += entry.Launcher;
+                total.Rockets += entry.Rockets;
+                total.Detonated += entry.Detonated;
+            }
+            total.Impact = ordnance[lastImpact].Impact;
+            result = report(total);
+            result["sides"] = std::move(sides);
+            return result;
+        }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
         if (action == "stop")
@@ -575,32 +597,47 @@ namespace multiplayer::tests
         using Velocity = GPointer<const Vector4>;
         hooks.HookFunction(ProjectilePool::FireGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side)
         {
-            ++launched;
+            if (side < ordnance.size())
+                ++ordnance[side].Launcher;
             original(pool, matrix, velocity, side);
         });
         hooks.HookFunction(ProjectilePool::ThrowGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side, unsigned flag)
         {
-            ++throws;
+            if (side < ordnance.size())
+                ++ordnance[side].Hand;
             original(pool, matrix, velocity, side, flag);
         });
         hooks.HookFunction(ProjectilePool::FireRocket, [this](auto& original, GPointer<ProjectilePool> pool, unsigned side, Frame matrix, Velocity velocity, std::uint64_t trail)
         {
-            ++rockets;
+            if (side < ordnance.size())
+                ++ordnance[side].Rockets;
             original(pool, side, matrix, velocity, trail);
         });
-        hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        // Read ownership before the title releases the slot. Another side can
+        // launch and detonate while the first grenade is still in flight.
+        const auto recordImpact = [this](const auto& slots, const auto& sides, const Projectile& shot)
         {
-            if (rocket && detonate)
+            for (std::size_t i = 0; i < slots.size(); ++i)
             {
-                ++detonated;
-                impact = rocket->Position;
+                if (&slots[i] != &shot || sides[i] >= ordnance.size())
+                    continue;
+                lastImpact = sides[i];
+                auto& sample = ordnance[lastImpact];
+                ++sample.Detonated;
+                sample.Impact = shot.Position;
+                break;
             }
+        };
+        hooks.HookFunction(ProjectilePool::RemoveRocket, [recordImpact](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        {
+            if (pool && rocket && detonate)
+                recordImpact(pool->RocketPool, pool->RocketSides, *rocket);
             original(pool, rocket, detonate, effect);
         });
-        hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
+        hooks.HookFunction(ProjectilePool::DetonateGrenade, [recordImpact](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
         {
-            ++detonated;
-            impact = grenade->Position;
+            if (pool && grenade)
+                recordImpact(pool->GrenadePool, pool->GrenadeSides, *grenade);
             original(pool, grenade);
         });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)

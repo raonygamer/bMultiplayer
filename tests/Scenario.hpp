@@ -2,9 +2,11 @@
 
 #include <multiplayer/campaign/WorldEvents.hpp>
 
+#include <foundry/black/ProjectilePool.hpp>
 #include <foundry/debug/http/ModCommand.hpp>
 #include <foundry/events/EventBus.hpp>
 
+#include <array>
 #include <map>
 #include <string>
 
@@ -76,21 +78,28 @@ namespace multiplayer::tests
             std::uint32_t Count = 0;   ///< Total non-idle requests.
         };
 
-        std::array<GestureSample, Capacity> gestures{};  ///< Native partner animation requests.
-        std::uint32_t throws = 0;                        ///< Hand grenades issued by the native pool.
-        std::uint32_t launched = 0;                      ///< Launcher grenades, including the rifle attachment.
-        std::uint32_t rockets = 0;                       ///< Rocket launch requests.
-        std::uint32_t detonated = 0;                     ///< Grenades and rockets detonated by the title.
-        black::Vector4 impact = {};                      ///< Latest detonation in world space.
-        std::uint32_t collisions = 0;                    ///< Kills from moving bodies or scenery.
-        std::uint32_t blasts = 0;                        ///< Native kills recorded in the explosion category.
-        std::uint32_t kills = 0;                         ///< Native score updates in this copy.
-        std::uint32_t flashes = 0;                       ///< Animated partner shots accepted by the particle queue.
-        std::uint32_t tracers = 0;                       ///< Segments that acquired a tracer slot.
-        std::uint32_t sounds = 0;                        ///< Shots delivered to a bound voice.
-        std::uint32_t noises = 0;                        ///< AI hearing events originating from partners.
-        std::string difficulty;                          ///< ID most recently focused by the difficulty page, including mod rows.
-        foundry::events::EventBus::Subscription preview; ///< Watches focus without changing the profile.
-        foundry::debug::http::ModCommand command;        ///< Owned until test mod teardown.
+        /// Launches and impacts for one side of the native projectile pool.
+        struct Ordnance
+        {
+            std::uint32_t Hand = 0;      ///< Hand grenades.
+            std::uint32_t Launcher = 0;  ///< Launched grenades, including the rifle attachment.
+            std::uint32_t Rockets = 0;   ///< Rocket launch requests.
+            std::uint32_t Detonated = 0; ///< Grenades and rockets detonated by the title.
+            black::Vector4 Impact = {};  ///< Latest detonation in world space.
+        };
+
+        std::array<GestureSample, Capacity> gestures = {};                     ///< Native partner animation requests.
+        std::array<Ordnance, black::ProjectilePool::Player + 1> ordnance = {}; ///< Native side IDs run from Enemy to Player.
+        unsigned lastImpact = 0;                                               ///< Side of the latest detonation across the pool.
+        std::uint32_t collisions = 0;                                          ///< Kills from moving bodies or scenery.
+        std::uint32_t blasts = 0;                                              ///< Native kills recorded in the explosion category.
+        std::uint32_t kills = 0;                                               ///< Native score updates in this copy.
+        std::uint32_t flashes = 0;                                             ///< Animated partner shots accepted by the particle queue.
+        std::uint32_t tracers = 0;                                             ///< Segments that acquired a tracer slot.
+        std::uint32_t sounds = 0;                                              ///< Shots delivered to a bound voice.
+        std::uint32_t noises = 0;                                              ///< AI hearing events originating from partners.
+        std::string difficulty;                                                ///< ID most recently focused by the difficulty page, including mod rows.
+        foundry::events::EventBus::Subscription preview;                       ///< Watches focus without changing the profile.
+        foundry::debug::http::ModCommand command;                              ///< Owned until test mod teardown.
     };
 }

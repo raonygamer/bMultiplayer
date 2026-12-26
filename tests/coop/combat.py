@@ -7,6 +7,30 @@ import time
 from lobby import press
 
 
+def projectile_side(client, shooter):
+    """BLACK attributes the original to Player and its remote copies to Ally."""
+    return 3 if client is shooter else 1
+
+
+def in_flight(client):
+    """Exclude enemy fire on Tivliz, but keep any echo on the wrong friendly side."""
+    return [s for s in client.probe().get("projectiles", []) if s["side"] != 0]
+
+
+def launch_counts(client, shooter):
+    """Keep the friendly counters together so a short-lived echo also fails the test."""
+    sides = client.probe("ordnance")["sides"]
+    expected = projectile_side(client, shooter)
+    return {**sides[expected], "other": [s for side, s in enumerate(sides) if side and side != expected]}
+
+
+def single_launch(client, before, after, category):
+    """Exactly one launch and one detonation, even when enemy fire overlaps them."""
+    for field in ("hand", "launcher", "rockets", "detonated"):
+        assert after[field] - before[field] == int(field in (category, "detonated")), (client.name, before, after)
+    assert after["other"] == before["other"], (client.name, before, after)
+
+
 def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
     if weapon and (weapon != "BG1_BNS" or shooter.call("mission")["player"]["weapon"] != weapon):
@@ -15,10 +39,10 @@ def launch(shooter, observers, weapon, *, close=False):
     rocket = weapon == "BG1_RPG"
     clients = (shooter, *observers)
     for client in clients:
-        client.wait(lambda: not client.probe().get("projectiles"), "retire the previous launch", 8)
+        client.wait(lambda: not in_flight(client), "retire the previous launch", 8)
     primary = weapon in ("BG1_GRL", "BG1_RPG")
     category = "rockets" if rocket else "launcher" if weapon else "hand"
-    before = {c: c.probe("ordnance") for c in clients}
+    before = {c: launch_counts(c, shooter) for c in clients}
     fire = {c: c.probe("gunfire") for c in clients}
 
     def reports():
@@ -33,9 +57,9 @@ def launch(shooter, observers, weapon, *, close=False):
         # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
         shooter.key("g", .34)
         for c in clients:
-            c.wait(lambda: c.probe("ordnance")["detonated"] > before[c]["detonated"],
+            c.wait(lambda: launch_counts(c, shooter)["detonated"] > before[c]["detonated"],
                    "detonate against the wall", 2)
-        impact(clients, before, category)
+        impact(shooter, clients, before, category)
         reports()
         return
 
@@ -47,13 +71,13 @@ def launch(shooter, observers, weapon, *, close=False):
             for client in clients:
                 if client in seen:
                     continue
-                shots = client.probe().get("projectiles", [])
+                shots = in_flight(client)
                 if not shots:
                     continue
                 assert len(shots) == 1, (client.name, shots)
                 shot = shots[0]
                 assert shot["rocket"] == rocket
-                assert shot["side"] == (3 if client is shooter else 1)
+                assert shot["side"] == projectile_side(client, shooter)
                 if rocket:
                     assert not shot["ai"] and not shot["flag"]
                 seen[client] = shot
@@ -68,19 +92,17 @@ def launch(shooter, observers, weapon, *, close=False):
     if primary:
         assert shooter.probe()["rounds"] == 0
     for c in clients:
-        c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
-        assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
-    impact(clients, before, category)
+        c.wait(lambda: not in_flight(c), "finish the launch", 8)
+    impact(shooter, clients, before, category)
     reports()
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
 
 
-def impact(clients, before, category):
+def impact(shooter, clients, before, category):
     """Read the actual pool detonation and check for echoes and divergent blast locations."""
-    after = [c.probe("ordnance") for c in clients]
+    after = [launch_counts(c, shooter) for c in clients]
     for c, sample in zip(clients, after):
-        assert sample[category] == before[c][category] + 1, (c.name, sample)
-        assert sample["detonated"] == before[c]["detonated"] + 1, (c.name, sample)
+        single_launch(c, before[c], sample, category)
         assert sample["impact"][:3] == after[0]["impact"][:3], after
     print(f"{category} detonated once at {after[0]['impact'][:3]} on {len(clients)} games", flush=True)
 
@@ -213,22 +235,22 @@ def explosives(host, guest, link=None, *, debris=False):
                         "position the rocket target", 4)
         time.sleep(.8)  # Let the teleported character's collision proxy settle on both peers.
         before = host.probe(), guest.probe()
-        ordnance = {client: client.probe("ordnance") for client in clients}
+        ordnance = {client: launch_counts(client, shooter) for client in clients}
         blocked = link and shooter is guest
         if blocked:
             link.block = "world"
         shooter.key("Mouse1", .34)
         for client in clients:
-            client.wait(lambda: client.probe("ordnance")["detonated"] > ordnance[client]["detonated"],
+            client.wait(lambda: launch_counts(client, shooter)["detonated"] > ordnance[client]["detonated"],
                         f"detonate {shooter.name}'s rocket", 4)
         if blocked:
             assert link.filtered and len(link.impacts) == 1
-            assert not guest.probe().get("projectiles")
+            assert not in_flight(guest)
             print("Guest retired the rocket with the host reply held back", flush=True)
             link.block = None
         else:
-            impact(clients, ordnance, "rockets")
-        location = shooter.probe("ordnance")["impact"][:3]
+            impact(shooter, clients, ordnance, "rockets")
+        location = launch_counts(shooter, shooter)["impact"][:3]
         assert math.dist(location, point) < 1.5, (shooter.name, point, location)
         shooter.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                      "apply rocket damage on both machines", 5)
@@ -236,7 +258,7 @@ def explosives(host, guest, link=None, *, debris=False):
         if link:
             assert len(link.impacts) == (1 if blocked else 2)
             for client in clients:
-                assert client.probe("ordnance")["detonated"] == ordnance[client]["detonated"] + 1
+                single_launch(client, ordnance[client], launch_counts(client, shooter), "rockets")
         after = host.probe(), guest.probe()
         def scores(field):
             return tuple(end[field] - start[field] for start, end in zip(before, after))
