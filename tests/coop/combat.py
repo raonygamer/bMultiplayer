@@ -445,6 +445,85 @@ def firefight(host, guest):
     print("Guest killed the host enemy with live fire and received sole credit", flush=True)
 
 
+def retarget(host, guest):
+    """Replace a soldier's visible squad target without overriding its senses, aim or orders."""
+    def firefight_in_progress():
+        roster = host.probe("actors", targets=True)
+        squad = {a["target_id"]: a for a in roster["actors"] if a["partner"] == 15 and 29 <= a["type"] <= 31}
+        live = enemies(guest)
+        for actor in roster["actors"]:
+            index = actor["selected"]
+            if (actor["key"] not in live or actor["state"] or actor["health"] <= 0 or index < 0
+                    or not actor["fire"] or actor.get("rounds", 0) < 15):
+                continue
+            identity, visible, _, distance = actor["targets"][index]
+            if identity in squad and visible and 3 < distance < 38:
+                return roster, actor, squad[identity]["position"][:3]
+
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    roster, attacker, post = host.wait(firefight_in_progress, "see the patrol shoot at an ally", 20)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    key = attacker["key"]
+    remote = next(a["target_id"] for a in roster["actors"] if a["partner"] == 1)
+    local = roster["local_target"]
+    assert remote >= 0 and local >= 0 and remote != local
+    h = host.probe()["position"][:3]
+    g = guest.probe()["position"][:3]
+
+    # Leave the shooter on its own route. Move the allies to cover, then
+    # alternate the players at the spot the enemy was already firing on.
+    for body in roster["actors"]:
+        if body["key"] == key or body["partner"] != 15 or body["state"] or body["health"] <= 0:
+            continue
+        assert host.call("enemy", action="freeze", slot=body["slot"], enabled=True)["ok"]
+        if 29 <= body["type"] <= 31:
+            home = [h[0] - .85 * (body["target_id"] + 1), h[1], h[2]]
+            assert host.call("enemy", action="move", slot=body["slot"], position=home, heading=0.)["ok"]
+
+    def target():
+        current = host.probe("actors", targets=True)
+        return next(body for body in current["actors"] if body["key"] == key)
+
+    guest.move(post)
+    time.sleep(.4)
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    turns = ((guest, host, h, remote), (host, guest, g, local))
+    for index, (exposed, other, cover, expected) in enumerate(turns * 2):
+        if index:
+            other.move(cover)
+            exposed.move(post)
+
+        def engaging():
+            actor = target()
+            if actor["selected"] >= 0:
+                identity, visible, _, _ = actor["targets"][actor["selected"]]
+                if identity == expected and visible:
+                    return actor
+
+        start = time.monotonic()
+        actor = host.wait(engaging, f"switch to {exposed.name} in the open", 6)
+        elapsed = time.monotonic() - start
+        before = actor["rounds"]
+
+        def shooting():
+            nonlocal before
+            current = engaging()
+            if not current:
+                return False
+            fired = current["rounds"] < before
+            before = current["rounds"]
+            return fired
+
+        host.wait(shooting, "fire on the newly exposed player", 8)
+        print(f"Switched to {exposed.name} in {elapsed:.2f}s and fired", flush=True)
+
+    assert host.call("enemy", action="freeze", slot=attacker["slot"], enabled=True)["ok"]
+    guest.wait(lambda: target()["rounds"] == enemies(guest)[key]["rounds"]
+               and math.dist(target()["aim"][:3], enemies(guest)[key]["aim"][:3]) < .01,
+               "replicate the final aim and rounds", 6)
+
+
 def paused_shots(host, guest):
     """A guest menu consumes local input. A host pause actually stops the team."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]

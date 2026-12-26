@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.71 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.72 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -116,6 +116,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | --- | --- |
 | `rules` | Check a host-configured encounter, friendly fire in both directions and the guest's rule values across unit boundaries. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
+| `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
@@ -124,6 +125,8 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
+| `drops` | Check a weapon's flight, resting position and recovery under packet loss. |
+| `enemy-loot` | Kill an enemy while another player is far away and the pickup pool is full. Compare the drops on return and after a late join. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 

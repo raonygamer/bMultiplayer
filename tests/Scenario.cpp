@@ -339,6 +339,9 @@ namespace multiplayer::tests
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
+            const bool targets = request.Arguments.value("targets", false);
+            if (targets && World::Get())
+                result["local_target"] = World::Get()->Local.TargetID;
             if (auto* pool = CharacterPool::Get())
             {
                 const auto* physics = PhysicsSystem::Get();
@@ -407,6 +410,14 @@ namespace multiplayer::tests
                         if (assembly && assembly->Index < solver->AssemblyCapacity && solver->Assemblies[assembly->Index] == assembly &&
                             assembly->Count == 1 && assembly->Fixtures && assembly->Fixtures->Body && assembly->Fixtures->Body->World == solver->World)
                             result["actors"].back()["assembly"] = assembly->Index;
+                    }
+                    if (targets)
+                    {
+                        auto& sample = result["actors"].back();
+                        sample["target_id"] = actor.TargetID;
+                        sample["selected"] = brain.Selected;
+                        for (const auto& candidate : brain.Targets)
+                            sample["targets"].push_back({ candidate.ID, candidate.Visible, candidate.Score, candidate.Distance });
                     }
                     if (actor.Attachments)
                         result["actors"].back()["model"] = actor.Attachments->Weapon.GetAddress();

@@ -248,36 +248,7 @@ namespace multiplayer::campaign
                 brain->Locomotion = gait;
                 body->MeasuredSpeed = measured;
             });
-        if (AIBrain::Perceive)
-            hooks.HookFunction(AIBrain::Perceive, [this](auto& original, GPointer<GPointer<AIBrain>> senses)
-            {
-                auto* ai = active && network.GetRoom().Mode == Role::Host ? AIManager::Get() : nullptr;
-                if (!ai || !senses || !*senses || !(*senses)->Body)
-                    return original(senses);
-                const auto saved = ai->Squad;
-                const auto& eye = (*senses)->Body->Position;
-                for (std::uint8_t slot = 1; slot < Capacity; ++slot)
-                {
-                    auto actor = partners[slot].Body;
-                    if (!actor || !Partner(slot) || std::ranges::contains(ai->Squad, actor))
-                        continue;
-                    auto* far = &ai->Squad.back();
-                    for (auto& candidate : ai->Squad)
-                    {
-                        if (!candidate)
-                        {
-                            far = &candidate;
-                            break;
-                        }
-                        if (*far && Distance(eye, candidate->Position) > Distance(eye, (*far)->Position))
-                            far = &candidate;
-                    }
-                    if (!*far || Distance(eye, actor->Position) < Distance(eye, (*far)->Position))
-                        *far = actor;
-                }
-                original(senses);
-                ai->Squad = saved;
-            });
+        InstallPerception(hooks);
         return true;
     }
 

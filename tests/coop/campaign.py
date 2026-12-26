@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, soldier, strikes, suppressors, voices
+from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
 from focus import focus
 from inventory import enemy_loot, inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
@@ -155,7 +155,7 @@ def main():
     scenarios = (
         "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "enemy-loot", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "boundary-loss", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
@@ -219,13 +219,15 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "enemy-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
+            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario in ("grenades", "gestures"):
                 level = 4
             elif args.scenario == "pressure":
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
+            if args.scenario == "retarget":
+                assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
             if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "enemy-loot", "boundary-loss", "readmission"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
@@ -344,6 +346,9 @@ def main():
             elif args.scenario == "firefight":
                 ready(host, guest)
                 firefight(host, guest)
+            elif args.scenario == "retarget":
+                ready(host, guest)
+                retarget(host, guest)
             elif args.scenario == "strike":
                 ready(host, guest)
                 strikes(host, guest)

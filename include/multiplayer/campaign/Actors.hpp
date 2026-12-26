@@ -142,6 +142,8 @@ namespace multiplayer::campaign
 
         /// @param hooks Permanent lifetime group.
         void InstallWaves(foundry::HookGroup& hooks);
+        /// @param hooks Permanent sensing and target scoring callbacks.
+        void InstallPerception(foundry::HookGroup& hooks);
         /// @param world Resident mission.
         void Reinforce(black::World& world);
         /// @param point Verified, resident enemy template.
