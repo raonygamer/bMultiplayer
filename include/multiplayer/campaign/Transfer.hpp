@@ -79,6 +79,12 @@ namespace multiplayer::campaign
         std::uint32_t Ticket = 0;          ///< Per-peer monotonically increasing request number.
         Parcel Item;                       ///< Item referenced by this operation.
 
+        /// @return Whether an explicit action may release this pending automatic pickup.
+        bool Automatic() const noexcept
+        {
+            return (Action == Exchange::Claim || Action == Exchange::Grant) && Item.Kind != ItemKind::Weapon;
+        }
+
         /// @return Reliable record before recipient addressing.
         Event Encode() const noexcept;
         /// @param message Validated world envelope.

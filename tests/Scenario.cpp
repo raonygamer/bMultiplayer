@@ -186,6 +186,8 @@ namespace multiplayer::tests
                     const auto& item = manager->Items[i];
                     if (!item.Active || item.Removing)
                         continue;
+                    if (manager->Nearest.Get() == &item)
+                        result["nearest"] = i;
                     result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
                     if (!motion || !item.Physics)
                         continue;

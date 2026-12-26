@@ -71,9 +71,48 @@ def throwing(host, guest, link):
     assert last["position"][0] < start[0] and abs(last["position"][1] - start[1]) < .32
     assert len(drops(host)) == len(drops(guest)) == 1
     assert sum(slot[0] >= 0 for slot in contents(guest)["slots"]) == 1
-    take(guest, last["position"])
+    # Put first aid at the foot of the dropped weapon. A full player must
+    # leave it available to the party without ever reserving it.
+    point = last["position"][:3]
+    assert host.call("experiment", action="pickup", kind=0, variant=1, position=point)["ok"]
+    guest.wait(lambda: drop_of(guest, 0), "receive the overlapping first aid", 6)
+    assert guest.call("player", action="health", fraction=1.)["ok"]
+    full = guest.probe()["health"]
+    guest.move(point)
+    guest.wait(lambda: contents(guest).get("nearest") == drop_of(guest, 2)["index"],
+               "offer the dropped weapon", 5)
+    time.sleep(1)
+
+    def tickets(action, kind):
+        return {ticket for op, item, ticket in link.pickups.copy() if (op, item) == (action, kind)}
+
+    claim, commit, cancel = 2, 6, 7
+    kit, weapon = 0, 2
+    assert not tickets(claim, kit), link.pickups
+    # Wound the player and delay the host's grant. Interact must supersede
+    # the automatic claim even while its reply is still on the wire.
+    link.block = "world"
+    try:
+        assert guest.call("player", action="health", fraction=.35)["ok"]
+        pending = guest.wait(lambda: tickets(claim, kit), "claim first aid while injured", 5)
+        guest.key("f", .35)
+        guest.wait(lambda: tickets(cancel, kit) == pending and tickets(claim, weapon),
+                   "cancel first aid and claim the weapon with one press", 4)
+    finally:
+        link.block = None
     guest.wait(lambda: contents(guest)["slots"] == carried and not drops(host)
-               and not drops(guest), "recover one weapon and its original magazine", 8)
+               and not drops(guest), "recover the original magazine and use first aid", 8)
+    # Dropping the gun also commits a transfer. Only match the tickets
+    # originally sent as pickup claims, never the deposit.
+    def collected(kind):
+        return tickets(commit, kind) & tickets(claim, kind)
+
+    guest.wait(lambda: len(collected(kit)) == len(collected(weapon)) == 1,
+               "commit both pickups exactly once", 4)
+    assert collected(kit).isdisjoint(pending)
+    assert guest.probe()["health"] > full * .35 and not contents(guest)["packs"]
+    assert link.filtered
+    print("Full health left first aid free, Interact superseded an outstanding claim, both pickups committed once")
     assert link.dropped and link.duplicates
     print(f"Guest weapon settled and was retrieved with {link.dropped} lost and {link.duplicates} duplicate packets")
 
@@ -145,22 +184,24 @@ def matching_drops(host, *guests):
     return True
 
 
-def enemy_loot(party, host, guest, ready):
-    """Force a native enemy drop to reuse occupied slots while the host stays at spawn."""
-    guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),
+def enemy_loot(party, host, guest, ready, shooter):
+    """Force a native enemy drop to reuse occupied slots while one player stays at spawn."""
+    guest.wait(lambda: len(patrol := enemies(host)) >= 3 and patrol.keys() == enemies(guest).keys(),
                "synchronize the street patrol", 15)
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     start = host.probe()["position"][:3]
-    origin = guest.probe()["position"][:3]
+    origin = shooter.probe()["position"][:3]
     # A clear patch of the lower street, between the parked cars.
     point = [-75.13, -3.59, 29.75]
+    # The host entering the street can trigger scripted deaths. Select the
+    # victim after that entry, before filling the remaining pickup slots.
+    shooter.move([point[0], point[1], point[2] - 3.7])
+    time.sleep(1)
     patrol = enemies(host)
     target = min(patrol, key=lambda k: math.dist(patrol[k]["position"][:3], point))
     assert host.call("enemy", action="move", slot=patrol[target]["slot"], position=point, heading=math.pi)["ok"]
-    guest.move([point[0], point[1], point[2] - 3.7])
-    guest.wait(lambda: target in enemies(guest) and math.dist(enemies(guest)[target]["position"][:3], point) < .2,
+    guest.wait(lambda: (actor := enemies(guest).get(target)) and math.dist(actor["position"][:3], point) < .2,
                "receive the distant target", 5)
-    assert math.dist(guest.probe()["position"][:3], start) > 65
     time.sleep(1)
     pool = contents(host)
     for index in range(pool["capacity"] - pool["occupied"]):
@@ -170,18 +211,27 @@ def enemy_loot(party, host, guest, ready):
                "fill both pickup pools", 9)
     frames = {item["index"]: item["spawn_frame"] for item in contents(host)["items"]}
     assert len(frames) == pool["capacity"]
-    kills = guest.probe()["kills"]
+
+    # Veblensk can reuse a dead soldier's script key across the street.
+    def present():
+        victim = enemies(host).get(target)
+        return victim and math.dist(victim["position"][:3], point) < 6
+
+    assert present()
+    distance = math.dist(guest.probe()["position"][:3], host.probe()["position"][:3])
+    assert distance > 65
+    kills = shooter.probe()["kills"]
     for _ in range(5):
-        if target not in enemies(host):
+        if not present():
             break
-        eye = guest.call("mission")["camera"]["position"]
+        eye = shooter.call("mission")["camera"]["position"]
         dx, dy, dz = (point[i] - eye[i] for i in range(3))
-        guest.look(math.atan2(dx, dz), math.atan2(dy + 1.2, math.hypot(dx, dz)))
-        guest.key("Mouse1", .32)
+        shooter.look(math.atan2(dx, dz), math.atan2(dy + 1.2, math.hypot(dx, dz)))
+        shooter.key("Mouse1", .32)
         time.sleep(.25)
-    guest.wait(lambda: guest.probe()["kills"] == kills + 1 and target not in enemies(host),
-               "kill one distant enemy with guest bullets", 5)
-    guest.move(origin)
+    shooter.wait(lambda: shooter.probe()["kills"] == kills + 1 and not present(),
+                 "kill one distant enemy with live rounds", 5)
+    shooter.move(origin)
 
     def replacements():
         return [item for item in drops(host) if frames[item["index"]] != item["spawn_frame"]]
@@ -194,8 +244,39 @@ def enemy_loot(party, host, guest, ready):
     guest.move(point)
     time.sleep(1)
     guest.wait(lambda: matching_drops(host, guest, late), "revisit the same drops after late join", 9)
-    assert any(item["kind"] == 2 and math.dist(item["position"][:3], point) < 6 for item in replacements())
+    rifles = [item for item in replacements() if item["kind"] == 2 and math.dist(item["position"][:3], point) < 6]
+    assert len(rifles) == 1, rifles
+    print(f"{shooter.name} killed a soldier with players {distance:.1f} m apart and all {len(frames)} slots occupied", flush=True)
     print(f"All three players matched {len(drops(host))} drops, recycled slots {len(replacements())}", flush=True)
+    if shooter is host:
+        # The original guest never saw the attack up close. Check that the replica
+        # is a usable weapon, including its magazine, and retires on all three peers.
+        rifle = rifles[0]
+        weapon = patrol[target]["weapon"]
+        players = host, guest, late
+        assert all(weapon not in [w[0] for w in contents(c)["slots"]] for c in players)
+
+        def instances():
+            return {(item["index"], item["spawn_frame"]) for item in drops(host)
+                    if item["kind"] == 2 and item["variant"] == rifle["variant"]}
+
+        # Other deaths leave identical AKs nearby. Their original slots must survive.
+        remaining = instances()
+        remaining.remove((rifle["index"], rifle["spawn_frame"]))
+        take(guest, rifle["position"])
+
+        def collected():
+            if instances() != remaining:
+                return False
+            for client in players:
+                inventory = contents(client)
+                magazines = [rounds for slot, rounds in inventory["slots"] if slot == weapon]
+                if magazines != ([rifle["rounds"]] if client is guest else []):
+                    return False
+            return matching_drops(host, guest, late)
+
+        guest.wait(collected, "take the distant rifle once and retire it everywhere", 12)
+        print(f"Only the distant guest recovered {patrol[target]['held']} with {rifle['rounds']} rounds", flush=True)
 
 
 def inventory(party, host, guest, ready):

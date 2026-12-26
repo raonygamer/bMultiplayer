@@ -156,7 +156,7 @@ def main():
     scenarios = (
         "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "boundary-loss", "door-regroup", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
@@ -220,7 +220,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
+            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario in ("grenades", "gestures"):
                 level = 4
@@ -229,7 +229,7 @@ def main():
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario == "retarget":
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "enemy-loot", "boundary-loss", "door-regroup", "readmission"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -240,8 +240,9 @@ def main():
                         reconnect(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
-                    elif args.scenario == "enemy-loot":
-                        enemy_loot(party, host, guest, ready)
+                    elif args.scenario in ("enemy-loot", "host-loot"):
+                        shooter = host if args.scenario == "host-loot" else guest
+                        enemy_loot(party, host, guest, ready, shooter)
                     elif args.scenario == "boundary-loss":
                         boundary_loss(host, guest, link)
                     elif args.scenario == "door-regroup":

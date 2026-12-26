@@ -608,6 +608,21 @@ namespace
         using namespace campaign;
         const Parcel ammo{ 0x1234567887654321, { 1, -2.5f, 3 }, 20, ItemKind::Ammo, 4, 2, 3, true };
         Transfer transfer{ Exchange::Grant, 101, ammo };
+        REQUIRE(transfer.Automatic());
+        auto pending = transfer;
+        pending.Action = Exchange::Claim;
+        REQUIRE(pending.Automatic());
+        pending.Item.Kind = ItemKind::Weapon;
+        REQUIRE(!pending.Automatic());
+        pending.Action = Exchange::Grant;
+        REQUIRE(!pending.Automatic());
+        pending.Item.Kind = ItemKind::Kit;
+        REQUIRE(pending.Automatic());
+        for (const auto action : { Exchange::Offer, Exchange::Swap, Exchange::Commit, Exchange::Cancel })
+        {
+            pending.Action = action;
+            REQUIRE(!pending.Automatic());
+        }
         auto record = transfer.Encode();
         record.Address(2, 41);
         REQUIRE(record.Targets(41) && !record.Targets(40));

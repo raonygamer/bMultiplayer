@@ -23,6 +23,7 @@ class Link:
         self.error = None
         self.block = None
         self.impacts = set()
+        self.pickups = set()
         self.dropped = self.duplicates = self.filtered = 0
 
     def __enter__(self):
@@ -47,13 +48,17 @@ class Link:
                     _, target, data = heapq.heappop(pending)
                     # BKCO v19's kind is byte 6. Block a stream independently
                     # of the session's state and membership traffic.
-                    if target == self.guest and data[6] == 6:
+                    if data[6] == 6:
                         # The world stream batches 46-byte records, except for launches.
                         offset = 28
                         for _ in range(data[24]):
                             kind = data[offset + 8]
-                            if kind == 8:
+                            if target == self.guest and kind == 8:
                                 self.impacts.add(data[offset + 14:offset + 22])
+                            elif target == self.host and kind == 9 and data[offset + 11] in (2, 6, 7):
+                                # Deduplicate item requests by action, pickup kind and ticket.
+                                ticket = int.from_bytes(data[offset + 34:offset + 38], "little")
+                                self.pickups.add((data[offset + 11], data[offset + 40], ticket))
                             offset += 138 if kind == 3 else 46
                     if self.block == "both":
                         self.filtered += 1

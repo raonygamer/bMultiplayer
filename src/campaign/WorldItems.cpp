@@ -21,6 +21,14 @@ namespace multiplayer::campaign
     {
         /// @note USA 0x1EAD53 tests the pickup in EDI after the stock height and distance checks.
         constexpr foundry::game::CodeSite Contact = { { 0x001EAD53 }, "8B 87 40 01 00 00 83 F8 04 0F 87 ? ? ? ? FF 24 85" };
+        /// @note The injured branch at 0x1EADDE precedes the sound and immediate use of a small pack.
+        constexpr foundry::game::CodeSite FirstAid = { { 0x001EADF5 }, "8B 0D ? ? ? ? 8B 91 C8 D3 00 00 8B 72 30 6A 00 B8 05 00 00 00" };
+        /// @note TakeHealthPack has saved ESI and accepted the pack. EDI still holds the contact until AL increments.
+        constexpr foundry::game::CodeSite StoreKit = { { 0x001EA6D3 }, "FE C0 57 0F BE F8 88 81 E1 08 00 00" };
+        /// @note Only the pickup iterator calls TakeHealthPack with the pickup in EDI.
+        constexpr foundry::game::CodeSite KitReturn = { { 0x001EAE25 }, "84 C0 75 22 8B 8F 40 01 00 00" };
+        /// @note The false return from TakeHealthPack restores ESI without changing the pouch or playing a sound.
+        constexpr foundry::game::CodeSite RefuseKit = { { 0x001EA6C9 }, "32 C0 5E C3" };
         /// @note The collision iterator continues with AL set when the item was not collected.
         constexpr foundry::game::CodeSite Skip = { { 0x001EAF1D }, "5F 5E B0 01 5B 8B E5 5D C3" };
 
@@ -50,7 +58,7 @@ namespace multiplayer::campaign
 
     bool WorldItems::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array sites = { Contact, Skip };
+        constexpr std::array sites = { Contact, FirstAid, StoreKit, KitReturn, RefuseKit, Skip };
         if (!black::Inventory::BeginTake || !black::Inventory::Limits || !black::Inventory::AddAmmo || !PickupManager::DropWeapon ||
             !PickupManager::Remove || !PickupManager::Spawn || !PickupManager::Current ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", sites))
@@ -61,8 +69,23 @@ namespace multiplayer::campaign
             if (!Enabled())
                 return;
             const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
-            if (pickup && !Touch(*pickup, false))
+            // The catalog selects immediate use or storage. Let BLACK test health
+            // and pouch space before reserving either kind of pack on the host.
+            if (pickup && pickup->Kind != static_cast<unsigned>(ItemKind::Kit) && !Touch(*pickup, false))
                 cpu.ContinueAt(Skip.Address);
+        });
+        hooks.HookInstruction(FirstAid.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
+            if (Enabled() && pickup && !Touch(*pickup, false))
+                cpu.ContinueAt(Skip.Address);
+        });
+        hooks.HookInstruction(StoreKit.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const GPointer<const bjit::guest::Address> stack(cpu.GetRegister(bjit::guest::Register::ESP));
+            const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
+            if (Enabled() && stack[1] == KitReturn.Address && pickup && !Touch(*pickup, false))
+                cpu.ContinueAt(RefuseKit.Address);
         });
         hooks.HookFunction(black::Inventory::BeginTake, [this](auto& original, GPointer<black::Inventory> inventory, std::uint32_t replace)
         {
@@ -202,8 +225,12 @@ namespace multiplayer::campaign
         {
             if (!synced)
                 return false;
-            if (!request && !selection && Supplies::CanTake(manager, World::Get()->Local, pickup))
+            if (!selection && (!request || (weapon && request->Automatic())) && Supplies::CanTake(manager, World::Get()->Local, pickup))
             {
+                // The ordered stream releases the previous reservation before
+                // the weapon claim. A late grant carries the superseded ticket.
+                if (request)
+                    Finish(false);
                 request = Transfer{ Exchange::Claim, ++sequence, *item };
                 // A retained weapon can be collected beyond its original doorway.
                 request->Item.Unit = unit;

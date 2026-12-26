@@ -179,7 +179,7 @@ namespace multiplayer::campaign
 
     void WorldItems::Drop(Item item)
     {
-        if (!Enabled() || request || selection || (network.GetRoom().Mode == Role::Guest && !synced))
+        if (!Enabled() || (request && !request->Automatic()) || selection || (network.GetRoom().Mode == Role::Guest && !synced))
             return Report("WAITING FOR HOST");
         auto& body = World::Get()->Local;
         auto& carried = body.Carried;
@@ -192,18 +192,21 @@ namespace multiplayer::campaign
                 return Report("DETACH SUPPRESSOR FIRST");
             return Report("ITEM UNAVAILABLE");
         }
+        const bool draw = valid->Kind == ItemKind::Weapon && valid->Equipped;
+        if (draw)
+        {
+            // BLACK animates a draw using the other of its two first-person controllers.
+            // A slot provider keeps the next weapon in that position.
+            const auto slots = carried.GetSlots();
+            if (carried.Slot < 0 || carried.Slot > 1 || slots.size() < 2 || !slots[1u - static_cast<unsigned>(carried.Slot)])
+                return Report("NO WEAPON TO SWITCH TO");
+        }
+        if (request)
+            Finish(false);
         selection = valid;
         until = clock + 6000;
-        if (valid->Kind != ItemKind::Weapon || !valid->Equipped)
+        if (!draw)
             return Deposit();
-        // BLACK animates a draw using the other of its two first-person controllers.
-        // A slot provider keeps the next weapon in that position.
-        const auto slots = carried.GetSlots();
-        if (carried.Slot < 0 || carried.Slot > 1 || slots.size() < 2 || !slots[1u - static_cast<unsigned>(carried.Slot)])
-        {
-            selection.reset();
-            return Report("NO WEAPON TO SWITCH TO");
-        }
         carried.State = black::Inventory::Activity::Switching;
         carried.Busy = 1;
         carried.Delay = 0;

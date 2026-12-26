@@ -258,7 +258,8 @@ namespace multiplayer::campaign
         switch (static_cast<ItemKind>(pickup.Kind))
         {
         case ItemKind::Kit:
-            return index < table->Counts[2] && (index || body.HealthPacks < black::Character::HealthPackLimit);
+            // Contact reaches us only after the native health or pouch test.
+            return index < table->Counts[2];
         case ItemKind::Ammo: {
             if (index >= table->Counts[1] || !table->Ammunition)
                 return false;

@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.80 requires bRunner 1.1.1 and bFoundry 1.2.1 or newer with mod API 64. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.81 requires bRunner 1.1.1 and bFoundry 1.2.1 or newer with mod API 64. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -140,8 +140,8 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
-| `drops` | Check a weapon's flight, resting position and recovery under packet loss. |
-| `enemy-loot` | Kill an enemy while another player is far away and the pickup pool is full. Compare the drops on return and after a late join. |
+| `drops` | Follow a thrown weapon to rest beside a first-aid kit. Verify full health leaves the kit free, then delay its grant and use Interact to recover the gun under packet loss. |
+| `enemy-loot`, `host-loot` | Fill the pickup pool, then have the guest or host kill an enemy far from the other player. Compare the drops after a late join. For a host kill, have the distant guest collect the rifle and verify its magazine and ownership on all three copies. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
