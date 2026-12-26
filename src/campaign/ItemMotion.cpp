@@ -22,9 +22,10 @@ namespace multiplayer::campaign
 
         /// @param pickup Donated item in the host solver.
         /// @param elapsed Milliseconds since its last observation.
+        /// @param supported Duration of consecutive observations at ground height.
         /// @note A weapon's rounded hull can rock indefinitely on flat ground. Dissipate
         ///       low-speed rolling motion without pinning the body or changing shared materials.
-        void ResistRolling(const black::Pickup& pickup, std::uint64_t elapsed) noexcept
+        void ResistRolling(const black::Pickup& pickup, std::uint64_t elapsed, std::uint64_t supported) noexcept
         {
             const auto assembly = pickup.Physics->Assembly;
             if (!assembly || !assembly->Count || !assembly->Fixtures)
@@ -39,6 +40,18 @@ namespace multiplayer::campaign
             const auto speed = velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2];
             if (speed > step * step)
                 return;
+            // A resting rifle can alternate between two contact points and
+            // reset the solver's counter on each change. Only finish an
+            // existing rest attempt, below BLACK's own wake speed (0x1E45F3).
+            const auto& spin = body->Angular;
+            const float angular = spin[0] * spin[0] + spin[1] * spin[1] + spin[2] * spin[2];
+            if (supported >= 800 && body->RestCount && speed < .05f * step * step && angular < .25f * step * step)
+            {
+                body->Linear = {};
+                body->Angular = {};
+                body->RestCount = body->World->RestSteps;
+                return;
+            }
             const float retain = std::exp(-.012f * static_cast<float>(elapsed));
             for (auto& component : body->Angular)
                 component *= retain;
@@ -77,7 +90,7 @@ namespace multiplayer::campaign
         {
             placed.Supported += elapsed;
             if (placed.Supported >= 300)
-                ResistRolling(pickup, elapsed);
+                ResistRolling(pickup, elapsed, placed.Supported);
         }
         else
             placed.Supported = 0;
