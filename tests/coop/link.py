@@ -177,9 +177,22 @@ def silence(host, guest, link):
     assert link.block == "npc" and link.filtered
     held("Admission without actor packets")
     pause()
+    guest.wait(lambda: guest.probe()["paused"], "stop the guest's AI tick before the first snapshot", 6)
+    guest.key("Escape")
+    guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "open the guest menu", 6)
+    before = population(guest)
+    frozen = guest.probe()["world_time"]
     link.block = None
     guest.wait(match, "catch the first actor snapshot", 7)
+    added = population(guest).keys() - before.keys()
+    assert added, "expected the host's patrol to arrive while the guest was paused"
     held("Host pause")
+    assert guest.probe()["world_time"] == frozen
+    assert guest.call("pages").get("current") == "PauseMenu"
+    guest.key("Escape")
+    guest.wait(lambda: guest.call("pages").get("current") != "PauseMenu", "dismiss only the guest menu", 6)
+    assert guest.probe()["paused"]
+    print(f"Guest took control of {len(added)} new replicas while paused", flush=True)
     resume()
     for direction in ("npc", "down"):
         time.sleep(.8)

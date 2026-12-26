@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.74 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.75 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -109,7 +109,8 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `regroup`, `focus` | Verify the landing heading, pause menu, health-pack key and remapped hold controls. Verify background play and the return of offline pause. |
 | `quit`, `abandon` | Leave play or the failure screen, reuse the room and let a guest leave independently. |
 | `results`, `wait` | Save in both orders, including a host starting the next mission before the guest finishes. |
-| `link`, `silence` | Lose, reorder and duplicate packets, isolate individual streams, resume a downed player and recover a missing completion message. |
+| `link` | Lose, reorder and duplicate packets, resume a downed player and recover a missing completion message. |
+| `silence` | Delay the first enemy snapshot until the guest opens a menu under host pause. Check that new actors stay still, then interrupt enemy updates and all downstream traffic separately. |
 | `replacement` | Restart the host on the same port while a guest is down. |
 | `collection`, `crossing` | Collect intel or enter and leave the exit during an outage. Verify the recovered event and check the intel with a fresh profile. |
 

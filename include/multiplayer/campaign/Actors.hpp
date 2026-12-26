@@ -214,7 +214,8 @@ namespace multiplayer::campaign
         /// @param weight Fraction of distance to advance. One for an already interpolated player.
         void Move(black::Character& body, Vector feet, float yaw, float weight);
         /// Stops queued motion and attacks while keeping the last authoritative poses.
-        void Suspend() noexcept;
+        /// @param reconciled The latest packet could have added actors while Think is stopped.
+        void Suspend(bool reconciled = false);
         /// Hands the guest's characters back to the local AI after a disconnect.
         void Restore();
         /// @param world Ready world with a fresh snapshot.
