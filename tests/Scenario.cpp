@@ -153,9 +153,26 @@ namespace multiplayer::tests
                 result["slots"].push_back({ slot ? slot->ID : -1, slot && slot->Primary ? slot->Primary->Rounds : 0 });
             result["items"] = JSON::array();
             if (auto manager = *PickupManager::Current)
-                for (const auto& item : manager->Items)
-                    if (item.Active && !item.Removing)
-                        result["items"].push_back({ { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+            {
+                result["capacity"] = manager->Occupied.size();
+                result["occupied"] = manager->Occupied.size() - std::ranges::count(manager->Occupied, 0);
+                const bool motion = request.Arguments.value("motion", false);
+                for (std::size_t i = 0; i < manager->Items.size(); ++i)
+                {
+                    const auto& item = manager->Items[i];
+                    if (!item.Active || item.Removing)
+                        continue;
+                    result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+                    if (!motion || !item.Physics)
+                        continue;
+                    const auto assembly = item.Physics->Assembly;
+                    if (!assembly || !assembly->Count || !assembly->Fixtures)
+                        continue;
+                    const auto rigid = assembly->Fixtures->Body;
+                    if (rigid && rigid->World)
+                        result["items"].back()["motion"] = { { "step", rigid->World->Step }, { "linear", rigid->Linear }, { "angular", rigid->Angular }, { "rest", rigid->RestCount }, { "limit", rigid->World->RestSteps } };
+                }
+            }
             return result;
         }
         if (action == "look")

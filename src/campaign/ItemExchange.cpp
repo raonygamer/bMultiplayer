@@ -94,6 +94,7 @@ namespace multiplayer::campaign
         }
         else
         {
+            item.Owner = source;
             if (!Supplies::Valid(manager, item) || actor->Unit != unit)
                 return reject();
             if (offer.Action == Exchange::Swap)
@@ -104,7 +105,6 @@ namespace multiplayer::campaign
             }
             item.Key = ++serial;
             item.Dropped = true;
-            item.Owner = source;
             if (!Place(item, offer.Action == Exchange::Offer, actor))
                 return reject();
             if (offer.Action == Exchange::Swap)

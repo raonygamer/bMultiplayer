@@ -98,9 +98,8 @@ namespace multiplayer::campaign
                 continue;
             auto& placed = *ground[i];
             auto& pickup = manager.Items[i];
-            if (!pickup.Active || !manager.Occupied[i] || pickup.Removing || pickup.Physics || pickup.Kind != static_cast<unsigned>(placed.Item.Kind) ||
-                pickup.Variant != placed.Item.Variant)
-                return;
+            if (!manager.Occupied[i] || !placed.Matches(pickup) || pickup.Physics)
+                continue;
             placed.From = Frame(pickup);
             placed.Item.Point = update.Point;
             placed.Item.Basis = update.Basis;

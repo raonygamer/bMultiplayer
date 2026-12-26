@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.69 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.70 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 

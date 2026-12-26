@@ -46,6 +46,25 @@ namespace multiplayer::campaign
         rounds = 0;
     }
 
+    void WorldItems::Displace(std::size_t index)
+    {
+        auto& placed = ground[index];
+        if (!placed)
+            return;
+        if (network.GetRoom().Mode == Role::Host)
+        {
+            if (!placed->Reserved)
+                Publish(Exchange::Remove, placed->Item);
+        }
+        else if (waiting.size() < ground.size() && std::ranges::none_of(waiting, [&](const Parcel& pending)
+        {
+            return pending.Same(placed->Item);
+        }))
+            waiting.push_back(placed->Item);
+        placed.reset();
+        nextPlacement = 0;
+    }
+
     void WorldItems::Update(const Player& player, std::uint64_t now)
     {
         clock = now;
@@ -88,10 +107,25 @@ namespace multiplayer::campaign
             nextPlacement = 0;
         }
         auto& manager = **PickupManager::Current;
+        const auto& rules = *settings.Get();
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
+            auto& pickup = manager.Items[i];
+            if (ground[i] && (!manager.Occupied[i] || !ground[i]->Matches(pickup)))
+                Displace(i);
             if (!ground[i])
+            {
+                // BLACK creates additional ammunition and health independently
+                // of DropWeapon. These pool objects have no mission script key.
+                if (manager.Occupied[i] && pickup.Active && !pickup.Removing && !pickup.Object.ID() && rules.IsExclusive(pickup.Kind))
+                {
+                    if (room.Mode == Role::Host)
+                        Track(i, Unassigned);
+                    else
+                        Erase(i);
+                }
                 continue;
+            }
             auto& donor = ground[i]->Donor;
             if (donor)
             {
@@ -100,16 +134,7 @@ namespace multiplayer::campaign
                 if (x * x + z * z > .25f * .25f)
                     donor.reset();
             }
-            auto& pickup = manager.Items[i];
-            const auto& item = ground[i]->Item;
-            if (!pickup.Active || pickup.Removing || !manager.Occupied[i] || pickup.Kind != static_cast<unsigned>(item.Kind) || pickup.Variant != item.Variant)
-            {
-                if (room.Mode == Role::Host && !ground[i]->Reserved)
-                    Publish(Exchange::Remove, item);
-                ground[i].reset();
-                nextPlacement = 0;
-            }
-            else if (room.Mode == Role::Host)
+            if (room.Mode == Role::Host)
                 Observe(*ground[i], pickup);
             else if (ground[i]->Moving)
                 Follow(*ground[i], pickup);

@@ -204,7 +204,7 @@ namespace multiplayer::campaign
         switch (parcel.Kind)
         {
         case ItemKind::Kit:
-            return !index && table->Counts[2] && parcel.Amount == 1;
+            return index < table->Counts[2] && (!index || parcel.Owner == Unassigned) && parcel.Amount == 1;
         case ItemKind::Suppressor:
             return index < table->Counts[4] && table->Attachments && parcel.Amount == 1;
         case ItemKind::Ammo:
@@ -225,6 +225,13 @@ namespace multiplayer::campaign
         if (!Valid(manager, parcel))
             return {};
         const auto before = manager.Occupied;
+        // A slot pending removal is not free to BLACK's allocator. Calling
+        // Spawn without a usable slot can evict an unrelated live pickup.
+        std::size_t free = 0;
+        while (free < before.size() && (before[free] || manager.Items[free].Removing))
+            ++free;
+        if (free == before.size())
+            return {};
         foundry::debug::LevelPickup placement{ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point };
         if ((!owner || !Launch(*black::World::Get(), *owner, placement)) && !foundry::GetRuntime().GetMissionTools().GetLevels().Spawn(placement))
             return {};

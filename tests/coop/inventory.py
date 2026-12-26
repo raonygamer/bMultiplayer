@@ -3,6 +3,7 @@
 import math
 import time
 
+from combat import enemies
 from lobby import press
 from travel import activate, enter, settled, wait_at_door
 
@@ -124,6 +125,77 @@ def retained(party, host, guest, ready):
     guest.wait(lambda: contents(guest)["slots"] == carried and not any(drops(c) for c in players),
                "recover the retained weapon for exactly one participant", 8)
     print("A late joiner saw the original weapon in unit two and the guest recovered its magazine once", flush=True)
+
+
+def matching_drops(host, *guests):
+    """Match each pickup once, including duplicate boxes of the same kind."""
+    expected = drops(host)
+    for client in guests:
+        remaining = drops(client)
+        if len(remaining) != len(expected):
+            return False
+        for item in expected:
+            for copy in remaining:
+                if (not copy["dynamic"] and all(item[k] == copy[k] for k in ("kind", "variant", "rounds"))
+                        and math.dist(item["position"][:3], copy["position"][:3]) < .07):
+                    remaining.remove(copy)
+                    break
+            else:
+                return False
+    return True
+
+
+def enemy_loot(party, host, guest, ready):
+    """Force a native enemy drop to reuse occupied slots while the host stays at spawn."""
+    guest.wait(lambda: len(enemies(host)) >= 3 and enemies(host).keys() == enemies(guest).keys(),
+               "synchronize the street patrol", 15)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    start = host.probe()["position"][:3]
+    origin = guest.probe()["position"][:3]
+    # A clear patch of the lower street, between the parked cars.
+    point = [-75.13, -3.59, 29.75]
+    patrol = enemies(host)
+    target = min(patrol, key=lambda k: math.dist(patrol[k]["position"][:3], point))
+    assert host.call("enemy", action="move", slot=patrol[target]["slot"], position=point, heading=math.pi)["ok"]
+    guest.move([point[0], point[1], point[2] - 3.7])
+    guest.wait(lambda: target in enemies(guest) and math.dist(enemies(guest)[target]["position"][:3], point) < .2,
+               "receive the distant target", 5)
+    assert math.dist(guest.probe()["position"][:3], start) > 65
+    time.sleep(1)
+    pool = contents(host)
+    for index in range(pool["capacity"] - pool["occupied"]):
+        position = [start[0] - .35 * index, start[1] + .1, start[2] + 4.8]
+        assert host.call("experiment", action="pickup", kind=1, variant=3, position=position)["ok"]
+    guest.wait(lambda: contents(guest)["occupied"] == pool["capacity"] and matching_drops(host, guest),
+               "fill both pickup pools", 9)
+    frames = {item["index"]: item["spawn_frame"] for item in contents(host)["items"]}
+    assert len(frames) == pool["capacity"]
+    kills = guest.probe()["kills"]
+    for _ in range(5):
+        if target not in enemies(host):
+            break
+        eye = guest.call("mission")["camera"]["position"]
+        dx, dy, dz = (point[i] - eye[i] for i in range(3))
+        guest.look(math.atan2(dx, dz), math.atan2(dy + 1.2, math.hypot(dx, dz)))
+        guest.key("Mouse1", .32)
+        time.sleep(.25)
+    guest.wait(lambda: guest.probe()["kills"] == kills + 1 and target not in enemies(host),
+               "kill one distant enemy with guest bullets", 5)
+    guest.move(origin)
+
+    def replacements():
+        return [item for item in drops(host) if frames[item["index"]] != item["spawn_frame"]]
+
+    host.wait(lambda: any(item["kind"] == 2 for item in replacements()), "recycle a slot for a rifle", 6)
+    guest.wait(lambda: matching_drops(host, guest), "restore every replacement under packet loss", 9)
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+    guest.move(point)
+    time.sleep(1)
+    guest.wait(lambda: matching_drops(host, guest, late), "revisit the same drops after late join", 9)
+    assert any(item["kind"] == 2 and math.dist(item["position"][:3], point) < 6 for item in replacements())
+    print(f"All three players matched {len(drops(host))} drops, recycled slots {len(replacements())}", flush=True)
 
 
 def inventory(party, host, guest, ready):

@@ -40,6 +40,7 @@ namespace multiplayer::campaign
         struct Placed
         {
             Parcel Item;                                 ///< Transferable contents.
+            std::uint32_t SpawnFrame;                    ///< Native allocation in this slot, local to this process.
             std::uint64_t Locked = 0;                    ///< Owner grace period, in milliseconds.
             bool Reserved = false;                       ///< Awaiting debit by the original holder.
             std::uint64_t Supported = 0;                 ///< Milliseconds of continuous low vertical motion on the host.
@@ -47,6 +48,10 @@ namespace multiplayer::campaign
             Joint From{};                                ///< Displayed transform when a new sample arrived.
             bool Moving = false;                         ///< Interpolate this guest pickup until its next target is reached.
             std::optional<std::array<float, 2>> Donor{}; ///< Automatic pickup waits for the donor to step away from the release point.
+
+            /// @param pickup Current contents of the same pool slot.
+            /// @return Whether the original object still occupies this slot.
+            bool Matches(const black::Pickup& pickup) const noexcept;
         };
 
         /// At most one in-flight transaction per connection.
@@ -91,6 +96,8 @@ namespace multiplayer::campaign
         void Follow(Placed& placed, black::Pickup& pickup);
         /// @param item Used or cancelled item.
         void Remove(const Parcel& item);
+        /// @param index Native slot to retire without triggering a local collection.
+        void Erase(std::size_t index);
         /// @param item Pickup which must stay gone on reload of its unit.
         void Remember(const Parcel& item);
         /// @param action Committed placement or collection.
@@ -109,8 +116,10 @@ namespace multiplayer::campaign
         /// @param committed True if the native transfer succeeded.
         void Finish(bool committed);
         /// @param index Pickup pool slot.
-        /// @param owner Slot of the player who relinquished this weapon.
+        /// @param owner Slot of the player who relinquished this weapon or Unassigned for native loot.
         void Track(std::size_t index, std::uint8_t owner);
+        /// @param index Slot BLACK has freed or recycled independently of an exchange.
+        void Displace(std::size_t index);
         /// @param text Message to display for the next few seconds.
         void Report(std::string_view text) noexcept;
         /// Starts the drop once the held weapon has been safely put away.
