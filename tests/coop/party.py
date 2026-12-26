@@ -105,21 +105,39 @@ class Party:
         self.port = free_port(socket.SOCK_DGRAM)
 
     def __enter__(self):
+        self.stop_signal = None
+        self.handlers = {event: signal.signal(event, self.request_stop)
+                         for event in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
         self.token = os.environ.get("BRUNNER_DEBUG_TOKEN")
         os.environ["BRUNNER_DEBUG_TOKEN"] = secrets.token_hex(32)
         return self
 
-    def __exit__(self, *_):
+    def request_stop(self, event, _frame):
+        """Defer cancellation until the launcher owns any child being started."""
+        if self.stop_signal is None:
+            self.stop_signal = event
+
+    def check_stop(self):
+        if self.stop_signal is not None:
+            raise SystemExit(128 + self.stop_signal)
+
+    def __exit__(self, error, *_):
         try:
-            for client in reversed(self.clients.copy()):
-                client.close()
+            with contextlib.ExitStack() as cleanup:
+                for client in self.clients:
+                    cleanup.callback(client.close)
         finally:
             if self.token is None:
                 os.environ.pop("BRUNNER_DEBUG_TOKEN", None)
             else:
                 os.environ["BRUNNER_DEBUG_TOKEN"] = self.token
+            for event, handler in self.handlers.items():
+                signal.signal(event, handler)
+        if error is None:
+            self.check_stop()
 
     def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None, bindings=None, rules=None):
+        self.check_stop()
         client = Client(self, name)
         self.clients.append(client)
         client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc, bindings, rules)
@@ -236,6 +254,7 @@ class Client:
         return self.log.read_text(errors="replace")
 
     def call(self, command, **args):
+        self.party.check_stop()
         try:
             # The debugger explicitly cancels an unclaimed job after 300 ms. During
             # startup a busy title can miss that window. Never repeat a dispatched job.
@@ -257,6 +276,7 @@ class Client:
     def wait(self, check, description, limit=40):
         end = time.monotonic() + limit
         while time.monotonic() < end:
+            self.party.check_stop()
             for client in self.party.clients:
                 if client.server.poll() is not None:
                     raise RuntimeError(f"{client.name} exited during {description}\n{client.lines()[-1400:]}")
@@ -317,6 +337,7 @@ class Client:
     @contextlib.contextmanager
     def xinput(self):
         """Only open this game's private X server for input."""
+        self.party.check_stop()
         assert self.display and self.display.startswith(":") and self.display != ":0"
         lib = ctypes.CDLL("libX11.so.6")
         xtest = ctypes.CDLL("libXtst.so.6")
