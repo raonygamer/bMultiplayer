@@ -1,5 +1,6 @@
 #include <multiplayer/Mission.hpp>
 #include <multiplayer/Rules.hpp>
+#include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 
@@ -86,7 +87,9 @@ namespace multiplayer::campaign
             return;
         if (!host->Ready || !host->InMission || host->Difficulty > 3 || !ValidStage(host->Level, host->Stage) || !ValidStage(host->Level, host->Unit))
             return;
-        if ((menu || !followed) && !host->Playing)
+        // A paused mission can still supply the join baseline. Other
+        // non-playing states include a wipe and the end-of-level fade.
+        if ((menu || !followed) && !host->Playing && !Pause::HostLock(network, *host).value_or(false))
             return;
         if (!menu)
         {

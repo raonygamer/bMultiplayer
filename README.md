@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.73 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.74 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -18,7 +18,7 @@ Import the resulting bmultiplayer .bmod through MODS. With no configuration it s
 
 The lobby starts with your operator name. Edit **CALLSIGN** to change it for this session. The title demo stays off while this menu is open. If players share a callsign, both the roster and mission markers add their seat numbers. Guests appear beside the host or on a clear part of the host’s trail, facing their teammate. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. In play, hold **J** or both stick clicks for one second. Rebind **REGROUP (HOLD)** in the keyboard or controller options. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. One hold can revive several teammates in reach. Each helper has independent progress, so stepping away only cancels your own hold. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry. Quitting as a guest leaves the party. When the host quits a mission, everyone returns to the room. After a win the host sends the final objective totals before each player finishes the normal results and save screens. Personal statistics stay local. The host can choose the next mission while the guests finish saving.
 
-The host's pause stops the mission for the entire squad. Guests see **PAUSED BY HOST** until the host resumes. A guest's own pause menu leaves the mission running. Other players and enemies can still move and shoot while you use it.
+The host's pause stops the mission for the entire squad. Guests can still open the pause menu and change options. Closing it returns to **PAUSED BY HOST** until the host resumes. If the host resumes while you’re in a menu, the mission continues behind it. Opening a guest menu on its own always leaves the mission running.
 
 Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
 
@@ -124,6 +124,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
+| `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |

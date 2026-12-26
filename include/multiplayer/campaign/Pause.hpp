@@ -4,6 +4,8 @@
 
 #include <foundry/HookGroup.hpp>
 
+#include <optional>
+
 namespace multiplayer::campaign
 {
     /// Guests can open their own menus. Only the host can suspend the shared simulation.
@@ -18,13 +20,18 @@ namespace multiplayer::campaign
         /// @param local Mission and attempt being played.
         void Update(API& network, const Player& local);
 
+        /// @param network Session holding the most recent PAUS sample.
+        /// @param host Current host sample, including the mission and load number.
+        /// @return Whether the host suspended this attempt, or no value until both samples agree.
+        static std::optional<bool> HostLock(const API& network, const Player& host) noexcept;
+
         /// @return Whether the guest is waiting for the host to resume.
         bool IsLocked() const noexcept
         {
             return locked;
         }
 
-        /// @return Whether the guest has a private menu over live gameplay.
+        /// @return Whether the guest has a private menu over a live or suspended mission.
         bool HasMenu() const noexcept
         {
             return menu;

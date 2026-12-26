@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 import math
 import time
 
+from lobby import press
+
 
 def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
@@ -566,16 +568,34 @@ def paused_shots(host, guest):
         lock(True)
         start = [c.probe() for c in (host, guest)]
         baseline = host.probe("gunfire")
-        guest.key("Escape")
+        if not nested:
+            menu(True)
+        press(guest, "Up", "Up", "Return")
+        guest.wait(lambda: guest.call("pages").get("current") == "PauseMenuOptionXbox", "open options under host lock", 6)
+        time.sleep(.7)
+        if not nested:
+            guest.key("Escape")
+            guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "leave options", 6)
+            time.sleep(.6)
+            menu(False)
         guest.key("w", .4)
-        guest.key("Mouse1", .36)
+        if not nested:
+            guest.key("Mouse1", .36)
         time.sleep(.4)
         for client, previous in zip((host, guest), start):
             now = client.probe()
             assert now["paused"] and now["world_time"] == previous["world_time"], now
             assert now["rounds"] == previous["rounds"]
+            assert math.dist(now["position"][:3], previous["position"][:3]) < .05
         lock(False)
         assert host.probe("gunfire") == baseline
+        if nested:
+            assert guest.call("pages").get("current") == "PauseMenuOptionXbox"
+            live_fire(host, guest)
+            guest.key("Escape")
+            guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "return to a live private menu", 6)
+            time.sleep(.6)
+            menu(False)
         live_fire(guest, host)
         print(f"Host lock held, resume restored live fire, prior menu {nested}", flush=True)
 

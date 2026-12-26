@@ -29,8 +29,10 @@ namespace multiplayer::campaign
             }
         };
 
-        /// @note On a new Start press, BLACK tests the native pause byte before reopening the page.
-        constexpr CodeSite Start = { { 0x001F5F3B }, "A1 ? ? ? ? 8A 88 B8 16 00 00 84 C9 75 ? B8 01 00 00 00" };
+        /// On a new Start press, BLACK rejects an already suspended world.
+        constexpr CodeSite Start = { { 0x001F5F31 }, "8A 82 C8 10 02 00 84 C0 75 ? A1 ? ? ? ?" };
+        /// Keep the front end's own guard before requesting the pause page.
+        constexpr CodeSite CheckPage = { { 0x001F5F3B }, "A1 ? ? ? ? 8A 88 B8 16 00 00 84 C9 75 ? B8 01 00 00 00" };
         /// Release EBX and return without overwriting the front end's close request.
         constexpr CodeSite Handled = { { 0x001F5F5B }, "5B C3 CC CC" };
 
@@ -48,7 +50,7 @@ namespace multiplayer::campaign
 
     bool Pause::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array Sites = { Start, Handled, Stream, Page, Request, Open };
+        constexpr std::array Sites = { Start, CheckPage, Handled, Stream, Page, Request, Open };
         if (!black::LookController::ReadInput || !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign pause", Sites))
             return false;
 
@@ -65,8 +67,10 @@ namespace multiplayer::campaign
         });
         hooks.HookInstruction(Start.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            if (menu || locked)
+            if (menu)
                 cpu.ContinueAt(Handled.Address);
+            else if (guest && owned && locked)
+                cpu.ContinueAt(CheckPage.Address);
         });
         hooks.HookInstruction(Stream.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -96,25 +100,32 @@ namespace multiplayer::campaign
                 if (!game->Paused)
                 {
                     owned = true;
-                    game->ShowPause = 0;
+                    // If Start and the lock arrived together, enter the native
+                    // pause once and let it open this player's local page.
+                    const bool opening = !menu && request == 1 && game->ShowPause && !game->Stalled;
+                    game->ShowPause = opening;
+                    if (opening)
+                        menu = true;
                     request = 1;
+                    return;
                 }
-                else if (request == 2)
+                if (request == 2)
                 {
                     // A local menu was closed while the host is still paused.
                     owned = true;
+                    game->ShowPause = 0;
                     request = 0;
+                    return;
                 }
-                return;
             }
-            if (owned)
+            else if (owned)
             {
                 owned = false;
                 if (game->Paused)
                     request = 2;
                 return;
             }
-            if (request != 1 || !game->ShowPause || game->Paused || game->Stalled)
+            if (request != 1 || !game->ShowPause || (game->Paused && !owned) || game->Stalled)
                 return;
             // Skip the clock and audio suspension. Keep BLACK's page group,
             // transitions, input routing, options and normal ClosePauseMenu.
@@ -159,8 +170,15 @@ namespace multiplayer::campaign
             locked = false;
             return;
         }
+        if (const auto state = HostLock(network, *host))
+            locked = *state;
+    }
+
+    std::optional<bool> Pause::HostLock(const API& network, const Player& host) noexcept
+    {
         const auto state = network.GetValue(protocol::PauseChannel);
-        if (state.size() == 3 && state[0] == host->Level && state[1] == host->Load && state[2] <= 1)
-            locked = state[2] != 0;
+        if (state.size() != 3 || state[0] != host.Level || state[1] != host.Load || state[2] > 1)
+            return std::nullopt;
+        return state[2] != 0;
     }
 }

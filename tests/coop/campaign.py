@@ -14,7 +14,7 @@ from inventory import enemy_loot, inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
-from progression import leave, page, results, street
+from progression import leave, page, paused_join, results, street
 from release import release
 from rules import server_rules
 from scenery import scenery
@@ -155,7 +155,7 @@ def main():
     scenarios = (
         "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "boundary-loss", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
@@ -321,6 +321,9 @@ def main():
             elif args.scenario == "pause":
                 ready(host, guest)
                 paused_shots(host, guest)
+            elif args.scenario == "pause-join":
+                ready(host, guest)
+                paused_join(party, host, guest)
             elif args.scenario == "suppressors":
                 ready(host, guest)
                 suppressors(host, guest, args.gameplay)

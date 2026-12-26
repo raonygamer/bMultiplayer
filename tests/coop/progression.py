@@ -28,6 +28,31 @@ def quit_mission(client, failed=False):
     title(client)
 
 
+def paused_join(party, host, guest):
+    """A late join can leave from the native page without dismissing another guest's options."""
+    host.key("Escape")
+    guest.wait(lambda: host.probe()["paused"] and guest.probe()["paused"], "suspend both copies", 8)
+    frozen = [client.probe()["world_time"] for client in (host, guest)]
+    time.sleep(.6)
+    guest.key("Escape")
+    guest.wait(lambda: page(guest) == "PauseMenu", "open a private page under host lock", 6)
+    time.sleep(1.2)
+    press(guest, "Up", "Up", "Return")
+    guest.wait(lambda: page(guest) == "PauseMenuOptionXbox", "open options", 6)
+    late = party.add("Late")
+    late.join()
+    late.wait(lambda: late.probe()["paused"], "inherit the pause after restoring the mission", 15)
+    time.sleep(1.5)
+    quit_mission(late)
+    host.wait(lambda: host.probe()["members"] == 3, "remove the departing guest", 12)
+    assert [client.probe()["world_time"] for client in (host, guest)] == frozen
+    assert page(guest) == "PauseMenuOptionXbox"
+    host.key("Escape")
+    guest.wait(lambda: guest.probe()["world_time"] > frozen[1], "restart the clock behind options", 8)
+    assert page(guest) == "PauseMenuOptionXbox"
+    print("Late guest joined and quit under host lock without moving the world or closing options", flush=True)
+
+
 def leave(host, guest, failed=False):
     """A host brings both copies back. A guest's quit only affects its own copy."""
     if failed:
