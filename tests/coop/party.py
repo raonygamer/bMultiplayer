@@ -65,7 +65,7 @@ class Party:
         self.release = release
         sources = [mods] if isinstance(mods, Path) else mods
         self.folder = sources[0] if len(sources) == 1 and sources[0].is_dir() else None
-        self.archives = [] if self.folder else sources
+        self.archives = []
         if self.folder:
             packages = ["bmultiplayer"]
             if gameplay:
@@ -78,9 +78,17 @@ class Party:
                 raise ValueError("Archive filenames must be distinct")
             expected = {"bfoundry", "bmultiplayer", "gameplay-enhancements", "baudio", "bgraphics"}
             self.manifests = {}
-            for path in sources:
-                if not path.is_file() or path.suffix.lower() not in (".bmod", ".bpack"):
-                    raise ValueError(f"Use one staging directory or a list of trusted packages, got {path}")
+            # Share only private, immutable copies. A full room can otherwise fill a temporary
+            # filesystem with eight copies of the same universal pack and inference weights.
+            packages = self.root / "packages"
+            packages.mkdir()
+            for source in sources:
+                if not source.is_file() or source.suffix.lower() not in (".bmod", ".bpack"):
+                    raise ValueError(f"Use one staging directory or a list of trusted packages, got {source}")
+                path = packages / source.name
+                shutil.copyfile(source, path)
+                path.chmod(0o400)
+                self.archives.append(path)
                 for info in archive_manifests(path):
                     name = info["id"]
                     if name not in expected or name in self.manifests:
@@ -142,7 +150,10 @@ class Client:
                 shutil.copytree(self.party.folder / package, mods / package)
         else:
             for source in self.party.archives:
-                shutil.copy2(source, mods / source.name)
+                try:
+                    os.link(source, mods / source.name)
+                except OSError:
+                    shutil.copy2(source, mods / source.name)
         shutil.copytree(self.party.profiles, self.root / "storage")
         config = {
             "cinematics": {"skip_intros": True},

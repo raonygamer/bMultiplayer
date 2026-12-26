@@ -59,6 +59,8 @@ Hand grenades, launcher rounds and rockets use each game’s native projectile p
 
 Tests use a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Each player gets a private display and disposable copy of the profile. Tests use loopback by default. The native menu tests host on all IPv4 interfaces. Run them on a trusted, isolated network.
 
+When you supply archives, the test takes one private, read-only copy of each file and hard-links it into each player's mods folder where supported. Settings, caches and saves stay separate. Set `TMPDIR` to a larger filesystem if your temporary directory cannot hold the packages.
+
 To test the unpacked Release build, use a profile with a mission to continue. The `release` scenario leaves debugger writes off and starts both players without a session file. It loads bAudio and bGraphics when present, using low graphics settings. Omit `--gameplay` to run without Gameplay+.
 
 ```sh
