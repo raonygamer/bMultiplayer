@@ -15,6 +15,7 @@
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/campaign/Transfer.hpp>
 #include <multiplayer/campaign/Volume.hpp>
+#include <multiplayer/campaign/WaveSchedule.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/session/Session.hpp>
@@ -48,6 +49,71 @@ namespace
     }
 
 #define REQUIRE(test) Check((test), __LINE__)
+
+    /// Staggered arrivals share a wave, even when the opening group has already died.
+    void TestWaves()
+    {
+        campaign::WaveSchedule waves;
+        const auto triple = ServerRules::PopulationLimit;
+        auto* front = waves.Begin({ 1, 1 }, 5, 10.f, 0.f, triple, true);
+        auto* rear = waves.Begin({ 2, 1 }, 5, 10.f, 15.f, triple, true);
+        auto* adjacent = waves.Begin({ 3, 1 }, 6, 10.f, 0.f, triple, true);
+        REQUIRE(front && rear && adjacent && front->Batch == rear->Batch && front->Batch != adjacent->Batch);
+        REQUIRE(waves.Due(*front, 10.f) && !waves.Due(*rear, 24.9f));
+        front->Soldier = { 9, 9 };
+        REQUIRE(waves.Required(front->Soldier) && !waves.Required({}) && !waves.Required({ 7, 3 }));
+        REQUIRE(!waves.Due(*front, 11.f));
+        front->Cleared = true;
+        REQUIRE(!waves.Required(front->Soldier));
+        waves.Advance(20.f);
+        REQUIRE(waves.Hold(*front, 25.f) && !waves.Due(*front, 25.f) && waves.Due(*rear, 25.f));
+        rear->Cleared = true;
+        waves.Advance(26.f);
+        REQUIRE(!waves.Due(*front, 28.f) && waves.Due(*front, 29.f));
+        REQUIRE(!waves.Due(*rear, 43.f) && waves.Due(*rear, 44.f));
+        REQUIRE(waves.Begin({ 1, 1 }, 5, 45.f, 0.f, ServerRules::Unit, true) == front);
+        front->Cleared = rear->Cleared = true;
+        waves.Advance(46.f);
+        REQUIRE(waves.Hold(*rear, 47.f) && !waves.Hold(*rear, 49.f) && !waves.Skip(*front));
+        REQUIRE(waves.Hold(*adjacent, 49.f));
+        waves.Retry(*adjacent, 29.f);
+        REQUIRE(!adjacent->Cleared);
+        waves.Retry(*adjacent, 30.f);
+        REQUIRE(adjacent->Cleared);
+        waves.Release(*front);
+        waves.Release(*rear);
+        waves.Release(*adjacent);
+        REQUIRE(waves.Empty());
+        for (unsigned i = 0; i < 8; ++i)
+        {
+            const float time = 50.f + static_cast<float>(i);
+            for (unsigned j = 0; j < 5; ++j)
+            {
+                auto* point = waves.Begin({ j + 1, 2 }, 7, time, 0.f, 2, false);
+                REQUIRE(point && waves.Skip(*point) == (i % 2 != 0));
+                waves.Release(*point);
+            }
+            auto* required = waves.Begin({ 1, 3 }, 7, time, 0.f, 2, true);
+            REQUIRE(required && !waves.Skip(*required));
+            waves.Release(*required);
+        }
+        for (unsigned i = 0; i < waves.Entries().size(); ++i)
+            REQUIRE(waves.Begin({ i + 1, 5 }, 5, 61.f, 0.f, triple, true));
+        REQUIRE(!waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+        waves.Release(waves.Entries().front());
+        REQUIRE(waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+        waves.Reset();
+        REQUIRE(waves.Empty());
+        for (int i = 0; i < 2; ++i)
+        {
+            auto* patrol = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, 2, false);
+            REQUIRE(patrol && !waves.Skip(*patrol));
+            patrol->Soldier = { 2, 4 };
+            REQUIRE(!waves.Required(patrol->Soldier));
+            waves.Release(*patrol);
+            waves.Reset();
+        }
+    }
 
     /// @param session Local copy of a campaign.
     /// @param time Synthetic monotonic time in milliseconds.
@@ -1334,6 +1400,7 @@ int main()
     REQUIRE(shots.Drive(Magazine::Encode(127), true, rounds) && rounds == 60);
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
     TestCadence();
+    TestWaves();
     TestEntry();
     TestMarkers();
     TestLoadouts();

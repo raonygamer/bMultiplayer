@@ -35,6 +35,7 @@ def server_rules(party, ready):
     options = {"enemy_count": 2, "enemy_damage": 1.5, "enemy_health": 1.75, "friendly_fire": True}
     host = party.add("Host", host=True, rules=options)
     host.enter(3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     guest = party.add("Guest", rules={"enemy_health": .5, "friendly_fire": False})
     guest.join()
     ready(host, guest)
@@ -46,18 +47,41 @@ def server_rules(party, ready):
             assert client.probe("actors")["free"] <= 16
 
     check(1)
-    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
 
-    def matched():
+    def matched(extra):
         original, replica = enemies(host), enemies(guest)
-        if len(original) != 12 or original.keys() != replica.keys():
-            return False
-        return all(original[key]["health"] == replica[key]["health"] == 175 for key in original)
+        if len(original) != 6 or original.keys() != replica.keys():
+            return
+        if all(original[k]["health"] == replica[k]["health"] == 175
+               and original[k].get("reinforcement", False) == replica[k].get("reinforcement", False) == extra
+               and math.dist(original[k]["position"][:3], replica[k]["position"][:3]) < .15 for k in original):
+            return original
 
-    guest.wait(matched, "match all six patrol pairs at 175 HP", 10)
-    print("Twelve independent enemies with matching identities and health", flush=True)
+    first = guest.wait(lambda: matched(True), "match the six soldiers in the first wave at 175 HP", 10)
     duel(host, guest)
     duel(guest, host)
+    home = guest.probe()["position"][:3]
+    for index, key in enumerate(first):
+        if index == len(first) - 1:
+            guest.move(home)
+            time.sleep(3)
+            assert set(enemies(host)) == set(enemies(guest)) == {key}, "refilled a partially cleared wave"
+        for _ in range(5):
+            victim = enemies(host).get(key)
+            if not victim:
+                break
+            x, y, z = victim["position"][:3]
+            guest.move([x, y, z - .9])
+            time.sleep(.3)
+            if key in enemies(guest):
+                assert guest.probe("strike", target=key)["struck"] == key
+            time.sleep(.45)
+        guest.wait(lambda: key not in enemies(host) and key not in enemies(guest), f"clear wave member {key:x}", 3)
+    guest.move(home)
+    assert not enemies(host) and not enemies(guest)
+    second = guest.wait(lambda: matched(False), "release the linked mission wave on both peers", 12)
+    assert first.keys().isdisjoint(second)
+    print("Two waves of six, matching positions and 175 HP, no refill until the last kill", flush=True)
     travel(host, guest, 3, check)
     for client in (host, guest):
         assert "world queue rejected" not in client.lines()

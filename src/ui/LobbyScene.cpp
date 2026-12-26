@@ -343,7 +343,7 @@ namespace multiplayer::ui
                                                            { "M16A2", Modes[static_cast<unsigned>(value.M16A2)] },
                                                            { "ENEMY DAMAGE", Multiplier(value.EnemyDamage) },
                                                            { "ENEMY HEALTH", Multiplier(value.EnemyHealth) },
-                                                           { "ENEMY COUNT", Multiplier(value.EnemyCount) },
+                                                           { "ENEMY WAVES", Multiplier(value.EnemyCount) },
                                                            { "FRIENDLY FIRE", value.FriendlyFire ? "ON" : "OFF" },
                                                            { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : value.Exclusive ? "CUSTOM"
                                                                                                                                                : "OFF" } } };
@@ -363,21 +363,22 @@ namespace multiplayer::ui
                 row.Value = "...";
         }
         panel.Details = {};
-        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : selected == 3 || selected == 4 ? "NEW SPAWNS"
-                                                                                                     : "NOW" };
+        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : selected == 3 ? "NEW SPAWNS"
+                                                                  : selected == 4   ? "NEXT WAVE"
+                                                                                    : "NOW" };
         panel.Details[1] = { "CHANGES", "HOST ONLY" };
         if (rules)
         {
             panel.Details[3] = { "DAMAGE", main[2].Value };
             panel.Details[4] = { "HEALTH", main[3].Value };
-            panel.Details[5] = { "COUNT", main[4].Value };
+            panel.Details[5] = { "WAVES", main[4].Value };
         }
         constexpr std::array<const char*, FirstPickup> Hints = {
             "CAMPAIGN USES THE HOST'S AMMO SETTINGS",
             "START WITH THE M16A2 ON THE NEXT MISSION LOAD",
             "DAMAGE DEALT BY ENEMIES TO PLAYERS",
             "STARTING HEALTH OF NEW ENEMIES",
-            "MISSION TARGETS TAKE PRIORITY WHEN AI SLOTS FILL UP",
+            "CLEAR EACH WAVE BEFORE THE NEXT ONE ARRIVES",
             "ALLOW DAMAGE BETWEEN PLAYERS",
             "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP"
         };

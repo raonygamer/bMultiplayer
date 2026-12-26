@@ -1,6 +1,8 @@
 #include "Scenario.hpp"
 
+#include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Player.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
@@ -404,6 +406,13 @@ namespace multiplayer::tests
                         return { { "struck", id } };
                     }
                     result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    if (campaign::IsReinforcement(actor.Object.Key))
+                    {
+                        result["actors"].back()["reinforcement"] = true;
+                        if (const auto* objects = MissionObjects::Get())
+                            if (const auto source = campaign::Actors::FindSpawn(*objects, actor.Object.Key))
+                                result["actors"].back()["source"] = source->Object.ID();
+                    }
                     if (solver && solver->Assemblies && actor.Collider && actor.Collider->Owner == character)
                     {
                         const auto assembly = actor.Collider->Assembly;

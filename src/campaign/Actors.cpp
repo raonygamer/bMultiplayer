@@ -105,6 +105,42 @@ namespace multiplayer::campaign
         return active && (IsPartner(body.Object.Key) || (IsFollowing() && body.Type != Character::Player && body.Brain && body.Brain->IsRunning()));
     }
 
+    bool Actors::YieldReinforcement(CharacterPool& pool, const Character* incoming, bool staleOnly)
+    {
+        const auto* world = World::Get();
+        if (!world)
+            return false;
+        // A mission can request a controller while an earlier wave still
+        // fights. Retire obsolete replicas or patrols first, far from players.
+        const bool following = IsFollowing();
+        GPointer<Character> selected{};
+        bool protectedSlot = false;
+        float farthest = -1.f;
+        for (const auto body : pool.Active())
+        {
+            if (!body || body.Get() == incoming || !IsReinforcement(body->Object.Key) || !body->Brain || !body->Brain->IsRunning() || body->Brain->Remove)
+                continue;
+            const auto key = body->Object.Key;
+            const auto* pose = following ? Lookup(key) : nullptr;
+            const bool keep = following ? pose && !pose->Life && pose->Health > 0 : waves.Required(key);
+            if (keep && (staleOnly || (selected && !protectedSlot)))
+                continue;
+            float distance = Distance(world->Local.Position, body->Position);
+            for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+                if (const auto* player = Partner(slot))
+                    distance = std::min(distance, Distance(player->Position, body->Position));
+            if (keep == protectedSlot && distance <= farthest)
+                continue;
+            selected = body;
+            protectedSlot = keep;
+            farthest = distance;
+        }
+        if (!selected)
+            return false;
+        CharacterPool::Release(GPointer<CharacterPool>::Of(&pool), selected);
+        return true;
+    }
+
     bool Actors::YieldPartner(CharacterPool& pool, const Character* incoming)
     {
         const auto* world = World::Get();
@@ -146,11 +182,6 @@ namespace multiplayer::campaign
             return false;
         InstallView(hooks, life);
         InstallWaves(hooks);
-        hooks.HookFunction(black::CharacterSpawn::Update, [this](auto& original, GPointer<black::CharacterSpawn> point)
-        {
-            if (!IsFollowing() || !point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > black::CharacterDefinition::LastEnemy)
-                original(point);
-        });
         hooks.HookFunction(black::WeaponRig::Request, [this](auto& original, GPointer<black::WeaponRig> rig, GPointer<black::AnimationRequest> request)
         {
             if (!active || !rig || !request)
@@ -524,8 +555,7 @@ namespace multiplayer::campaign
             library.Start();
         if (room.Mode != Role::Host || !game || !game->IsInMission() || game->Next)
         {
-            spawnRate = {};
-            pendingWaves = false;
+            waves.Reset();
             nextWave = 0;
         }
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
@@ -570,7 +600,7 @@ namespace multiplayer::campaign
         active = room.Mode == Role::Host || room.Mode == Role::Guest;
         if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
             reserve.Restore();
-        if (pendingWaves && room.Mode == Role::Host && local.Playing && now >= nextWave)
+        if (!waves.Empty() && room.Mode == Role::Host && local.Playing && now >= nextWave)
             Reinforce(*world);
         if (sample && room.Mode == Role::Host && room.Members != 1)
             Send(local);

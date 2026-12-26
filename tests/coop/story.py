@@ -193,13 +193,23 @@ def defend(host, guest):
         0xD172, 0xD171, 0xD170, 0xD16F, 0xD197, 0xD199,
         0xD1E3, 0xD1E4, 0xD1C4, 0xD1C3, 0xD1C2, 0xD1C1, 0xDDF4, 0xDDF2, 0xDDF1)}
     initial = guest.probe()["kills"]
-    deadline = time.monotonic() + 90
+    passes = int(host.probe("rules")["enemy_count"])
+    seen = {key: set() for key in attackers}
+    deadline = time.monotonic() + 90 * passes
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
             raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills")
         roster = enemies(host)
         peers = enemies(guest)
-        target = next((key for key in roster if key in attackers and key in peers), None)
+        target = None
+        for key, actor in roster.items():
+            source = actor.get("source", key)
+            if source not in attackers or key not in peers:
+                continue
+            assert peers[key].get("source", key) == source
+            seen[source].add(key)
+            if target is None:
+                target = key
         if not target:
             time.sleep(.4)
             continue
@@ -210,7 +220,10 @@ def defend(host, guest):
             guest.probe("strike", target=target)
             time.sleep(.24)
     kills = guest.probe()["kills"] - initial
-    assert 0 < kills <= len(attackers), kills
+    assert 0 < kills <= len(attackers) * passes, kills
+    if passes > 1:
+        incomplete = {hex(key): len(ids) for key, ids in seen.items() if key not in ids or len(ids) != passes}
+        assert not incomplete, incomplete
     print(f"Survived all three waves with {kills} guest kills", flush=True)
 
 

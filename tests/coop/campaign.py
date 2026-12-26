@@ -156,7 +156,7 @@ def main():
         "recovery", "rules", "inventory", "drops", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
-        "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
+        "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "boundary-loss", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
@@ -204,7 +204,7 @@ def main():
             if args.scenario == "lobby":
                 lobby(party)
                 return
-            host = party.add("Host", host=True)
+            host = party.add("Host", host=True, rules={"enemy_count": 2} if args.scenario == "waves" else None)
             if args.scenario == "squad-story":
                 squad_story(party, host, ready)
                 return
@@ -223,7 +223,7 @@ def main():
                 level = 0
             elif args.scenario in ("grenades", "gestures"):
                 level = 4
-            elif args.scenario == "pressure":
+            elif args.scenario in ("pressure", "waves"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario == "retarget":
@@ -301,8 +301,10 @@ def main():
             elif args.scenario == "demolition":
                 ready(host, guest)
                 story(host, guest, level, late_join=ready)
-            elif args.scenario == "story":
+            elif args.scenario in ("story", "waves"):
                 ready(host, guest)
+                if args.scenario == "waves":
+                    assert host.probe("rules")["enemy_count"] == guest.probe("rules")["enemy_count"] == 2
                 story(host, guest, level)
             elif args.scenario == "travel":
                 ready(host, guest)

@@ -4,7 +4,7 @@ A native bFoundry mod for campaign networking on bRunner. The host assigns up to
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.72 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.73 requires bFoundry 1.1.369 or newer. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -22,7 +22,9 @@ The host's pause stops the mission for the entire squad. Guests see **PAUSED BY 
 
 Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
 
-**FRIENDLY FIRE** starts off. Turning it on permits shots, melee and explosives between players. Campaign allies keep their existing protection. **ENEMY DAMAGE** applies to enemy attacks on players. **ENEMY HEALTH** and **ENEMY COUNT** affect new spawns. The three multipliers start at 1× and move in 0.25× steps. Damage and health range from 0.25× to 4×, and count ranges from 0.25× to 3×. The host preserves scripted enemies when reducing the count. Reinforcements wait for an open spawn point and free controller slots, so a crowded encounter may have fewer enemies than requested. Use the same build on every machine.
+**FRIENDLY FIRE** starts off. Turning it on permits shots, melee and explosives between players. Campaign allies keep their existing protection. **ENEMY DAMAGE** scales attacks on players. **ENEMY HEALTH** applies when a soldier spawns. Both range from 0.25× to 4×.
+
+**ENEMY WAVES** ranges from 0.25× to 3×. At 2×, clear an extra wave, then face the original attack after a 2.5 second break. At 3× there are two extra waves. The host preserves the timing between arrivals. Only the original attack fires the mission's death triggers. Fractional settings apply across whole waves. Reducing the multiplier never skips a scripted objective. Unlimited spawns stay under campaign control. A blocked point or full AI pool can limit extra arrivals. Use the same build on every machine.
 
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Select a weapon, ammo box, grenade, kit or detached suppressor and confirm to drop it. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
@@ -32,7 +34,7 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
 ```
 
-The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"`.
+The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
 
@@ -82,6 +84,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
 | `campaign-link` | Host on a custom port. Route the guest through loopback with 9% packet loss, duplicates, reordering and 12–79 ms of one-way delay for all eight missions and saves. |
 | `story` | Finish one mission. Treneska runs its three defence waves. Spetriniv starts the final objective in the adjoining unit and goes through the ending movie and credits. |
+| `waves` | Defend Treneska at 2×. Match both appearances of all twenty attackers on the host and guest, then finish the mission. |
 | `travel` | Cross the native streaming doors with alternating leaders. Check both resident units at the finale. |
 | `street`, `finish` | Let the guest or host reach Veblensk’s exit through nine areas while the other stays at spawn. Check for duplicate credit during the fade. |
 | `black-ops` | Split all eight Veblensk secondary objectives and finish on Black Ops. |
@@ -114,7 +117,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 | Combat | What the test checks |
 | --- | --- |
-| `rules` | Check a host-configured encounter, friendly fire in both directions and the guest's rule values across unit boundaries. |
+| `rules` | Clear two waves of six in Foundry. Verify the last kill gates the next wave, friendly fire in both directions and host rules across unit boundaries. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |

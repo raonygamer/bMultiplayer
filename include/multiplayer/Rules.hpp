@@ -26,7 +26,7 @@ namespace multiplayer
 
         static constexpr std::uint8_t Unit = 4;                   ///< Multipliers are measured in quarter steps.
         static constexpr std::uint8_t Maximum = 4 * Unit;         ///< Largest health or damage multiplier.
-        static constexpr std::uint8_t PopulationLimit = 3 * Unit; ///< At most two reinforcements per original.
+        static constexpr std::uint8_t PopulationLimit = 3 * Unit; ///< At most two extra waves.
 
         RuleMode Infinite = RuleMode::Campaign; ///< Host override for all players.
         std::uint8_t Exclusive = All;           ///< Which kinds are removed for everyone on collection.
@@ -35,7 +35,7 @@ namespace multiplayer
 
         std::uint8_t EnemyDamage = Unit; ///< Enemy attacks against players.
         std::uint8_t EnemyHealth = Unit; ///< Health of newly spawned hostiles.
-        std::uint8_t EnemyCount = Unit;  ///< Requested opponents per campaign spawn.
+        std::uint8_t EnemyCount = Unit;  ///< Enemy wave multiplier in quarters.
         bool FriendlyFire = false;       ///< Allow one player to harm another.
 
         /// @param steps Multiplier in quarter steps.

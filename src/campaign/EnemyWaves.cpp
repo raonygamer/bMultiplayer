@@ -24,36 +24,53 @@ namespace multiplayer::campaign
 
     void Actors::InstallWaves(foundry::HookGroup& hooks)
     {
+        hooks.HookFunction(CharacterSpawn::Update, [this](auto& original, GPointer<CharacterSpawn> point)
+        {
+            if (!point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > CharacterDefinition::LastEnemy)
+                return original(point);
+            if (IsFollowing())
+                return;
+            const auto& rules = settings.Get();
+            if (!rules || (rules->EnemyCount == ServerRules::Unit && waves.Empty()) || !point->Enabled || !point->Remaining ||
+                !point->Allowed || !point->Open || point->Definition->Kind < CharacterDefinition::FirstEnemy ||
+                point->Remaining == CharacterSpawn::Unlimited || !point->Record || point->Delay >= SpawnRecord::Never ||
+                (point->Actor && point->Actor->LifeState <= 1) || network.GetRoom().Mode != Role::Host)
+                return original(point);
+            auto* world = World::Get();
+            if (!world)
+                return original(point);
+
+            // Capture the activation, not the first successful spawn. A single
+            // Treneska attack uses delays of zero, five, ten and fifteen seconds.
+            const auto now = world->Timer.Time;
+            auto* entry = waves.Begin(point->Object.Key, point->Group, now, std::max(0.f, point->Delay), rules->EnemyCount, point->Mode || point->Object.LinkCount);
+            if (!entry)
+                return original(point);
+            if (waves.Hold(*entry, now))
+                return;
+            // Leave the original countdown, actor, order and death routes to
+            // the script. A full pool retries without spending another wave.
+            const auto remaining = point->Remaining;
+            original(point);
+            if (remaining != point->Remaining || !point->Enabled)
+                waves.Release(*entry);
+        });
         hooks.HookFunction(CharacterSpawn::Spawn, [this](auto& original, GPointer<CharacterSpawn> point)
         {
             const auto& rules = settings.Get();
-            if (!rules || (rules->EnemyCount == ServerRules::Unit && rules->EnemyHealth == ServerRules::Unit) ||
+            if (!rules || (waves.Empty() && rules->EnemyHealth == ServerRules::Unit) ||
                 network.GetRoom().Mode != Role::Host || !point || !point->Definition || point->Object.Key == Identity{} ||
                 point->Definition->Kind < CharacterDefinition::FirstEnemy || point->Definition->Kind > CharacterDefinition::LastEnemy)
                 return original(point);
 
-            // Update at 0x1B30D2 advances the point's count and delay on success.
-            // Consume a skipped opportunity there, without disabling future triggers.
-            auto next = spawnRate;
-            const auto amount = next.Take(rules->EnemyCount, point->Mode || point->Object.LinkCount);
-            if (amount && !original(point))
+            // Returning success consumes an optional wave through the game's
+            // own spawn accounting at 0x1B30D2.
+            if (const auto* entry = waves.Find(point->Object.Key); entry && waves.Skip(*entry))
+                return true;
+            if (!original(point))
                 return false;
-            spawnRate = next;
-            if (!amount || !point->Actor || !IsEnemy(*point->Actor))
-                return true;
-            point->Actor->Health *= ServerRules::Scale(rules->EnemyHealth);
-            auto* world = World::Get();
-            if (amount == 1 || !world)
-                return true;
-            if (!pendingWaves)
-                waves = {};
-            for (auto& wave : waves)
-                if (!wave.Remaining || wave.Source == point->Object.Key)
-                {
-                    wave = { point->Object.Key, world->Timer.Time + 20.f, amount - 1 };
-                    pendingWaves = true;
-                    break;
-                }
+            if (point->Actor && IsEnemy(*point->Actor))
+                point->Actor->Health *= ServerRules::Scale(rules->EnemyHealth);
             return true;
         });
     }
@@ -96,51 +113,56 @@ namespace multiplayer::campaign
 
     void Actors::Reinforce(World& world)
     {
-        nextWave = lastUpdate + 250;
+        nextWave = lastUpdate + 150;
         const auto* objects = MissionObjects::Get();
         const auto* pool = CharacterPool::Get();
         const auto* ai = AIManager::Get();
-        if (!objects || !pool || !ai || !settings.Get() || settings.Get()->EnemyCount <= ServerRules::Unit)
-        {
-            pendingWaves = false;
+        if (!objects || !pool || !ai || !settings.Get())
             return;
-        }
-        // Keep two controllers available for the campaign and stagger arrivals.
-        if (!ai->Free || !ai->Free->NextFree || !ai->Free->NextFree->NextFree || pool->Count + 2 >= pool->Capacity || FreeBehaviours(*ai) <= 2)
-            return;
-        pendingWaves = false;
-        for (auto& wave : waves)
+        const auto now = world.Timer.Time;
+        for (auto& entry : waves.Entries())
         {
-            if (!wave.Remaining)
+            if (entry.Source == Identity{})
                 continue;
-            const auto point = FindSpawn(*objects, wave.Source);
-            if (world.Timer.Time >= wave.Ends || !point || !Resident(world, *pool, *point))
+            const auto point = FindSpawn(*objects, entry.Source);
+            if (!point || !point->Enabled || !point->Allowed || !point->Open || !point->Remaining || !point->Record)
             {
-                wave = {};
+                waves.Release(entry);
                 continue;
             }
-            pendingWaves = true;
+            if (entry.Cleared)
+                continue;
+            if (entry.Soldier != Identity{})
+            {
+                const auto* actor = Find(entry.Soldier);
+                entry.Cleared = !actor || actor->LifeState > 1;
+                continue;
+            }
+            if (!waves.Due(entry, now))
+                continue;
+
+            // Keep room for mission attacks when filling out ambient patrols.
+            // The attacks themselves can use both reserved controllers.
+            const bool objective = point->Mode || point->Object.LinkCount;
+            const auto reserveSlots = objective ? 0u : 2u;
             const auto& position = point->Record->Placement;
-            if (Occupied(world.Local.Position, position, 2.f) || std::ranges::any_of(pool->Active(), [&](const auto& actor)
+            if (!ai->Free || (!objective && (!ai->Free->NextFree || !ai->Free->NextFree->NextFree)) || pool->Count + reserveSlots >= pool->Capacity ||
+                FreeBehaviours(*ai) <= reserveSlots || !Resident(world, *pool, *point) || Occupied(world.Local.Position, position, 2.f) ||
+                std::ranges::any_of(pool->Active(), [&](const auto& actor)
             {
                 return actor && actor->LifeState == Character::Alive && Occupied(actor->Position, position, IsPartner(actor->Object.Key) ? 2.f : .95f);
             }))
+            {
+                waves.Retry(entry, now);
                 continue;
-            const auto key = ReinforcementKey(wave.Source, ++waveSerial);
+            }
+            const auto key = ReinforcementKey(entry.Source, ++waveSerial);
             if (!Find(key) && Recruit(*point, key))
-                --wave.Remaining;
-            return;
+                entry.Soldier = key;
+            else
+                waves.Retry(entry, now);
         }
+        waves.Advance(now);
     }
 
-    bool Actors::YieldReinforcement(CharacterPool& pool, const Character* incoming)
-    {
-        for (auto body : pool.Active())
-            if (body && body.Get() != incoming && IsReinforcement(body->Object.Key) && body->Brain && body->Brain->IsRunning() && !body->Brain->Remove)
-            {
-                CharacterPool::Release(GPointer<CharacterPool>::Of(&pool), body);
-                return true;
-            }
-        return false;
-    }
 }

@@ -7,13 +7,13 @@
 
 namespace multiplayer::campaign
 {
-    /// Distributes fractional multipliers across successful campaign spawns.
+    /// Distributes fractional multipliers across entire waves.
     class SpawnRate
     {
     public:
         /// @param steps Enemy count in quarters.
-        /// @param required Whether the original actor must remain for a script.
-        /// @return Total number of actors to make, including the original.
+        /// @param required Whether the wave advances a mission script.
+        /// @return Passes to play, including the original.
         constexpr unsigned Take(std::uint8_t steps, bool required) noexcept
         {
             if (steps != scale)

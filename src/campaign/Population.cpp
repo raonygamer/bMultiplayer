@@ -213,10 +213,13 @@ namespace multiplayer::campaign
             const bool extra = IsReinforcement(pose.Key);
             if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
             {
-                if (extra)
-                    continue;
-                if (!YieldReinforcement(*pool) && ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool)))
-                    return;
+                if (!YieldReinforcement(*pool, nullptr, extra))
+                {
+                    if (extra)
+                        continue;
+                    if ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool))
+                        return;
+                }
                 if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
                     return;
             }
