@@ -14,6 +14,25 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
+
+
+def archive_manifests(path):
+    """Read only the labels needed for test assertions. Leave the entire package to the runner."""
+    def manifest(archive):
+        entry = archive.getinfo("mod.json")
+        if entry.file_size > 1024 * 1024:
+            raise ValueError(f"Oversized manifest in {path}")
+        return json.loads(archive.read(entry))
+
+    with zipfile.ZipFile(path) as archive:
+        if path.suffix.lower() == ".bmod":
+            yield manifest(archive)
+            return
+        for entry in archive.infolist():
+            if not entry.is_dir() and entry.filename.lower().endswith(".bmod"):
+                with archive.open(entry) as stream, zipfile.ZipFile(stream) as package:
+                    yield manifest(package)
 
 
 def free_port(kind):
@@ -40,13 +59,39 @@ class Party:
     def __init__(self, root, runner, mods, disc, profiles, gameplay=True, guest_fps=30, release=False):
         self.root = root
         self.runner = runner
-        self.mods = mods
         self.disc = disc
         self.profiles = profiles
-        self.gameplay = gameplay
         self.guest_fps = guest_fps
         self.release = release
-        self.extras = tuple(name for name in ("baudio", "bgraphics") if release and (mods / name / "mod.json").is_file())
+        sources = [mods] if isinstance(mods, Path) else mods
+        self.folder = sources[0] if len(sources) == 1 and sources[0].is_dir() else None
+        self.archives = [] if self.folder else sources
+        if self.folder:
+            packages = ["bmultiplayer"]
+            if gameplay:
+                packages.append("gameplay-enhancements")
+            if release:
+                packages.extend(name for name in ("baudio", "bgraphics") if (self.folder / name / "mod.json").is_file())
+            self.manifests = {name: json.loads((self.folder / name / "mod.json").read_text()) for name in packages}
+        else:
+            if len({path.name for path in sources}) != len(sources):
+                raise ValueError("Archive filenames must be distinct")
+            expected = {"bfoundry", "bmultiplayer", "gameplay-enhancements", "baudio", "bgraphics"}
+            self.manifests = {}
+            for path in sources:
+                if not path.is_file() or path.suffix.lower() not in (".bmod", ".bpack"):
+                    raise ValueError(f"Use one staging directory or a list of trusted packages, got {path}")
+                for info in archive_manifests(path):
+                    name = info["id"]
+                    if name not in expected or name in self.manifests:
+                        raise ValueError(f"Unexpected or duplicate test package {name}")
+                    self.manifests[name] = info
+            if not {"bfoundry", "bmultiplayer"} <= self.manifests.keys():
+                raise ValueError("Provide both bFoundry and bMultiplayer")
+            del self.manifests["bfoundry"]
+            if gameplay and "gameplay-enhancements" not in self.manifests:
+                raise ValueError("Missing Gameplay+ package")
+        self.gameplay = "gameplay-enhancements" in self.manifests
         self.clients = []
         self.request = runpy.run_path(str(runner / "packages/bFoundry/tools/debug-client.py"))["request"]
         self.port = free_port(socket.SOCK_DGRAM)
@@ -91,12 +136,13 @@ class Client:
         mods = self.root / "mods"
         mods.mkdir()
         # Copy only the known build outputs. Never import the user's settings or third-party mods.
-        packages = ["bmultiplayer", *self.party.extras]
-        if self.party.gameplay:
-            packages.append("gameplay-enhancements")
-        for package in packages:
-            shutil.copytree(self.party.mods / package, mods / package)
-        shutil.copytree(self.party.mods / "bundled", mods / "bundled")
+        packages = self.party.manifests
+        if self.party.folder:
+            for package in (*packages, "bundled"):
+                shutil.copytree(self.party.folder / package, mods / package)
+        else:
+            for source in self.party.archives:
+                shutil.copy2(source, mods / source.name)
         shutil.copytree(self.party.profiles, self.root / "storage")
         config = {
             "cinematics": {"skip_intros": True},
@@ -119,7 +165,7 @@ class Client:
             path = mods / "data" / relative
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps(data))
-        enabled = {json.loads(m.read_text())["uuid"]: True for m in mods.glob("*/mod.json")}
+        enabled = {info["uuid"]: True for info in packages.values()}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
     def start(self, host, lobby, port, settings, disc, bindings, rules):

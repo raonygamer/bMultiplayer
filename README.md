@@ -65,6 +65,12 @@ To test the unpacked Release build, use a profile with a mission to continue. Th
 python3 -B tests/coop/campaign.py --scenario release --mods ../bRunner/run/mods --gameplay
 ```
 
+For an archive run, pass trusted first-party files directly. Include bFoundry and bMultiplayer once each. The test enables the supplied mods, including Gameplay+ when present. It checks the startup versions and verifies that the loader left the archives in place without extracting mod directories.
+
+```sh
+python3 -B tests/coop/campaign.py --scenario release --mods /path/to/runner-mods.bpack /path/to/baudio.bmod
+```
+
 All other scenarios require a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds.
 
 ```sh
@@ -73,7 +79,7 @@ python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --gameplay
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario launch --guest-fps 20
 ```
 
-Add `--gameplay` to load the local Gameplay+ multiplayer branch. Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
+Add `--gameplay` to load Gameplay+ from a staging directory. Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
 
 ### Choosing a scenario
 

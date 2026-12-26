@@ -146,7 +146,8 @@ def outcome(host, guest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runner", type=Path, default=Path(__file__).resolve().parents[3] / "bRunner")
-    parser.add_argument("--mods", type=Path, required=True, help="unpacked mods directory, build with BMULTIPLAYER_BUILD_SCENARIOS except for release")
+    parser.add_argument("--mods", type=Path, nargs="+", required=True,
+                        help="one staging directory or explicit .bpack/.bmod files, build with BMULTIPLAYER_BUILD_SCENARIOS except for release")
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
@@ -169,7 +170,7 @@ def main():
     disc = (args.game or runner / "run/game.iso").resolve()
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
-        with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay, args.guest_fps,
+        with Party(Path(root), runner, [path.resolve() for path in args.mods], disc, profiles, args.gameplay, args.guest_fps,
                    release=args.scenario == "release") as party:
             if party.release:
                 release(party)

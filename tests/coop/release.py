@@ -1,6 +1,5 @@
 """Exercise deployed mods using menu input and read-only observations."""
 
-import json
 import math
 import time
 
@@ -62,9 +61,13 @@ def release(party):
     for client in (host, guest):
         client.boot()
         assert not (client.root / "mods/data/bmultiplayer/session.json").exists()
-        for manifest in (client.root / "mods").glob("*/mod.json"):
-            name = json.loads(manifest.read_text())["name"]
-            assert "mods: started " + name + " " in client.lines(), name
+        if party.archives:
+            root = client.root / "mods"
+            assert {item.name for item in root.iterdir() if item.is_dir()} == {"data"}
+            for archive in party.archives:
+                assert (root / archive.name).stat().st_size == archive.stat().st_size
+        for info in party.manifests.values():
+            assert f"mods: started {info['name']} {info['version']}," in client.lines(), info["name"]
     multiplayer(host)
     press(host, "Return")
     time.sleep(1.9)
