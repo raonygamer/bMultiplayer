@@ -48,7 +48,7 @@ class Party:
         self.release = release
         self.extras = tuple(name for name in ("baudio", "bgraphics") if release and (mods / name / "mod.json").is_file())
         self.clients = []
-        self.request = runpy.run_path(str(runner / "tools/debug-client.py"))["request"]
+        self.request = runpy.run_path(str(runner / "packages/bFoundry/tools/debug-client.py"))["request"]
         self.port = free_port(socket.SOCK_DGRAM)
 
     def __enter__(self):

@@ -221,7 +221,7 @@ namespace multiplayer
             foundry::Mod::Initialize(context);
             if (!black::Game::Current || !black::World::Current)
                 return false;
-            auto campaign = std::make_unique<Campaign>(context.Runner.Release == runner::Revision::USA ? USA : Europe, context);
+            auto campaign = std::make_unique<Campaign>(context.Host.Release == foundry::host::Revision::USA ? USA : Europe, context);
 #if defined(MULTIPLAYER_SCENARIOS)
             // Install the observer first so it sees the final arguments that
             // reach BLACK after the campaign hooks have run.
