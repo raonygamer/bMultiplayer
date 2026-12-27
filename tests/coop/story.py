@@ -163,7 +163,7 @@ def visit(host, guest, key):
 
 
 def destroy(source, observer, unit, key, hits):
-    """Break one piece at a time in the final resident unit and compare each state."""
+    """Exercise both copies of the damage hook. Only the server may commit a change."""
     def pieces(client):
         props = client.probe("props", unit=unit, target=key, part=256)["props"]
         return [(p["part"], p["state"]) for p in props if p["damageable"]]
@@ -171,11 +171,16 @@ def destroy(source, observer, unit, key, hits):
     current = pieces(source)
     assert current and current == pieces(observer), (key, current, pieces(observer))
     for _ in range(hits):
-        result = source.probe("break", unit=unit, target=key, part=current[0][0])
+        server, replica = (source, observer) if source.host else (observer, source)
+        if not source.host:
+            # A direct client-side break has no corresponding shot in the simulation.
+            rejected = source.probe("break", unit=unit, target=key, part=current[0][0])
+            assert rejected.get("broken") == key and pieces(replica) == pieces(server) == current
+        result = server.probe("break", unit=unit, target=key, part=current[0][0])
         assert result.get("broken") == key, result
-        source.wait(lambda: pieces(source) != current, f"damage {key:x}", 4)
-        current = pieces(source)
-        observer.wait(lambda: pieces(observer) == current, f"share {key:x} state {current}", 4)
+        server.wait(lambda: pieces(server) != current, f"damage {key:x}", 4)
+        current = pieces(server)
+        replica.wait(lambda: pieces(replica) == current, f"share {key:x} state {current}", 4)
     assert not current, (key, current)
 
 
