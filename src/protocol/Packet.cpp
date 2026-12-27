@@ -65,13 +65,30 @@ namespace multiplayer::protocol
                 return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
             case Kind::Arms:
                 return body.size() == ArmsSize;
-            case Kind::Correction:
-                if (body.size() != 28 || !body[1])
+            case Kind::Name:
+                return !body.empty() && body.size() < 64 && std::ranges::all_of(body, [](std::uint8_t c)
+                {
+                    return c >= 32 && c < 127;
+                });
+            case Kind::Controls: {
+                if (body.size() != sizeof(Input))
                     return false;
-                for (unsigned i = 4; i < 28; i += 4)
-                    if (!(std::abs(Read<float>(body, i)) < 32768.f))
-                        return false;
-                return true;
+                const auto input = Read<Input>(body, 0);
+                const auto& pad = input.Pad;
+                return input.Phase <= Readiness::Active && !input.Reserved[0] && !input.Reserved[1] && !input.Reserved[2] &&
+                       std::abs(pad.Strafe) <= 1 && std::abs(pad.Forward) <= 1 && std::abs(pad.Yaw) <= 180 &&
+                       std::abs(pad.Pitch) <= 90 && !(pad.Buttons & ~Controls::Known) && std::popcount(unsigned(pad.Buttons & Controls::Actions)) <= 1;
+            }
+            case Kind::Correction: {
+                if (body.size() != sizeof(Feedback))
+                    return false;
+                const auto published = Read<Feedback>(body, 0);
+                return published.Attempt && published.Unit && published.Down <= 1 && std::abs(published.Yaw) <= 180 &&
+                       std::ranges::all_of(published.Feet, [](float value)
+                {
+                    return std::abs(value) < 32768.f;
+                });
+            }
             case Kind::State:
                 return body.size() == StateSize;
             case Kind::NPC:

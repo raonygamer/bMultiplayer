@@ -64,6 +64,11 @@ namespace multiplayer::campaign
     {
     }
 
+    Actors::~Actors()
+    {
+        foundry::GAllocator::Free(targetBlock);
+    }
+
     bool Actors::IsEnemy(const Character& body) noexcept
     {
         return body.Type != Character::Player && !IsPartner(body.Object.Key) && body.Brain && body.Brain->Type >= AIBrain::FirstEnemy;
@@ -93,6 +98,15 @@ namespace multiplayer::campaign
             return nullptr;
         auto* body = Find(PartnerKey(slot));
         return body && body == partners[slot].Body.Get() && body->LifeState == Character::Alive ? body : nullptr;
+    }
+
+    const Character* Actors::Simulated(std::uint8_t slot) const noexcept
+    {
+        const auto placement = network.GetPlacement(slot);
+        if (!placement || placement != partners[slot].Placement || partners[slot].Participant != network.GetParticipant(slot))
+            return nullptr;
+        const auto* body = Partner(slot);
+        return body && body->Collider ? body : nullptr;
     }
 
     bool Actors::IsFollowing() const noexcept
@@ -172,7 +186,7 @@ namespace multiplayer::campaign
     bool Actors::Install(foundry::HookGroup& hooks, const Life& life)
     {
         if (!black::WeaponRig::Request || !AIManager::Current || !AIBrain::Think || !CharacterPool::Current || !CharacterPool::Create || !CharacterPool::Release ||
-            !CharacterPool::MakeRoom || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
+            !CharacterPool::MakeRoom || !Character::RefreshCollider || !Character::Place || !Character::SetPosition || !black::CharacterModels::TypeKeys)
             return false;
         if (!black::CharacterSpawn::Create || !black::CharacterSpawn::Spawn || !black::CharacterSpawn::Update || !black::MissionObjects::Current)
             return false;
@@ -182,6 +196,21 @@ namespace multiplayer::campaign
             return false;
         InstallView(hooks, life);
         InstallWaves(hooks);
+        hooks.HookFunction(CharacterPool::Release, [this](auto& original, GPointer<CharacterPool> pool, GPointer<Character> body)
+        {
+            if (body && IsPartner(body->Object.Key))
+            {
+                auto& seat = partners[PartnerSlot(body->Object.Key)];
+                if (seat.Body == body && seat.Diameter > 0)
+                {
+                    body->Diameter = seat.Diameter;
+                    if (body->CollisionShape)
+                        Character::RefreshCollider(body);
+                    seat.Diameter = 0;
+                }
+            }
+            original(pool, body);
+        });
         hooks.HookFunction(black::WeaponRig::Request, [this](auto& original, GPointer<black::WeaponRig> rig, GPointer<black::AnimationRequest> request)
         {
             if (!active || !rig || !request)
@@ -343,9 +372,17 @@ namespace multiplayer::campaign
         if (extra)
             reserve.Place(*pool, *brain);
         auto body = brain->Body;
+        if (body->CollisionShape && body->Diameter != Character::PlayerDiameter)
+        {
+            partners[slot].Diameter = body->Diameter;
+            body->Diameter = Character::PlayerDiameter;
+            Character::RefreshCollider(body);
+        }
         body->Group = 0;
         body->Health = std::numeric_limits<float>::max();
-        body->Kinematic = 1;
+        body->Kinematic = network.GetRoom().Mode != Role::Host;
+        partners[slot].Participant = network.GetParticipant(slot);
+        partners[slot].Placement = network.GetPlacement(slot);
         partners[slot].Body = body;
         partners[slot].Weapon = 0;
         partners[slot].Model = nullptr;
@@ -353,15 +390,22 @@ namespace multiplayer::campaign
         foundry::Logger::Info("multiplayer: partner {} actor {} type {} at {:.1f} {:.1f} {:.1f}", slot, brain->Index, *type, player.Feet[0], player.Feet[1], player.Feet[2]);
     }
 
-    void Actors::Move(Character& body, Vector feet, float yaw, float weight)
+    bool Actors::PrepareTarget()
     {
         if (!target)
         {
-            auto block = foundry::GAllocator::Allocate(31);
-            if (!block)
-                return;
-            target = GPointer<black::Vector4>((block.GetAddress() + 15) & ~15u);
+            targetBlock = foundry::GAllocator::Allocate(31);
+            if (!targetBlock)
+                return false;
+            target = GPointer<black::Vector4>((targetBlock.GetAddress() + 15) & ~15u);
         }
+        return true;
+    }
+
+    void Actors::Move(Character& body, Vector feet, float yaw, float weight)
+    {
+        if (!PrepareTarget())
+            return;
         *target = { feet[0], feet[1], feet[2], body.Position[3] };
         const float distance = Distance(body.Position, *target);
         if (distance < .000001f)
@@ -383,7 +427,9 @@ namespace multiplayer::campaign
     {
         auto& state = partners[slot];
         auto* body = Partner(slot);
-        if (!player || !player->Ready || !player->InMission || player->Down || player->Level != world.Level || player->Unit != world.Unit ||
+        const auto host = network.GetRoom().Mode == Role::Host;
+        if ((state.Participant && state.Participant != network.GetParticipant(slot)) ||
+            (host && !network.GetPlacement(slot)) || !player || !player->Ready || !player->InMission || player->Down || player->Level != world.Level || player->Unit != world.Unit ||
             !Bounded(player->Feet) || !Bounded(player->Movement) || std::abs(player->Yaw) > 360 || std::abs(player->Pitch) > 91)
         {
             if (body)
@@ -405,7 +451,7 @@ namespace multiplayer::campaign
             // The loading screen places every guest at the same campaign
             // spawn. Do not create a soldier through the local camera.
             const auto& p = player->Feet;
-            if (player->Joining || (!network.GetRoom().IsDedicatedServer() && Distance(world.Local.Position, { p[0], p[1], p[2], 0 }) < .25f))
+            if (player->Joining || (!host && Distance(world.Local.Position, { p[0], p[1], p[2], 0 }) < .25f))
                 return;
             state.Retry = now + 1000;
             Spawn(world, slot, *player);
@@ -413,7 +459,19 @@ namespace multiplayer::campaign
         }
         if (!body)
             return;
-        state.Movement.Update(*player, now - network.GetSampleAge(slot), now, network.GetParticipant(slot));
+        if (host && network.GetPlacement(slot) != state.Placement)
+        {
+            if (!PrepareTarget())
+                return;
+            *target = { player->Feet[0], player->Feet[1], player->Feet[2], player->Yaw };
+            Character::Place(state.Body, target);
+            body->VerticalSpeed = 0;
+            body->PreviousPosition = body->Position;
+            state.Placement = network.GetPlacement(slot);
+            state.Movement = {};
+        }
+        state.Participant = network.GetParticipant(slot);
+        state.Movement.Update(*player, host ? now : now - network.GetSampleAge(slot), now, state.Participant);
         if (reserve.Owns(body->Brain))
             Drive(*body->Brain);
         if (state.Weapon != player->Weapon)
@@ -424,8 +482,11 @@ namespace multiplayer::campaign
             state.Arms.Push(*player, sample, now);
         if (auto gun = body->Carried.Weapon)
             gun->Suppressed = (player->Stance & Player::Suppressed) != 0;
-        const auto& frame = state.Movement.GetFrame();
-        Move(*body, frame.Feet, frame.Yaw, 1.f);
+        if (!host)
+        {
+            const auto& frame = state.Movement.GetFrame();
+            Move(*body, frame.Feet, frame.Yaw, 1.f);
+        }
     }
 
     void Actors::Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now)
@@ -518,6 +579,21 @@ namespace multiplayer::campaign
             const auto& frame = partners[slot].Movement.GetFrame();
             brain.Angles = { frame.Yaw, frame.Yaw, frame.Yaw, -std::clamp(frame.Pitch, -90.f, 90.f) };
             brain.Crouch = player->Stance & Player::Crouched;
+            if (network.GetRoom().Mode == Role::Host)
+            {
+                // USA 0x1F0A53..0x1F0B79 integrates Speed * Move and gravity
+                // against this character's registered collision body.
+                body.Kinematic = 0;
+                brain.Angles = { player->Yaw, player->Yaw, player->Yaw, -player->Pitch };
+                if (player->Playing && !player->Down && body.Collider && network.GetSampleAge(slot) <= InputLifetime)
+                {
+                    brain.Move = { player->Movement[0], 0, player->Movement[2], 0 };
+                    brain.Speed = player->Speed;
+                    brain.Direction = brain.Move;
+                    brain.Rate = directional ? frame.GaitSpeed() : player->Speed;
+                }
+                return true;
+            }
             if (player->Playing && network.GetSampleAge(slot) <= InputLifetime)
             {
                 brain.Direction = { frame.Direction[0], 0, frame.Direction[2], 0 };

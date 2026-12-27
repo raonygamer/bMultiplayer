@@ -8,115 +8,130 @@ namespace multiplayer::session
 {
     using namespace protocol;
 
+    void Session::ResetAttempt(const Player& sample) noexcept
+    {
+        prediction = {};
+        if (room.Mode != Role::Host)
+            return;
+        if (sample.Ready && !++attempt)
+            ++attempt;
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        {
+            auto& peer = peers[slot];
+            const auto name = peer.Pose.Name;
+            peer.Pose = {};
+            peer.Pose.Name = name;
+            peer.Command = {};
+            peer.Placement = peer.Helper = 0;
+            peer.Rescue = Unassigned;
+            peer.ReadyToSpawn = false;
+            peer.Steps.First = peer.Steps.End;
+            peer.PoseChanged = true;
+        }
+    }
+
     void Session::Incapacitate(std::uint8_t slot) noexcept
     {
-        if (room.Mode != Role::Host || !slot || slot >= Capacity || !GetPlayer(slot))
+        if (!GetPlacement(slot))
             return;
         auto& peer = peers[slot];
-        if (!peer.Pose.Ready || peer.Pose.Joining || peer.Fallen)
+        if (peer.Pose.Down)
             return;
-        peer.Fallen = true;
-        peer.Released = false;
+        peer.Helper = 0;
+        peer.Rescue = Unassigned;
         peer.Pose.Down = 1;
+        peer.Pose.Playing = 0;
         peer.Pose.Weapon = 0;
         peer.Pose.Stance &= Player::ImpactReports;
+        peer.Pose.Speed = 0;
+        peer.Pose.Movement = {};
         peer.PoseChanged = true;
         peer.Steps.First = peer.Steps.End;
     }
 
-    void Session::AllowRevival(std::uint8_t slot) noexcept
+    void Session::AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept
     {
-        if (room.Mode == Role::Host && slot && slot < Capacity && peers[slot].ID && peers[slot].Fallen)
-            peers[slot].Released = true;
+        const auto* player = GetPlayer(helper);
+        if (!GetPlacement(slot) || !peers[slot].Pose.Down || !player || player->Down || player->Joining ||
+            !player->Ready || player->Level != peers[0].Pose.Level || player->Unit != peers[0].Pose.Unit)
+            return;
+        peers[slot].Rescue = helper;
+        peers[slot].Helper = peers[helper].ID;
     }
 
-    bool Session::AllowPlacement(std::uint8_t slot, const Vector& point) noexcept
+    std::uint8_t Session::Rescuer(std::uint8_t slot) const noexcept
     {
-        if (room.Mode != Role::Host || slot == 0 || slot >= Capacity || !peers[slot].ID || !peers[0].Pose.Ready ||
-            !std::ranges::all_of(point, [](float value)
+        if (GetPlacement(slot))
+        {
+            const auto& peer = peers[slot];
+            const auto* helper = GetPlayer(peer.Rescue);
+            if (peer.Pose.Down && helper && helper->Ready && !helper->Down && !helper->Joining &&
+                helper->Unit == peers[0].Pose.Unit && peer.Helper == GetParticipant(peer.Rescue))
+                return peer.Rescue;
+        }
+        return Unassigned;
+    }
+
+    std::uint32_t Session::GetPlacement(std::uint8_t slot) const noexcept
+    {
+        return room.Mode == Role::Host && slot && slot < Capacity && peers[slot].ID ? peers[slot].Placement : 0;
+    }
+
+    bool Session::NeedsSpawn(std::uint8_t slot) const noexcept
+    {
+        return room.Mode == Role::Host && slot && slot < Capacity && peers[slot].ID && peers[slot].ReadyToSpawn &&
+               !peers[slot].Placement && peers[slot].Pose.Ready && peers[0].Pose.Ready;
+    }
+
+    bool Session::Deploy(std::uint8_t slot, const Vector& point, float yaw) noexcept
+    {
+        if ((!GetPlacement(slot) && !NeedsSpawn(slot)) || (peers[slot].Pose.Down && Rescuer(slot) == Unassigned) ||
+            !(std::abs(yaw) <= 180.f) || !std::ranges::all_of(point, [](float value)
         {
             return std::abs(value) < 32768.f;
         }))
             return false;
         auto& peer = peers[slot];
-        peer.Destination = point;
-        peer.Expires = now + 1500;
+        if (!++peer.Placement)
+            ++peer.Placement;
+        peer.Helper = 0;
+        peer.Rescue = Unassigned;
+        peer.ReadyToSpawn = false;
+        peer.Pose.Playing = peer.Pose.Down = peer.Pose.Joining = 0;
+        peer.Pose.Stance = Player::ImpactReports;
+        peer.Pose.Feet = point;
+        peer.Pose.Yaw = yaw;
+        peer.Pose.Pitch = peer.Pose.Speed = 0;
+        peer.Pose.Movement = {};
+        peer.Pose.View = {};
+        peer.Pose.View[3] = point;
+        peer.PoseChanged = true;
+        peer.Steps.First = peer.Steps.End;
         return true;
     }
 
-    bool Session::AcceptPosition(std::uint8_t slot, const Player& sample)
+    void Session::Resolve(std::uint8_t slot, const Player& body) noexcept
     {
-        const auto& serverPose = peers[0].Pose;
-        // Loading and baseline acknowledgement must work before spawn. These
-        // states never seed the movement allowance or a character's swept path.
-        if (!sample.Ready || sample.Joining)
-            return true;
-        if (!serverPose.Ready || sample.Level != serverPose.Level || sample.Difficulty != serverPose.Difficulty || sample.Unit > serverPose.Unit)
-            return false;
-        auto& peer = peers[slot];
-        if (peer.Fallen && !peer.Released && !sample.Down)
-            return false;
-        auto& motion = peer.Motion;
-        if (peer.Expires && now <= peer.Expires && Movement::Near(peer.Destination, sample.Feet, 2.f))
-        {
-            peer.Expires = 0;
-            motion.Place(sample.Feet, now);
-            peer.Steps.First = peer.Steps.End;
-            return true;
-        }
-        if (!motion.IsPlaced())
-        {
-            if (sample.Unit != serverPose.Unit)
-                return true;
-            motion.Place(serverPose.Feet, now);
-        }
-        if (motion.Step(sample.Feet, now))
-            return true;
-
-        // A native rally or revive can deliberately move a player a long way.
-        // Only a living teammate in this same unit provides a landing site.
-        if (now >= peer.Regroup && !sample.Down)
-        {
-            for (std::uint8_t i = 0; i < Capacity; ++i)
-            {
-                const auto* helper = GetPlayer(i);
-                if (i == slot || !helper || !helper->Ready || helper->Joining || helper->Down || helper->Level != sample.Level ||
-                    helper->Unit != sample.Unit || GetSampleAge(i) > 250 || !Movement::Near(helper->Feet, sample.Feet, 4.f))
-                    continue;
-                motion.Place(sample.Feet, now);
-                peer.Regroup = now + 1800;
-                peer.Steps.First = peer.Steps.End;
-                return true;
-            }
-        }
-        if (now >= peer.Corrected && sample.Unit == serverPose.Unit && !sample.Down)
-        {
-            outgoing[0] = sample.Level;
-            outgoing[1] = sample.Unit;
-            outgoing[2] = serverPose.Load;
-            outgoing[3] = sample.Load;
-            Write(outgoing, 4, motion.GetPosition());
-            Write(outgoing, 16, sample.Feet);
-            if (Transmit(slot, Kind::Correction, 28))
-                peer.Corrected = now + 250;
-        }
-        return false;
-    }
-
-    void Session::Correct(Bytes body) noexcept
-    {
-        const auto& local = peers[room.Local].Pose;
-        const auto& host = peers[0].Pose;
-        if (room.Mode != Role::Guest || !local.Ready || !host.Ready || local.Joining || local.Down ||
-            local.Level != body[0] || local.Unit != body[1] || host.Load != body[2] || local.Load != body[3])
+        if (!GetPlacement(slot) || peers[slot].Pose.Down)
             return;
-        // A delayed correction must not undo an intervening placement or rescue.
-        if (Movement::Near(local.Feet, Read<Vector>(body, 16), 4.f))
-            correction = Read<Vector>(body, 4);
-    }
-
-    std::optional<Vector> Session::TakeCorrection() noexcept
-    {
-        return std::exchange(correction, std::nullopt);
+        auto& peer = peers[slot];
+        auto& pose = peer.Pose;
+        pose.Feet = body.Feet;
+        pose.View = body.View;
+        pose.Yaw = body.Yaw;
+        pose.Pitch = body.Pitch;
+        pose.Movement = body.Movement;
+        pose.Speed = body.Speed;
+        pose.Stance = body.Stance | Player::ImpactReports;
+        pose.Playing = body.Playing;
+        pose.Weapon = body.Weapon;
+        peer.PoseChanged = true;
+        auto& path = peer.Steps;
+        if (path.End == path.First || path.Points[(path.End - 1) % path.Points.size()] != pose.Feet)
+        {
+            path.Points[path.End++ % path.Points.size()] = pose.Feet;
+            if (path.End - path.First > path.Points.size())
+                ++path.First;
+        }
     }
 }

@@ -3,6 +3,7 @@
 import contextlib
 import ctypes
 import json
+import math
 import os
 from pathlib import Path
 import runpy
@@ -273,6 +274,12 @@ class Client:
         return data if code == 200 else {"error": f"{code} {data}"}
 
     def probe(self, action="status", **args):
+        if action == "down" and not self.host:
+            server = next(client for client in self.party.clients if client.host and client.server)
+            slot = self.probe("lobby")["slot"]
+            assert server.probe("defeat", slot=slot)["ok"]
+            self.wait(lambda: self.probe().get("state") in (2, 3), "receive server defeat")
+            return self.probe()
         result = self.call("bmultiplayer.scenario", action=action, **args)
         if "error" in result:
             raise RuntimeError(f"{self.name} {action} {result}\n{self.lines()[-1600:]}")
@@ -323,12 +330,17 @@ class Client:
         assert self.call("player", action="invulnerable", enabled=True).get("ok")
 
     def move(self, position, heading=0.0):
-        """Stage a deliberate fixture placement at both ends, without bypassing pose validation."""
+        """Choose a test position on the simulation and wait for the client's normal correction."""
         if not self.host and not self.party.release:
             slot = self.probe("lobby")["slot"]
             server = next((client for client in self.party.clients if client.host and client.server), None)
             if server and 0 < slot <= 8:
-                assert server.probe("placement", slot=slot, point=position[:3])["ok"]
+                yaw = math.remainder(math.degrees(heading), 360)
+                before = self.lines().count("multiplayer: regrouped by server placement")
+                assert server.probe("placement", slot=slot, point=position[:3], yaw=yaw)["ok"]
+                self.wait(lambda: self.lines().count("multiplayer: regrouped by server placement") > before,
+                          "apply server placement", 8)
+                return
         result = self.call("player", action="move", position=position, heading=heading)
         if not result.get("ok"):
             raise RuntimeError(result)
@@ -368,8 +380,9 @@ class Client:
             lib.XSync(d, 0)
         time.sleep(.3)
 
-    def key(self, name, hold=.14):
-        """Press one control or a tuple of simultaneous controls on this game's private X server."""
+    @contextlib.contextmanager
+    def holding(self, name):
+        """Hold real controls on this game's private X server and always release them."""
         names = name if isinstance(name, tuple) else (name,)
         with self.xinput() as (lib, xtest, d):
             pressed = []
@@ -382,12 +395,17 @@ class Client:
                     event(d, code, 1, 0)
                     pressed.append((event, code))
                 lib.XSync(d, 0)
-                time.sleep(hold)
+                yield
             finally:
                 for event, code in reversed(pressed):
                     event(d, code, 0, 0)
                 lib.XSync(d, 0)
-            time.sleep(.12)
+
+    def key(self, name, hold=.14):
+        """Press one control or a tuple of simultaneous controls."""
+        with self.holding(name):
+            time.sleep(hold)
+        time.sleep(.12)
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

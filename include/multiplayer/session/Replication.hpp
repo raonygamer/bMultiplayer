@@ -85,6 +85,9 @@ namespace multiplayer::session
         /// @param output Destination of the reassembled snapshot.
         /// @return Bytes required or zero until complete.
         std::size_t Take(protocol::Output output) noexcept;
+        /// @param receipts Last acknowledgement received from the guest.
+        /// @return Whether the guest acknowledged exactly the current complete transfer.
+        bool Confirmed(const protocol::Receipts& receipts) const noexcept;
         /// Discards incomplete or obsolete transfers.
         void Reset() noexcept;
 

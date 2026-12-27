@@ -81,7 +81,7 @@ namespace multiplayer::campaign
                     continue;
                 if (events.SendTo(i, Grant(id, j, rescuer, reached)))
                 {
-                    network.AllowRevival(i);
+                    network.AllowRevival(i, j);
                     fall.Helper = rescuer;
                     fall.Seat = j;
                 }

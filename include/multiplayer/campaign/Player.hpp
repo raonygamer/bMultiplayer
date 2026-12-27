@@ -2,7 +2,9 @@
 
 #include <multiplayer/Export.hpp>
 
-#include <multiplayer/API.hpp>
+#include <multiplayer/session/Prediction.hpp>
+
+#include <foundry/GPointer.hpp>
 
 /// BLACK state sampled through bFoundry.
 namespace multiplayer::campaign
@@ -11,21 +13,30 @@ namespace multiplayer::campaign
     class MULTIPLAYER_API PlayerSampler
     {
     public:
+        /// Releases the reusable controller correction argument.
+        ~PlayerSampler();
+
         /// @return A snapshot without guest addresses, empty outside a live mission.
         /// @note World::Load marks resident levels with UnitSlot::Ready. Only read
         /// the character while that level is the active mission.
         Player Sample() noexcept;
 
-        /// Reconcile the local controller after an implausible step.
-        /// @param position Accepted feet from the server in the current unit.
+        /// @param local Last locally rendered pose.
+        /// @param blocked A menu or a host pause owns the inputs.
+        /// @return Pad intent without any predicted world state.
+        static protocol::Controls Input(const Player& local, bool blocked) noexcept;
+
+        /// @param step Placement or relative error computed at the acknowledged frame.
         /// @param local Last sample for the current player.
-        void Correct(const Vector& position, Player& local);
+        /// @return True if the controller was ready and the change was applied.
+        bool Correct(const session::Correction& step, Player& local);
 
         /// @return The game's logical actions on its assigned controller, including desktop bindings.
         static std::uint16_t Actions() noexcept;
 
     private:
-        Player previous = {}; ///< Prior position and mission epoch.
-        float time = 0;       ///< Level clock at the previous sample.
+        foundry::GPointer<void> allocation; ///< Reused title heap block for an aligned position.
+        Player previous = {};               ///< Prior position and mission epoch.
+        float time = 0;                     ///< Level clock at the previous sample.
     };
 }

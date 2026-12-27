@@ -48,9 +48,10 @@ namespace multiplayer::campaign
         }
     }
 
-    Life::Life(API& service, Travel& travel, Events& channel) :
+    Life::Life(API& service, Travel& travel, Events& channel, const RoomSettings& settings) :
         events(channel),
         network(service),
+        rules(settings),
         binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }, foundry::input::ButtonBit(14) | foundry::input::ButtonBit(15)),
         rally(service, travel)
     {
@@ -139,15 +140,16 @@ namespace multiplayer::campaign
         return HasSupport(world->Level);
     }
 
-    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint, std::uint64_t now)
+    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint)
     {
         auto& body = world.Local;
         const auto own = GPointer<LookController>::Of(&body.Controls);
         const auto fall = GPointer<DeathController>::Of(&body.Fall);
         if (body.Brain.GetAddress() != own.GetAddress() && body.Brain.GetAddress() != fall.GetAddress())
             return false;
-        const auto start = rally.Landing(world, helper);
-        if (checkpoint && !start)
+        const auto room = network.GetRoom();
+        const auto start = rally.Landing(world, helper, room.Local);
+        if (room.Mode == Role::Host && checkpoint && !start)
             return false;
         if (body.Brain.GetAddress() == fall.GetAddress() && fall->Methods && fall->Methods->Leave)
             fall->Methods->Leave(fall);
@@ -166,13 +168,28 @@ namespace multiplayer::campaign
         grant.reset();
         rescues = {};
         if (start)
-            rally.Move(world, helper, *start, now);
+            rally.Move(world, helper, *start);
         foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", checkpoint ? "checkpoint" : "teammate", body.Health);
         return true;
     }
 
+    std::uint16_t Life::Delay() const noexcept
+    {
+        const auto& current = rules.Get();
+        return current ? current->RegroupDelay : ServerRules::NoRegroup;
+    }
+
+    void Life::ApplyInput(protocol::Controls& pad) const noexcept
+    {
+        pad.Rally = menuSerial;
+        if (holding && !(pad.Buttons & protocol::Controls::Menu))
+            pad.Buttons |= protocol::Controls::Regroup;
+    }
+
     bool Life::CanRegroup() const
     {
+        if (Delay() == ServerRules::NoRegroup)
+            return false;
         const auto room = network.GetRoom();
         const auto* player = network.GetPlayer(room.Local);
         if (!player || !player->Ready || player->Down || player->Joining)
@@ -186,20 +203,28 @@ namespace multiplayer::campaign
         return false;
     }
 
-    void Life::PollRegroup(bool enabled, std::uint64_t now)
+    bool Life::PollRegroup(bool enabled, std::uint64_t now)
     {
         auto* controls = foundry::GetRuntime().GetFeatures().GetControls();
         const bool active = enabled && controls && controls->GetInput().IsFocused() && !controls->GetWindow().IsMenu() &&
                             !controls->GetWindow().IsInputReserved() && CanRegroup();
         binding.SetActive(active);
+        holding = false;
         if (!active)
         {
-            shortcut = {};
-            return;
+            shortcut.Cancel();
+            if (!CanRegroup())
+                regroup = false;
+            return false;
         }
         const auto sources = binding.GetSources();
-        if (shortcut.Step(sources.Desktop, sources.Controller, now))
-            Regroup();
+        holding = sources.Desktop || sources.Controller;
+        if (regroup)
+        {
+            regroup = false;
+            ++menuSerial;
+        }
+        return shortcut.Step(sources.Desktop, sources.Controller, now, Delay(), menuSerial) && network.GetRoom().Mode == Role::Host;
     }
 
     void Life::Reset()
@@ -210,7 +235,8 @@ namespace multiplayer::campaign
         rally.Reset();
         support = {};
         grant.reset();
-        down = supported = regroup = false;
+        menuSerial = 0;
+        down = supported = regroup = holding = false;
         name = {};
         health = 0;
         rescues = {};
@@ -254,19 +280,17 @@ namespace multiplayer::campaign
             else if (const auto* peer = network.GetPlayer(slot))
                 support[slot] = Supporting(*peer, world->Level) ? network.GetParticipant(slot) : 0;
         }
-        PollRegroup(local.Playing && body.LifeState == Character::Alive && !game->Paused && !world->Transition, now);
+        const bool eligible = PollRegroup(local.Playing && body.LifeState == Character::Alive && !game->Paused && !world->Transition, now);
         if (body.LifeState != 2 && body.LifeState != 3)
         {
             if (body.LifeState == Character::Alive)
             {
-                rally.Update(local, *world, now);
-                if (regroup && local.Playing && !game->Paused && !world->Transition)
+                if (eligible)
                 {
-                    regroup = false;
                     for (std::uint8_t slot = 0; slot < Capacity; ++slot)
                     {
                         const auto* peer = network.GetPlayer(slot);
-                        if (slot != room.Local && peer && peer->Ready && !peer->Joining && !peer->Down && rally.Place(*world, *peer, now))
+                        if (slot != room.Local && peer && peer->Ready && !peer->Joining && !peer->Down && rally.Place(*world, *peer))
                             break;
                     }
                 }
@@ -319,7 +343,7 @@ namespace multiplayer::campaign
             const bool atCheckpoint = room.Mode == Role::Host ? checkpoint || peer->Unit > unit : approved && grant->Data[18];
             if (atCheckpoint && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
             {
-                if (Revive(*world, *game, *peer, true, now))
+                if (Revive(*world, *game, *peer, true))
                     return;
                 blocked = true;
             }
@@ -327,7 +351,7 @@ namespace multiplayer::campaign
             const bool complete = hold.Step(helping ? network.GetParticipant(slot) : 0, now);
             // Remote progress is visual feedback. Only the server can release a guest.
             const bool release = room.Mode == Role::Host ? complete : approved && !atCheckpoint;
-            if (release && Revive(*world, *game, *peer, false, now))
+            if (release && Revive(*world, *game, *peer, false))
                 return;
         }
         if (blocked)

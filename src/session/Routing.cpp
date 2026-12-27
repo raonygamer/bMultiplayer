@@ -25,8 +25,17 @@ namespace multiplayer::session
         case Kind::Order:
             Manage(header, body);
             break;
+        case Kind::Name:
+            if (peer.Pose.Name[0])
+                return;
+            std::copy(body.begin(), body.end(), peer.Pose.Name.begin());
+            peer.PoseChanged = true;
+            break;
+        case Kind::Controls:
+            AcceptControls(source, header.Sequence, Read<Input>(body, 0));
+            break;
         case Kind::Correction:
-            Correct(body);
+            Correct(header.Sequence, Read<Feedback>(body, 0));
             break;
         case Kind::Roster:
         case Kind::Value:
@@ -45,14 +54,6 @@ namespace multiplayer::session
             Receipts receipts;
             if ((peer.Sample && !IsNewer(header.Sequence, peer.Serial)) || !DecodeState(body, sample, receipts))
                 return;
-            if (room.Mode == Role::Host && !AcceptPosition(source, sample))
-                return;
-            if (room.Mode == Role::Host && sample.Ready && !sample.Joining)
-            {
-                peer.Fallen = sample.Down;
-                if (!peer.Fallen)
-                    peer.Released = false;
-            }
             const bool changed = peer.Pose.Load != sample.Load || !sample.Ready;
             if (changed)
                 replication.Mission.Reset();
@@ -68,7 +69,6 @@ namespace multiplayer::session
                 if (path.End - path.First > path.Points.size())
                     ++path.First;
             }
-            peer.PoseChanged = room.Mode == Role::Host;
             peer.Sample = true;
             peer.Serial = header.Sequence;
             peer.Sampled = now;
@@ -132,9 +132,13 @@ namespace multiplayer::session
                 if (Transmit(slot, Kind::Value, 8 + value.Size))
                     value.Pending &= ~recipient;
             }
+            EncodeState(body, local, replication.GetReceipts());
+            Transmit(slot, Kind::State, StateSize);
+            if (local.Ready)
+                SendFeedback(slot);
         }
-        EncodeState(body, local, replication.GetReceipts());
-        Transmit(slot, Kind::State, StateSize);
+        else
+            SendControls();
         if (replication.SendArms)
         {
             replication.SendArms = false;
@@ -187,17 +191,19 @@ namespace multiplayer::session
             const bool changed = sample.Load != local.Pose.Load || (local.Pose.Ready && !sample.Ready);
             if (changed || sample.Level != local.Pose.Level || sample.Unit != local.Pose.Unit)
             {
-                correction.reset();
-                for (auto& peer : peers)
+                if (changed || sample.Level != local.Pose.Level)
+                    ResetAttempt(sample);
+                else if (room.Mode == Role::Host)
                 {
-                    peer.Expires = 0;
-                    if (changed || sample.Level != local.Pose.Level)
+                    // A streaming handoff preserves every body and inventory.
+                    for (auto& peer : peers)
                     {
-                        peer.Motion = {};
-                        peer.Fallen = peer.Released = false;
-                        peer.Corrected = peer.Regroup = 0;
+                        peer.Steps.First = peer.Steps.End;
+                        if (peer.Pose.Ready)
+                            peer.Pose.Unit = sample.Unit;
                     }
                 }
+                feedback.reset();
                 for (auto& peer : traffic)
                 {
                     if (changed)

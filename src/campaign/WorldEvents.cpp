@@ -12,7 +12,7 @@ namespace multiplayer::campaign
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles, injuries),
         travel(service, characters),
-        life(service, travel, events),
+        life(service, travel, events, rules),
         outcome(service, events, life),
         scenery(service, events),
         items(service, events, rules, supplies, injuries),
@@ -23,6 +23,12 @@ namespace multiplayer::campaign
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
         return injuries.Install(hooks) && items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+    }
+
+    void WorldEvents::Placed()
+    {
+        if (auto* world = World::Get())
+            travel.Placed(*world);
     }
 
     void WorldEvents::Prepare(Player& local)

@@ -3,7 +3,7 @@
 import math
 import time
 
-from link import body
+from link import Link, body
 from lobby import press
 from progression import final_counts, save, skip_ending
 from travel import activate, enter, settled, wait_at_door
@@ -284,15 +284,104 @@ def correction(party):
     assert math.dist(start, point) > 100
     assert not guest.probe("placement", slot=1, point=point)["ok"]
     assert guest.call("player", action="move", position=point, heading=0.)["ok"]
-    guest.logged("multiplayer: position corrected", 5)
+    server.wait(lambda: server.probe("locomotion", slot=1)["placement"] == 1, "retain server placement")
     guest.wait(lambda: math.dist(guest.probe()["position"][:3], start) < 1, "reconcile the local player", 4)
     time.sleep(.6)
-    assert math.dist(server.probe()["position"][:3], start) < 1
-    assert guest.lines().count("multiplayer: position corrected") == 1
+    assert math.dist(server.probe("locomotion", slot=1)["position"], start) < .1
+    assert guest.lines().count("multiplayer: regrouped by server placement") == 1
     for client in (server, guest):
         current = client.probe("objectives")
         assert intel["key"] in current["items"] and current["counts"][4] == 0
     guest.move(point)
     guest.logged("shared action", 7)
     assert server.probe("objectives")["counts"][4] == guest.probe("objectives")["counts"][4] == 1
-    print("Rejected an unauthorized jump onto intel, corrected once and accepted the server placement", flush=True)
+    print("Rejected an unauthorized jump onto intel, reconciled the prediction and accepted the server placement", flush=True)
+
+
+def locomotion(party):
+    """Exercise native character physics with loss and silence on a guest's input stream."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3})
+    server.logged("multiplayer: dedicated 127.")
+    with Link(party.port) as link:
+        guest = party.add("Walker", port=link.port)
+        guest.join()
+        guest.logged("multiplayer: regrouped by server placement", 25)
+
+        def observed():
+            return server.probe("locomotion", slot=1)
+
+        def gap():
+            return math.dist(observed()["position"], guest.probe()["position"][:3])
+
+        guest.wait(lambda: guest.probe().get("control") and observed().get("playing"), "enter the simulation")
+        initial = observed()
+        assert initial["collider"] and not initial["kinematic"] and initial["diameter"] == 1
+        assert abs(initial["view"][3][1] - initial["position"][1] - 1.45) < .01
+        with guest.holding("w"):
+            guest.wait(lambda: observed().get("speed", 0) > 4, "apply forward input")
+            guest.wait(lambda: math.dist(initial["position"], observed()["position"]) > .6, "walk forward")
+            link.block = "up"
+            server.wait(lambda: observed().get("age", 0) > 300 and observed().get("speed") == 0,
+                        "brake on silence", 4)
+            stopped = observed()
+            time.sleep(.45)
+            assert math.dist(stopped["position"], observed()["position"]) < .08, observed()
+            assert observed()["collider"] == initial["collider"]
+        link.block = None
+        guest.wait(lambda: observed().get("playing") and gap() < .12, "reconcile after input resumes", 6)
+        guest.move(initial["position"], math.radians(initial["yaw"]))
+        with guest.holding("s"):
+            server.wait(lambda: observed().get("speed", 0) > 4, "walk backwards")
+            time.sleep(3.7)
+            wall = observed()
+            time.sleep(.55)
+            end = observed()
+            assert end["speed"] > 4 and not end["kinematic"]
+            # Foundry spawn meets the corner behind the player after several metres.
+            assert 1 < math.dist(initial["position"], end["position"]) < 6, end
+            assert math.dist(wall["position"], end["position"]) < .3, (wall, end)
+        guest.wait(lambda: gap() < .07, "settle at the same wall on both machines", 5)
+        guest.key("c")
+        server.wait(lambda: observed().get("height", 2) < 1.25, "crouch the independent body", 4)
+        lowered = observed()
+        assert abs(lowered["view"][3][1] - lowered["position"][1] - 1.) < .02
+        with guest.holding(("w", "a")):
+            server.wait(lambda: observed().get("speed") == 2., "cap a diagonal at the crouched pace", 4)
+            diagonal = observed()
+            assert abs(math.hypot(*diagonal["move"][:3]) - 1) < .001
+        assert link.filtered and link.dropped and link.duplicates
+        print(f"Native wall, crouch, diagonal and stale-input brake passed. "
+              f"{link.filtered} filtered, {link.dropped} dropped and {link.duplicates} duplicate packets.", flush=True)
+
+
+def regroup_policy(party, enabled):
+    """Verify menu and keyboard requests against server placement IDs."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic",
+                                                  "level": 3, "regroup": enabled, "regroup_delay_ms": 1750})
+    server.logged("multiplayer: dedicated 127.")
+    first = party.add("One")
+    first.join()
+    second = party.add("Two")
+    second.join()
+    server.wait(lambda: body(server, 1) == 1 and body(server, 2) == 1, "create both bodies", 10)
+    first.wait(lambda: first.probe().get("control"), "receive control")
+    time.sleep(1)
+
+    def placement():
+        return server.probe("locomotion", slot=1)["placement"]
+
+    initial = placement()
+    with first.holding("j"):
+        time.sleep(1.4)
+        assert placement() == initial
+        time.sleep(1.1)
+        assert placement() == initial + int(enabled)
+    if enabled:
+        press(first, "Escape")
+        first.wait(lambda: first.call("pages")["current"] == "PauseMenu", "open pause")
+        time.sleep(.9)
+        press(first, "Down", "Down", "Return")
+        time.sleep(1.1)
+        assert placement() == initial + 1
+        server.wait(lambda: placement() == initial + 2, "wait for server-timed menu regroup", 4)
+    print(f"Server accepted {placement() - initial} manual regroups with enabled={enabled}", flush=True)

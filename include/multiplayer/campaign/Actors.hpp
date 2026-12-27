@@ -74,6 +74,8 @@ namespace multiplayer::campaign
         /// @param network Borrowed campaign service.
         /// @param settings Rules received before processing the title frame.
         Actors(API& network, const RoomSettings& settings);
+        /// Releases the shared position argument after the last update.
+        ~Actors();
 
         /// @return Whether partner attacks may injure the local player.
         bool FriendlyFire() const noexcept
@@ -116,6 +118,9 @@ namespace multiplayer::campaign
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
+        /// @param slot Guest seat active on the server.
+        /// @return Body after applying the latest server placement, null during a handoff.
+        const black::Character* Simulated(std::uint8_t slot) const noexcept;
         /// @param key Script identity.
         /// @return Current body for the supplied key or null.
         static black::Character* Find(Identity key) noexcept;
@@ -210,6 +215,8 @@ namespace multiplayer::campaign
         /// @return Whether this actor's controller was replaced.
         bool Drive(black::AIBrain& brain);
         bool directional = false; ///< Can drive the directional gait at an independent stride rate.
+        /// @return Whether the aligned scratch position is ready for a title call.
+        bool PrepareTarget();
         /// @param body Character to move.
         /// @param feet Authoritative position.
         /// @param yaw Heading in degrees for large displacements.
@@ -236,6 +243,9 @@ namespace multiplayer::campaign
         /// Per-player state independent of the addresses recycled by BLACK's pool.
         struct PartnerState
         {
+            float Diameter = 0;                       ///< Original collision width to restore before pool reuse.
+            std::uint32_t Participant = 0;            ///< Occupant owning this body.
+            std::uint32_t Placement = 0;              ///< Last applied spawn or server placement.
             foundry::GPointer<black::Character> Body; ///< Verified against Key before use.
             std::uint64_t Retry = 0;                  ///< Next spawn attempt.
             std::uint64_t NextModel = 0;              ///< Retry time if the stage model is still unavailable.
@@ -362,6 +372,7 @@ namespace multiplayer::campaign
         std::size_t count = 0;                                      ///< Populated entries.
         std::uint64_t lastReceived = 0;                             ///< Staleness deadline origin.
         std::uint8_t load = 0;                                      ///< Local mission incarnation.
+        foundry::GPointer<void> targetBlock;                        ///< Alignment backing for target.
         foundry::GPointer<black::Vector4> target;                   ///< Reused aligned title vector.
         bool active = false;                                        ///< Between world setup and teardown.
     };

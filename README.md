@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.7 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.8 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -34,6 +34,8 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 ```json
 {"role":"host","address":"127.0.0.1","port":45410,"name":"Host"}
 ```
+
+Hold **J** or select **REGROUP** in the pause menu to move beside a living teammate in your unit. The server waits one second and checks the landing. Releasing the shortcut early cancels it. The host can change **REGROUP** under **SERVER RULES** or set `"regroup_delay_ms"` from 0 (instant) to 60000. Set `"regroup": false` to disable both controls. Revivals and mission spawns still work.
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
@@ -133,6 +135,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
+| `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
+| `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
@@ -186,9 +190,9 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Keep at least 16 bits for this mask. Seat eight uses bit 8. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
-The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
+The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guests send controls and cosmetic arm samples. The server distributes resolved poses and sends private corrections to their owners. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
-The server checks travel against elapsed time and the last accepted position. It can correct a rejected move, authorize a single placement or accept a regroup near a living teammate. This limits sudden jumps. It does not simulate client input or check the complete collision path.
+Each guest has a dedicated character controller and collider on the server. The guest sends stick axes, look angles and buttons. BLACK applies gravity and resolves contacts on the server. After 150 ms without fresh input, the character stops driving the stick and remains in the world. The guest compares corrections against its prediction at the acknowledged input. A new placement invalidates earlier commands and resets prediction.
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges kits against the shared inventory and marks a lethal hit before accepting another pose. A guest can still take local damage from falling objects or crushing, leaving them below that health ceiling.
 

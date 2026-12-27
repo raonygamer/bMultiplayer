@@ -6,7 +6,9 @@
 #include <multiplayer/campaign/Recovery.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/Spectator.hpp>
+#include <multiplayer/protocol/Control.hpp>
 
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Physics.hpp>
@@ -21,7 +23,8 @@ namespace multiplayer::campaign
         /// @param service Current party.
         /// @param travel Movement and regrouping at unit boundaries.
         /// @param channel Reliable grants issued by the simulation.
-        Life(API& service, Travel& travel, Events& channel);
+        /// @param settings Current server rules.
+        Life(API& service, Travel& travel, Events& channel, const RoomSettings& settings);
         /// @param event A recovery authorization addressed to the current local load.
         void Confirm(const Event& event) noexcept;
 
@@ -33,10 +36,22 @@ namespace multiplayer::campaign
         /// @param now Monotonic milliseconds.
         void Update(const Player& local, std::uint64_t now);
 
+        /// @return Collision and occupancy checks for authoritative placements.
+        Rally& Landings() noexcept
+        {
+            return rally;
+        }
+
         /// @return Whether a living teammate can be reached in the same unit.
         bool CanRegroup() const;
 
-        /// @return Fraction of the one-second quick regroup hold.
+        /// @return Server delay in milliseconds, disabled before admission.
+        std::uint16_t Delay() const noexcept;
+
+        /// @param pad Outgoing guest intent. The server measures the hold itself.
+        void ApplyInput(protocol::Controls& pad) const noexcept;
+
+        /// @return Fraction of the current regroup delay.
         float RegroupProgress() const noexcept
         {
             return shortcut.Progress();
@@ -66,13 +81,13 @@ namespace multiplayer::campaign
         /// @param game Active state.
         /// @param helper Teammate to rejoin.
         /// @param checkpoint Require a valid landing before leaving the fall controller.
-        /// @param now Monotonic milliseconds.
         /// @return Whether the player could be revived here.
-        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint, std::uint64_t now);
+        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint);
 
         /// @param enabled Whether the local player has control this frame.
         /// @param now Monotonic milliseconds.
-        void PollRegroup(bool enabled, std::uint64_t now);
+        /// @return Whether the host player may regroup now.
+        bool PollRegroup(bool enabled, std::uint64_t now);
 
         /// Clears state on leaving a mission or disconnecting.
         void Reset();
@@ -82,6 +97,7 @@ namespace multiplayer::campaign
         Recovery recovery;                                ///< Independent server rescue timers, including on a dedicated server.
         std::optional<Event> grant;                       ///< Authorization pending a safe landing.
         API& network;                                     ///< Party and samples.
+        const RoomSettings& rules;                        ///< Regroup availability and delay.
         foundry::input::ModAction binding;                ///< Rebindable quick regroup action.
         RegroupHold shortcut;                             ///< Current keyboard or controller hold.
         Spectator spectator;                              ///< Camera during the down state.
@@ -94,6 +110,8 @@ namespace multiplayer::campaign
         unsigned completed = 0;                           ///< Completed objective count on death.
         std::uint8_t unit = 0;                            ///< Unit on death.
         std::uint8_t load = 0;                            ///< Local mission generation.
+        std::uint8_t menuSerial = 0;                      ///< Pause menu serial repeated in subsequent inputs.
+        bool holding = false;                             ///< Shortcut is currently down.
         bool regroup = false;                             ///< Manual request from the pause menu.
         bool down = false;                                ///< Waiting for assistance.
         bool supported = false;                           ///< A partner was present during this load.

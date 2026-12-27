@@ -31,8 +31,8 @@ namespace multiplayer::campaign
         /// @param local Most recent local sample.
         void Update(const Player& local);
         /// @param world Ready mission where a regroup has just placed the player.
-        /// @param helper Partner at the destination.
-        void Placed(black::World& world, const Player& helper);
+        /// @param helper Partner at the destination, if the host is following a known crossing.
+        void Placed(black::World& world, const Player* helper = nullptr);
 
     private:
         /// A boundary remains identifiable when a unit is deactivated or its memory reused.

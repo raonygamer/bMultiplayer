@@ -157,6 +157,11 @@ namespace multiplayer::session
         return total;
     }
 
+    bool Baseline::Confirmed(const Receipts& receipts) const noexcept
+    {
+        return token && receipts.Token == token && !buffer.empty() && receipts.Next == (buffer.size() + ChunkSize - 1) / ChunkSize;
+    }
+
     void Baseline::Reset() noexcept
     {
         token = serial = total = next = 0;

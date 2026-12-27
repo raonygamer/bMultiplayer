@@ -38,7 +38,7 @@ namespace multiplayer::tests
     using namespace black;
     using namespace foundry::debug::http;
 
-    Scenario::Scenario(session::Session& service, const campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks) :
+    Scenario::Scenario(session::Session& service, campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks) :
         preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
     {
         difficulty = event.Choice.Button.ID;
@@ -110,10 +110,55 @@ namespace multiplayer::tests
             supplies.Issue(static_cast<std::uint8_t>(slot), { campaign::ItemKind::Weapon, static_cast<std::uint8_t>(id), request.Arguments.at("rounds").get<std::uint16_t>() }, request.Arguments.value("secondary", 0u));
             return { { "ok", true } };
         }
+        if (action == "locomotion")
+        {
+            const auto index = request.Arguments.value("slot", unsigned(Capacity));
+            if (!world || index >= Capacity)
+                return result;
+            const auto slot = static_cast<std::uint8_t>(index);
+            const auto* player = service.GetPlayer(slot);
+            if (!player)
+                return result;
+            result["position"] = player->Feet;
+            result["view"] = player->View;
+            result["yaw"] = player->Yaw;
+            result["pitch"] = player->Pitch;
+            result["speed"] = player->Speed;
+            result["placement"] = service.GetPlacement(slot);
+            result["spawning"] = service.NeedsSpawn(slot);
+            result["age"] = service.GetSampleAge(slot);
+            result["time"] = world->Timer.Time;
+            result["joining"] = player->Joining;
+            result["ready"] = player->Ready;
+            result["down"] = player->Down;
+            result["playing"] = player->Playing;
+            if (const auto* pad = service.GetControls(slot))
+                result["pad"] = { pad->Strafe, pad->Forward, pad->Yaw, pad->Pitch, float(pad->Buttons) };
+            if (const auto* actor = campaign::Actors::Find(PartnerKey(slot)))
+            {
+                result["body"] = actor->Position;
+                result["height"] = actor->Height;
+                result["diameter"] = actor->Diameter;
+                result["vertical"] = actor->VerticalSpeed;
+                result["kinematic"] = actor->Kinematic;
+                result["collider"] = actor->Collider.GetAddress();
+                result["brainSpeed"] = actor->Brain->Speed;
+                result["move"] = actor->Brain->Move;
+            }
+            return result;
+        }
+        if (action == "defeat")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            if (room.Mode != Role::Host || !slot || slot >= Capacity || !service.GetPlacement(slot))
+                return { { "ok", false } };
+            campaign.GetInjuries().Hurt(static_cast<std::uint8_t>(slot), 1200.f);
+            return { { "ok", service.GetPlayer(slot)->Down != 0 } };
+        }
         if (action == "placement")
         {
             const auto slot = request.Arguments.value("slot", unsigned(Capacity));
-            return { { "ok", slot < Capacity && service.AllowPlacement(static_cast<std::uint8_t>(slot), request.Arguments.at("point").get<Vector>()) } };
+            return { { "ok", slot < Capacity && service.Deploy(static_cast<std::uint8_t>(slot), request.Arguments.at("point").get<Vector>(), request.Arguments.value("yaw", 0.f)) } };
         }
         if (action == "stop")
         {

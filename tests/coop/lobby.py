@@ -38,9 +38,12 @@ def regroup(host, guest):
         press(client, "Escape")
         client.wait(lambda: client.call("pages")["current"] == "PauseMenu", "open pause")
         time.sleep(.9)
-        press(client, "Down", "Down", "Return")
+        press(client, "Down", "Down")
+        start = time.monotonic()
+        press(client, "Return")
         client.wait(lambda: client.lines().count("multiplayer: regrouped ") > before,
                     "request regroup from the pause menu", 8)
+        assert time.monotonic() - start >= 1.0
         client.wait(lambda: not client.probe()["paused"] and facing(client, other),
                     "face the teammate after resuming", 5)
         before = client.lines().count("multiplayer: regrouped ")

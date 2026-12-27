@@ -57,7 +57,11 @@ namespace multiplayer::session
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
         pending = {};
-        correction.reset();
+        feedback.reset();
+        prediction = {};
+        controls = {};
+        attempt = feedbackSerial = 0;
+        receivedFeedback = sentName = false;
         mismatch.clear();
         attempted = retry = 0;
         matched = false;
@@ -97,7 +101,7 @@ namespace multiplayer::session
 
     const Player* Session::GetSample(std::uint8_t slot) const noexcept
     {
-        if (slot >= Capacity || !peers[slot].Sample || now - peers[slot].Sampled > Stale)
+        if (slot >= Capacity || !peers[slot].Sample || (room.Mode != Role::Host && now - peers[slot].Sampled > Stale))
             return nullptr;
         return &peers[slot].Pose;
     }

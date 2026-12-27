@@ -26,6 +26,20 @@ namespace multiplayer::ui
         constexpr std::array<const char*, 3> Modes = { "CAMPAIGN", "OFF", "ON" };                                                                      ///< Reward overrides in wire order.
         constexpr std::size_t FirstPickup = 7;                                                                                                         ///< Individual pickups follow the master switch.
 
+        constexpr std::size_t RegroupRule = FirstPickup + Categories.size();                                                                                     ///< Last row controls both ways to regroup.
+        constexpr std::array<std::uint16_t, 14> Delays = { 0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000, 15000, 30000, 60000, ServerRules::NoRegroup }; ///< Ordered server menu choices.
+
+        /// @param delay Milliseconds or the disabled sentinel.
+        /// @return Caption for the current rule, including custom dedicated values.
+        std::string RegroupLabel(std::uint16_t delay)
+        {
+            if (delay == ServerRules::NoRegroup)
+                return "OFF";
+            if (!delay)
+                return "INSTANT";
+            return std::format("{} MS", delay);
+        }
+
         /// @param quarters Native strength in increments of one quarter.
         /// @return Room multiplier in the menu's numeric alphabet.
         std::string Multiplier(std::uint8_t quarters)
@@ -248,7 +262,7 @@ namespace multiplayer::ui
         case LobbyPage::Operator:
             return room.Control.Operator ? 3 : 1;
         case LobbyPage::Rules:
-            return FirstPickup + Categories.size();
+            return RegroupRule + 1;
         }
         return 0;
     }
@@ -389,6 +403,8 @@ namespace multiplayer::ui
             auto& row = panel.Rows[i];
             if (index < main.size())
                 row = main[index];
+            else if (index == RegroupRule)
+                row = { "REGROUP", RegroupLabel(value.RegroupDelay) };
             else
             {
                 const auto item = index - main.size();
@@ -418,7 +434,10 @@ namespace multiplayer::ui
             "ALLOW DAMAGE BETWEEN PLAYERS",
             "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP"
         };
-        panel.Hint = rules ? Hints[std::min(selected, Hints.size() - 1)] : "WAITING FOR SERVER RULES";
+        if (rules && selected == RegroupRule)
+            panel.Hint = "DELAY FOR BOTH THE SHORTCUT AND THE PAUSE MENU";
+        else
+            panel.Hint = rules ? Hints[std::min(selected, Hints.size() - 1)] : "WAITING FOR SERVER RULES";
     }
 
     void LobbyScene::AdjustRule(int direction)
@@ -442,6 +461,15 @@ namespace multiplayer::ui
             next.FriendlyFire = !next.FriendlyFire;
         else if (selected == FirstPickup - 1)
             next.Exclusive = next.Exclusive == ServerRules::All ? 0 : ServerRules::All;
+        else if (selected == RegroupRule)
+        {
+            const auto nextDelay = std::ranges::lower_bound(Delays, next.RegroupDelay);
+            const auto index = static_cast<std::size_t>(nextDelay - Delays.begin());
+            if (direction > 0 && *nextDelay != next.RegroupDelay)
+                next.RegroupDelay = *nextDelay;
+            else
+                next.RegroupDelay = Delays[Adjacent(index, Delays.size(), direction)];
+        }
         else
             next.Exclusive ^= Categories[selected - FirstPickup];
         if (lobby.Settings.Set(lobby.Network, next))

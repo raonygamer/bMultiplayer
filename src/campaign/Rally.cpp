@@ -42,10 +42,12 @@ namespace multiplayer::campaign
 
     void Rally::Reset() noexcept
     {
-        points = owner = 0;
-        generation = unit = attempts = 0;
-        retry = settleUntil = 0;
-        pending = false;
+        points = generation = unit = 0;
+    }
+
+    Rally::~Rally()
+    {
+        foundry::GAllocator::Free(allocation);
     }
 
     bool Rally::Trace(World& world, const Vector& from, const Vector& to)
@@ -55,18 +57,17 @@ namespace multiplayer::campaign
         return WorldHit::Trace(GPointer<Vector4>::Of(&arguments->Start), GPointer<Vector4>::Of(&arguments->End), GPointer<World>::Of(&world), WorldHit::Ground, 0, 0, GPointer<WorldHit>::Of(&arguments->Hit));
     }
 
-    bool Rally::Clear(World& world, const Vector& reference, Vector& target)
+    bool Rally::Clear(World& world, const Vector& reference, Vector& target, std::uint8_t seat)
     {
         if (!WorldHit::Trace || !Trace(world, At(target, .65f), At(target, -1.f)) || arguments->Hit.Normal[1] < .6f)
             return false;
         target[1] = arguments->Hit.Point[1] + .03f;
         if (!(std::abs(reference[1] - target[1]) < .65f))
             return false;
-        const auto local = network.GetRoom().Local;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             const auto* other = network.GetPlayer(slot);
-            if (slot != local && other && other->Ready && other->Level == world.Level && Distance(other->Feet, target) < .64f)
+            if (slot != seat && other && other->Ready && !other->Joining && !other->Down && other->Level == world.Level && Distance(other->Feet, target) < .64f)
                 return false;
         }
         if (Trace(world, At(reference, .7f), At(target, .7f)) || Trace(world, At(target, .1f), At(target, 1.8f)))
@@ -82,18 +83,18 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool Rally::Place(World& world, const Player& helper, std::uint64_t now)
+    bool Rally::Place(World& world, const Player& helper)
     {
-        const auto start = Landing(world, helper);
+        const auto start = Landing(world, helper, network.GetRoom().Local);
         if (!start)
             return false;
-        Move(world, helper, *start, now);
+        Move(world, helper, *start);
         return true;
     }
 
-    std::optional<Vector4> Rally::Landing(World& world, const Player& helper)
+    std::optional<Vector4> Rally::Landing(World& world, const Player& helper, std::uint8_t seat)
     {
-        if (!Character::Place || world.Transition || helper.Unit != world.Unit || helper.Level != world.Level ||
+        if (network.GetRoom().Mode != Role::Host || !Character::Place || world.Transition || helper.Unit != world.Unit || helper.Level != world.Level ||
             !std::ranges::all_of(helper.Feet, [](float value)
         {
             return std::abs(value) < 32768.f;
@@ -101,14 +102,13 @@ namespace multiplayer::campaign
             return {};
         if (!arguments)
         {
-            const auto allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
+            allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
             if (!allocation)
                 return {};
             arguments = GPointer<Arguments>((allocation.GetAddress() + 15) & ~15u);
             *arguments = {};
         }
 
-        const auto room = network.GetRoom();
         Vector target = {};
         bool found = false;
         if (&helper == network.GetPlayer(0))
@@ -119,7 +119,7 @@ namespace multiplayer::campaign
                 const float gap = Distance(target, helper.Feet);
                 if (gap > 36)
                     break;
-                if (gap > 1.44f && Clear(world, helper.Feet, target))
+                if (gap > 1.44f && Clear(world, helper.Feet, target, seat))
                 {
                     found = true;
                     break;
@@ -128,7 +128,7 @@ namespace multiplayer::campaign
         }
         // Try the sides first. Stagger simultaneous joins so guests can arrive
         // before their peers' first positions without sharing the same space.
-        const auto offset = (room.Local + Capacity - 1) % Capacity;
+        const auto offset = (seat + Capacity - 1) % Capacity;
         const float heading = std::atan2(helper.View[2][0], helper.View[2][2]);
         if (!std::isfinite(heading))
             return {};
@@ -141,7 +141,7 @@ namespace multiplayer::campaign
             target = helper.Feet;
             target[0] += 1.25f * std::cos(angle);
             target[2] -= 1.25f * std::sin(angle);
-            found = Clear(world, helper.Feet, target);
+            found = Clear(world, helper.Feet, target, seat);
         }
         // A wall can block most of the near circle at a mission start.
         // Check the approach as well as the landing on the wider circle.
@@ -151,7 +151,7 @@ namespace multiplayer::campaign
             const float x = 1.125f * std::cos(angle), z = -1.125f * std::sin(angle);
             const Vector middle = { helper.Feet[0] + x, helper.Feet[1], helper.Feet[2] + z };
             target = { middle[0] + x, middle[1], middle[2] + z };
-            if (!Clear(world, helper.Feet, target) || !Trace(world, At(middle, .6f), At(middle, -.6f)))
+            if (!Clear(world, helper.Feet, target, seat) || !Trace(world, At(middle, .6f), At(middle, -.6f)))
                 continue;
             found = arguments->Hit.Normal[1] >= .6f;
         }
@@ -164,7 +164,7 @@ namespace multiplayer::campaign
         return Vector4{ target[0], target[1], target[2], facing * Degrees };
     }
 
-    void Rally::Move(World& world, const Player& helper, const Vector4& start, std::uint64_t now)
+    void Rally::Move(World& world, const Player& helper, const Vector4& start)
     {
         auto& body = world.Local;
         arguments->Start = start;
@@ -173,91 +173,19 @@ namespace multiplayer::campaign
         // Setting only the character transform would restore the old heading.
         body.Controls.Yaw = start[3];
         body.PreviousPosition = body.Position;
-        travel.Placed(world, helper);
-        // Initial joins, regroups and revives can all land before another
-        // client's new position arrives. Recheck only while still here.
-        pending = false;
-        unit = world.Unit;
-        std::copy_n(start.begin(), 3, origin.begin());
-        retry = now + 300;
-        settleUntil = now + 1500;
+        travel.Placed(world, &helper);
         foundry::Logger::Info("multiplayer: regrouped at {:.1f} {:.1f} {:.1f} in unit {}", start[0], start[1], start[2], world.Unit);
     }
 
-    void Rally::Update(const Player& local, World& world, std::uint64_t now)
+    void Rally::Observe(const Player& local)
     {
-        const auto room = network.GetRoom();
-        if (room.Mode != Role::Guest || room.Local >= Capacity)
-            return;
-        const auto* host = network.GetPlayer(0);
-        if (room.Dedicated)
+        if (generation != local.Load || unit != local.Unit)
         {
-            // The first guest owns the starting position. Later arrivals form up
-            // beside a living player in this unit, never beside a server camera.
-            for (std::uint8_t slot = 1; slot < room.Local; ++slot)
-            {
-                const auto* member = network.GetPlayer(slot);
-                if (member && member->Ready && !member->Joining && !member->Down && member->Level == local.Level && member->Unit == local.Unit)
-                {
-                    host = member;
-                    break;
-                }
-            }
-        }
-        if (!host || !host->Ready || host->Level != local.Level || host->Unit != local.Unit)
-            return;
-        const auto identity = network.GetParticipant(0);
-        if (identity != owner || generation != host->Load)
-        {
-            Reset();
-            pending = true;
-            generation = host->Load;
-            owner = identity;
-        }
-        if (!pending && (now >= settleUntil || unit != local.Unit))
-        {
-            settleUntil = 0;
-            return;
-        }
-        if (unit != local.Unit)
-        {
+            generation = local.Load;
             unit = local.Unit;
-            attempts = 0;
             points = 0;
         }
-        if (pending && (!points || Distance(trail[(points - 1) % trail.size()], host->Feet) > .25f))
-            trail[points++ % trail.size()] = host->Feet;
-        if (local.Joining || local.Down || !local.Playing || world.Transition || now < retry || !world.Local.Brain || world.Local.Brain.GetAddress() != GPointer<LookController>::Of(&world.Local.Controls).GetAddress())
-            return;
-        if ((attempts || !pending) && Distance(local.Feet, origin) > .25f)
-        {
-            pending = false;
-            settleUntil = 0;
-            return;
-        }
-        if (!pending)
-        {
-            // The lower seat keeps its position. Stay near this landing,
-            // even if the original helper has moved on since the rescue.
-            retry = now + 300;
-            for (std::uint8_t other = 0; other < room.Local; ++other)
-            {
-                const auto* peer = network.GetPlayer(other);
-                if (!peer || !peer->Ready || peer->Down || peer->Joining || peer->Level != local.Level || peer->Unit != local.Unit || Distance(peer->Feet, local.Feet) >= .64f)
-                    continue;
-                const auto until = settleUntil;
-                if (Place(world, *peer, now))
-                {
-                    settleUntil = until;
-                    return;
-                }
-            }
-            return;
-        }
-        retry = now + (attempts < 5 ? 500 : 2000);
-        if (attempts < 5)
-            ++attempts;
-        origin = local.Feet;
-        Place(world, *host, now);
+        if (local.Playing && !local.Down && (!points || Distance(trail[(points - 1) % trail.size()], local.Feet) > .25f))
+            trail[points++ % trail.size()] = local.Feet;
     }
 }

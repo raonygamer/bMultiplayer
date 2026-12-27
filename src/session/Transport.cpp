@@ -123,11 +123,11 @@ namespace multiplayer::session
         const auto& link = peers[room.Mode == Role::Host ? source : 0].Link;
         if (!link || from.GetID() != link->GetID())
             return;
-        if (source && type != Kind::State && type != Kind::Arms && type != Kind::Shots &&
-            !(type == Kind::World && !target) && !(type == Kind::Order && !target && room.IsDedicatedServer()))
-            return;
         if (room.Mode == Role::Host)
         {
+            if (type != Kind::Controls && type != Kind::Name && type != Kind::Arms && type != Kind::Shots &&
+                type != Kind::World && !(type == Kind::Order && room.IsDedicatedServer()))
+                return;
             auto& sender = peers[source];
             if (now - sender.Window >= 1000)
             {
@@ -140,7 +140,7 @@ namespace multiplayer::session
                 return;
             ++sender.Frames;
         }
-        else if (target != room.Local || (source && type != Kind::State && type != Kind::Arms))
+        else if (target != room.Local || type == Kind::Controls || type == Kind::Name || type == Kind::Order || (source && type != Kind::State && type != Kind::Arms))
             return;
         Apply(header, body);
     }

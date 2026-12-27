@@ -4,6 +4,7 @@
 
 #include <foundry/network/Transport.hpp>
 #include <multiplayer/protocol/Admission.hpp>
+#include <multiplayer/protocol/Control.hpp>
 
 #include <bit>
 #include <cstring>
@@ -59,9 +60,11 @@ namespace multiplayer::protocol
         Roster,     ///< Current session IDs.
         Value,      ///< Host-owned channel.
         Arms,       ///< First-person pose.
-        Correction, ///< Server's accepted position for an out-of-range movement sample.
+        Correction, ///< Server collider and command acknowledgement for the owner.
         Authority,  ///< Private operator grant and selected mission.
         Order,      ///< Restricted action under the current grant.
+        Controls,   ///< Pad input and acknowledgements from a guest.
+        Name,       ///< One reliable callsign per connection.
         Count,      ///< Number of registered types.
     };
 
@@ -155,7 +158,7 @@ namespace multiplayer::protocol
     constexpr foundry::network::Transport PathFor(Kind kind)
     {
         using foundry::network::Transport;
-        return kind == Kind::State || kind == Kind::NPC || kind == Kind::Arms ? Transport::UDP : Transport::TCP;
+        return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms ? Transport::UDP : Transport::TCP;
     }
 
     /// Namespaced packet with a bounded payload. Outgoing frames borrow the session's scratch buffer.
@@ -175,6 +178,8 @@ namespace multiplayer::protocol
             "multiplayer:correction",
             "multiplayer:authority",
             "multiplayer:order",
+            "multiplayer:controls",
+            "multiplayer:name",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 

@@ -1,0 +1,144 @@
+#include <multiplayer/campaign/Simulation.hpp>
+
+#include <multiplayer/campaign/Locomotion.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace multiplayer::campaign
+{
+    using protocol::Controls;
+
+    Simulation::Simulation(session::Session& service, const Actors& characters, Armory& armory, Life& recovery) noexcept :
+        network(service),
+        actors(characters),
+        supplies(armory),
+        life(recovery)
+    {
+    }
+
+    bool Simulation::Spawn(black::World& world, std::uint8_t slot, std::uint8_t helper)
+    {
+        bool occupied = false;
+        for (std::uint8_t i = 0; i < Capacity; ++i)
+        {
+            const auto* member = network.GetPlayer(i);
+            if (slot == i || !member || !member->Ready || member->Joining || member->Down || member->Unit != world.Unit || member->Level != world.Level)
+                continue;
+            occupied = true;
+            if (helper != Unassigned && i != helper)
+                continue;
+            if (const auto start = life.Landings().Landing(world, *member, slot))
+                return network.Deploy(slot, { (*start)[0], (*start)[1], (*start)[2] }, (*start)[3]);
+        }
+        if (occupied || helper != Unassigned || !network.NeedsSpawn(slot))
+            return false;
+        // With no living humans the server owns the retail mission entry point.
+        // The dedicated simulation itself has no player seat.
+        const auto* entry = network.GetSample(0);
+        if (!entry || !entry->Ready || entry->Unit != world.Unit || entry->Level != world.Level)
+            return false;
+        if (network.GetRoom().IsDedicatedServer())
+            return network.Deploy(slot, entry->Feet, entry->Yaw);
+        if (const auto start = life.Landings().Landing(world, *entry, slot))
+            return network.Deploy(slot, { (*start)[0], (*start)[1], (*start)[2] }, (*start)[3]);
+        return false;
+    }
+
+    void Simulation::Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled)
+    {
+        const auto* pad = enabled && body ? network.GetControls(slot) : nullptr;
+        Player result;
+        result.Feet = prior.Feet;
+        if (body)
+        {
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                if (!(std::abs(body->Position[i]) < 32768.f))
+                    return;
+                result.Feet[i] = body->Position[i];
+            }
+        }
+        result.Yaw = prior.Yaw;
+        result.Pitch = prior.Pitch;
+        result.Stance = prior.Stance & (Player::Crouched | Player::Suppressed);
+        result.Weapon = prior.Weapon;
+        if (pad && !(pad->Buttons & Controls::Menu))
+        {
+            result.Playing = 1;
+            result.Yaw = pad->Yaw;
+            result.Pitch = pad->Pitch;
+            const auto plan = Locomotion::Plan(*pad);
+            result.Speed = plan.Speed;
+            result.Movement = plan.Direction;
+            result.Stance = pad->Buttons & (Player::Crouched | Player::Using);
+            const auto id = static_cast<std::uint8_t>(pad->Weapon - 1);
+            if (pad->Weapon && id < Inventory::WeaponCount && supplies.Deposit(slot, { ItemKind::Weapon, id, 0 }, false))
+            {
+                result.Weapon = pad->Weapon;
+                if ((pad->Buttons & Controls::Suppressor) && supplies.Deposit(slot, { ItemKind::Suppressor, id, 1 }, false))
+                    result.Stance |= Player::Suppressed;
+                result.Stance |= pad->Buttons & Player::Action;
+            }
+        }
+        const auto orientation = Joint::View(result.Yaw, result.Pitch);
+        result.View = { orientation.Right, orientation.Up, orientation.Forward, result.Feet };
+        const float height = body ? body->Height : 1.8f;
+        result.View[3][1] += std::clamp(height - .20f, .85f, 1.45f);
+        network.Resolve(slot, result);
+    }
+
+    void Simulation::Update(const Player& local, std::uint64_t now)
+    {
+        const auto room = network.GetRoom();
+        auto* world = room.Mode == Role::Host && local.Ready ? black::World::Get() : nullptr;
+        if (!world || world->LoadState != black::UnitSlot::Ready || world->Transition || world->Unit != local.Unit || world->Level != local.Level)
+        {
+            for (auto& timer : regroup)
+                timer.Cancel();
+            return;
+        }
+        if (!room.Dedicated)
+            life.Landings().Observe(local);
+        for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
+        {
+            const auto* player = network.GetPlayer(slot);
+            const auto id = network.GetParticipant(slot);
+            auto& timer = regroup[slot];
+            if (participants[slot] != id)
+            {
+                participants[slot] = id;
+                timer = {};
+                retry[slot] = 0;
+            }
+            if (!player || !player->Ready)
+            {
+                timer.Cancel();
+                continue;
+            }
+            const auto helper = network.Rescuer(slot);
+            if (network.NeedsSpawn(slot) || helper != Unassigned)
+            {
+                if (now < retry[slot])
+                    continue;
+                if (!Spawn(*world, slot, helper))
+                {
+                    retry[slot] = now + 250;
+                    continue;
+                }
+                retry[slot] = 0;
+                if (helper == Unassigned)
+                    timer = {};
+                else
+                    timer.Cancel();
+            }
+            const auto* pad = local.Playing ? network.GetControls(slot) : nullptr;
+            if (!pad || (pad->Buttons & Controls::Menu))
+                timer.Cancel();
+            else if (timer.Step(pad->Buttons & Controls::Regroup, false, now, life.Delay(), pad->Rally))
+                Spawn(*world, slot, Unassigned);
+            if (!player->Down && network.GetPlacement(slot))
+                Drive(slot, *player, actors.Simulated(slot), local.Playing);
+        }
+    }
+}

@@ -242,12 +242,17 @@ namespace multiplayer
         /// @return Session identity for this route. Zero if absent. Route zero identifies the server.
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
-        /// Authorize the next transition from a downed guest to an active player.
+        /// @param slot Remote seat.
+        /// @return Current server placement serial, zero before the host selects a spawn or on a guest.
+        virtual std::uint32_t GetPlacement(std::uint8_t slot) const noexcept = 0;
+
+        /// Suppress actions immediately after a server-observed fatal hit.
         /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.
         virtual void Incapacitate(std::uint8_t slot) noexcept = 0;
 
-        /// @param slot Admitted player whose recovery has been approved by the simulation.
-        virtual void AllowRevival(std::uint8_t slot) noexcept = 0;
+        /// @param slot Downed guest.
+        /// @param helper Server-confirmed rescuer.
+        virtual void AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept = 0;
 
         /// Publishes a replacement host value. Guests receive a baseline on join and changes over TCP.
         /// @param channel Reserved campaign channel.

@@ -4,7 +4,7 @@
 
 #include <foundry/Network.hpp>
 #include <multiplayer/platform/Endpoint.hpp>
-#include <multiplayer/session/Movement.hpp>
+#include <multiplayer/session/Prediction.hpp>
 #include <multiplayer/session/Replication.hpp>
 
 namespace multiplayer::session
@@ -59,7 +59,9 @@ namespace multiplayer::session
         /// @copydoc API::Incapacitate
         void Incapacitate(std::uint8_t slot) noexcept override;
         /// @copydoc API::AllowRevival
-        void AllowRevival(std::uint8_t slot) noexcept override;
+        void AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept override;
+        /// @copydoc API::GetPlacement
+        std::uint32_t GetPlacement(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetSample
         const Player* GetSample(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetPath
@@ -88,14 +90,37 @@ namespace multiplayer::session
         /// Publishes the current poses, receipts and events after the campaign has run.
         void EndFrame();
 
-        /// Authorize one server-directed placement in the active unit.
-        /// @param slot Occupied human seat.
-        /// @param point Feet chosen by the server.
-        /// @return Whether a pending destination was established.
-        bool AllowPlacement(std::uint8_t slot, const Vector& point) noexcept;
+        /// @param pad Current local input, sent only by guests.
+        void SetControls(const protocol::Controls& pad) noexcept;
 
-        /// @return The most recent applicable server correction once, or no value on a host.
-        std::optional<Vector> TakeCorrection() noexcept;
+        /// @param slot Admitted guest.
+        /// @return Current accepted input on the server, null for stale or inhibited controls.
+        const protocol::Controls* GetControls(std::uint8_t slot) const noexcept;
+
+        /// @param slot Admitted guest.
+        /// @return Whether the server still needs to choose a spawn point.
+        bool NeedsSpawn(std::uint8_t slot) const noexcept;
+
+        /// @param slot Admitted guest.
+        /// @return Rescuer for a confirmed server recovery or Unassigned.
+        std::uint8_t Rescuer(std::uint8_t slot) const noexcept;
+
+        /// Place a server body and invalidate all inputs sampled before this move.
+        /// @param slot Occupied guest seat.
+        /// @param point Feet chosen by the simulation.
+        /// @param yaw Heading in degrees.
+        /// @return True after publishing a new placement.
+        bool Deploy(std::uint8_t slot, const Vector& point, float yaw) noexcept;
+
+        /// Publish the results of the server's physics and equipment simulation.
+        /// @param slot Guest owned by the server.
+        /// @param body Resolved character motion and view.
+        void Resolve(std::uint8_t slot, const Player& body) noexcept;
+
+        /// @return The newest command-relative correction, or no value on a host.
+        std::optional<Correction> TakeCorrection() noexcept;
+        /// @param step Correction actually applied by the local controller.
+        void Corrected(const Correction& step) noexcept;
 
     private:
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
@@ -112,13 +137,11 @@ namespace multiplayer::session
             std::uint64_t Sampled = 0;           ///< Arrival of last pose.
             Path Steps = {};                     ///< Positions still available to consumers.
             Player Pose = {};                    ///< Latest participant sample.
-            bool Fallen = false;                 ///< Observed fall during the server's current mission attempt.
-            bool Released = false;               ///< Single-use permission to return to play.
-            Movement Motion;                     ///< Server's per-seat movement allowance.
-            Vector Destination = {};             ///< Authorized deployment, scoped to one server unit.
-            std::uint64_t Expires = 0;           ///< Expiration of the pending placement.
-            std::uint64_t Corrected = 0;         ///< Earliest next correction to a divergent guest.
-            std::uint64_t Regroup = 0;           ///< Earliest jump to an observed teammate.
+            protocol::Input Command = {};        ///< Latest accepted pad intent.
+            std::uint32_t Placement = 0;         ///< Serial of the last server relocation.
+            std::uint32_t Helper = 0;            ///< Approved rescuer's participant identity.
+            std::uint8_t Rescue = Unassigned;    ///< Approved rescuer's seat.
+            bool ReadyToSpawn = false;           ///< Observed the current mission baseline.
             bool PoseChanged = false;            ///< Unpublished player sample accepted by the server.
             bool ArmsChanged = false;            ///< Unpublished animation sample accepted by the server.
             bool Sample = false;                 ///< A state has arrived.
@@ -190,12 +213,19 @@ namespace multiplayer::session
         bool Transmit(std::uint8_t index, protocol::Kind type, std::size_t size);
         /// Publishes accepted peer poses once per tick, without forwarding their private receipts.
         void ReplicatePeers();
-        /// @param slot Authenticated guest seat.
-        /// @param sample Structurally valid player state.
-        /// @return Whether this position may enter replication, script sweeps and combat.
-        bool AcceptPosition(std::uint8_t slot, const Player& sample);
-        /// @param body Reliable position correction from route zero.
-        void Correct(Bytes body) noexcept;
+        /// @param slot Recipient of the simulation result.
+        void SendFeedback(std::uint8_t slot);
+        /// Sample the input and receipts for route zero.
+        void SendControls();
+        /// @param slot Admitted guest.
+        /// @param serial Monotonic packet sequence.
+        /// @param input Structurally validated input.
+        void AcceptControls(std::uint8_t slot, std::uint32_t serial, const protocol::Input& input) noexcept;
+        /// @param serial Monotonic server sequence.
+        /// @param update Authoritative state of the guest's controller.
+        void Correct(std::uint32_t serial, const protocol::Feedback& update) noexcept;
+        /// @param sample Current local mission sample.
+        void ResetAttempt(const Player& sample) noexcept;
         /// @param from Physical connection.
         /// @param header Validated campaign route.
         /// @param body Typed packet contents.
@@ -246,7 +276,13 @@ namespace multiplayer::session
         std::uint64_t nextControl = 0;                ///< Roster or handshake deadline.
         std::array<char, 64> nickname = {};           ///< Local nickname.
         std::array<Participant, Capacity> peers = {}; ///< Indexed by room slot.
-        std::optional<Vector> correction;             ///< Pending correction for this local frame.
+        std::optional<protocol::Feedback> feedback;   ///< Latest unconsumed reply for the guest.
+        Prediction prediction;                        ///< Guest-only reconciliation history.
+        protocol::Controls controls = {};             ///< Local intent sampled on the title thread.
+        std::uint32_t attempt = 0;                    ///< Authority identity across mission restarts.
+        std::uint32_t feedbackSerial = 0;             ///< Last server correction header.
+        bool receivedFeedback = false;                ///< Sequence initialized on this connection.
+        bool sentName = false;                        ///< TCP accepted our nickname.
         std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
         std::array<Value, 7> values = {};             ///< Two resident script histories and five campaign controls.
         SeatMask rosterPending = 0;                   ///< Send on admission, departure and backpressure only.

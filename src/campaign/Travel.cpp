@@ -201,12 +201,12 @@ namespace multiplayer::campaign
             local.Waiting = pending.Target || world->Transition == 1 || world->Transition == 3 ? local.Unit + 1 : 0;
     }
 
-    void Travel::Placed(World& world, const Player& helper)
+    void Travel::Placed(World& world, const Player* helper)
     {
-        if (helper.Waiting == world.Unit + 1 && helper.NextActive && Next(world))
+        if (helper && helper->Waiting == world.Unit + 1 && helper->NextActive && Next(world))
         {
             // A placement on the far side did not walk through the volume.
-            pending = { 0, helper.Waiting, 0 };
+            pending = { 0, helper->Waiting, 0 };
         }
         else if (pending.Target)
             Release(&world, true);

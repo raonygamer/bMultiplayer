@@ -1,9 +1,9 @@
-#include <multiplayer/campaign/Volume.hpp>
-#include <multiplayer/protocol/Packet.hpp>
-#include <multiplayer/session/Movement.hpp>
+#include <multiplayer/campaign/Locomotion.hpp>
+#include <multiplayer/session/Prediction.hpp>
 
 #include <runner/tests/Suite.hpp>
 
+#include <cmath>
 #include <limits>
 
 namespace
@@ -11,132 +11,163 @@ namespace
     using namespace multiplayer;
     using namespace multiplayer::protocol;
     using runner::tests::Suite;
-    using session::Movement;
 
-    /// Sustained native movement must work independently of the guest's frame rate.
-    void Rates()
+    /// Any orientation and stick combination must respect the simulation's speed bound.
+    void Stick()
     {
-        for (const unsigned fps : { 10, 15, 20, 24, 30, 45, 60, 120, 240 })
+        Controls pad;
+        using campaign::Locomotion;
+        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+        for (int heading = -180; heading <= 180; heading += 5)
         {
-            Movement track;
-            track.Place({}, 1000);
-            for (unsigned frame = 1; frame <= 10 * fps; ++frame)
+            pad.Yaw = float(heading);
+            for (int x = -8; x <= 8; ++x)
+                for (int z = -8; z <= 8; ++z)
+                {
+                    pad.Strafe = x / 8.f;
+                    pad.Forward = z / 8.f;
+                    const auto plan = Locomotion::Plan(pad);
+                    RUNNER_CHECK(plan.Speed <= 4.5f && !plan.Direction[1]);
+                    const auto length = std::hypot(plan.Direction[0], plan.Direction[2]);
+                    RUNNER_CHECK(std::abs(length - (x || z ? 1.f : 0.f)) < .0001f);
+                }
+        }
+        pad = {};
+        pad.Strafe = 1;
+        RUNNER_CHECK(Locomotion::Plan(pad).Direction[0] == -1);
+        pad.Yaw = 90;
+        RUNNER_CHECK(Locomotion::Plan(pad).Direction[2] > .999f);
+        pad.Forward = 1;
+        pad.Buttons = Controls::Crouch;
+        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        pad.Buttons = Controls::Aim;
+        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        pad.Buttons = Controls::Menu;
+        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+    }
+
+    /// The command decoder excludes pose packets and impossible axes before dispatch.
+    void InputFields()
+    {
+        Buffer buffer = {};
+        Input command;
+        const auto valid = [&]
+        {
+            Write(buffer, 0, command);
+            return Validate(Kind::Controls, Bytes(buffer).first(sizeof(command)));
+        };
+        RUNNER_CHECK(valid());
+        RUNNER_CHECK(!Validate(Kind::Controls, Bytes(buffer).first(StateSize)));
+        RUNNER_CHECK(!Validate(Kind::Controls, Bytes(buffer).first(sizeof(command) - 1)));
+        for (auto* field : { &command.Pad.Strafe, &command.Pad.Forward, &command.Pad.Yaw, &command.Pad.Pitch })
+        {
+            for (auto value : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1000.f, 1000.f })
             {
-                const auto seconds = static_cast<float>(frame) / fps;
-                const auto time = 1000 + frame * 1000 / fps;
-                RUNNER_CHECK(track.Step({ 3.9f * seconds, 0, -5.2f * seconds }, time));
+                *field = value;
+                RUNNER_CHECK(!valid());
             }
-            RUNNER_CHECK(Movement::Near(track.GetPosition(), { 39, 0, -52 }, .001f));
+            *field = 0;
         }
+        command.Pad.Strafe = 1.01f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Strafe = -1.f;
+        command.Pad.Pitch = 90.01f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Pitch = -90.f;
+        command.Pad.Yaw = 180.05f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Yaw = 180;
+        RUNNER_CHECK(valid());
+        command.Pad.Buttons = Controls::Trigger | Controls::Reload;
+        RUNNER_CHECK(!valid());
+        command.Pad.Buttons = UINT16_MAX;
+        RUNNER_CHECK(!valid());
+        command.Pad.Buttons = Controls::Aim | Controls::Trigger | Controls::Crouch;
+        RUNNER_CHECK(valid());
+        command.Phase = static_cast<Readiness>(4);
+        RUNNER_CHECK(!valid());
+        command.Phase = Readiness::Active;
+        command.Reserved[1] = 1;
+        RUNNER_CHECK(!valid());
+        RUNNER_CHECK(!Validate(Kind::Name, {}));
+        RUNNER_CHECK(!Validate(Kind::Name, Bytes(buffer).first(64)));
+        RUNNER_CHECK(!Validate(Kind::Name, Bytes(buffer).first(1)));
     }
 
-    /// Deliver 30 Hz traffic four frames at once. Only elapsed server time replenishes the budget.
-    void Burst()
+    /// Corrections never roll back new movement or apply a placement twice.
+    void Reconcile()
     {
-        Movement track;
-        track.Place({}, 0);
-        for (unsigned step = 1; step <= 120; ++step)
+        session::Prediction prediction;
+        Feedback reply;
+        reply.Feet = { 3, 4, 5 };
+        reply.Yaw = 44.f;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = UINT32_MAX;
+        auto first = prediction.Compare(reply);
+        RUNNER_CHECK(first && first->Point == reply.Feet && first->Yaw == 44.f);
+        prediction.Applied(*first);
+        RUNNER_CHECK(!prediction.Compare(reply));
+        prediction.Record(10, { 4, 4, 5 });
+        prediction.Record(20, { 5, 4, 5 });
+        reply.Command = 10;
+        const auto step = prediction.Compare(reply);
+        RUNNER_CHECK(step && !step->Placement && step->Point[0] == -1);
+        prediction.Applied(*step);
+        reply.Command = 20;
+        reply.Feet[0] = 4;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Feet[0] += .02f;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Feet[0] += .2f;
+        const auto small = prediction.Compare(reply);
+        RUNNER_CHECK(small && small->Point[0] > 0 && small->Point[0] < .2f);
+        reply.Placement = 1;
+        reply.Down = 1;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Down = 0;
+        const auto rescue = prediction.Compare(reply);
+        RUNNER_CHECK(rescue && rescue->Placement == 1);
+        prediction.Applied(*rescue);
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = UINT32_MAX;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = 1;
+        for (unsigned i = 21; i < 120; ++i)
+            prediction.Record(i, {});
+        RUNNER_CHECK(!prediction.Compare(reply));
+    }
+
+    /// Reject stale layouts, invalid epochs, nonfinite results and the wrong transport.
+    void FeedbackFields()
+    {
+        Buffer buffer = {};
+        Feedback update;
+        const auto valid = [&]
         {
-            const auto received = ((step + 3) / 4) * 134;
-            RUNNER_CHECK(track.Step({ -.21f * step, 0, 0 }, received));
-        }
-        auto position = track.GetPosition();
-        for (unsigned step = 0; step < 500; ++step)
-            RUNNER_CHECK(!track.Step({ position[0] + 2.f, 0, 0 }, 4020));
-        RUNNER_CHECK(track.GetPosition() == position);
+            Write(buffer, 0, update);
+            return Validate(Kind::Correction, Bytes(buffer).first(sizeof(update)));
+        };
+        RUNNER_CHECK(!valid());
+        update.Unit = 1;
+        RUNNER_CHECK(!valid());
+        update.Attempt = 1;
+        RUNNER_CHECK(valid());
+        update.Down = 2;
+        RUNNER_CHECK(!valid());
+        update.Down = 0;
+        update.Yaw = 181.f;
+        RUNNER_CHECK(!valid());
+        update.Yaw = 0;
+        update.Feet[2] = std::numeric_limits<float>::quiet_NaN();
+        RUNNER_CHECK(!valid());
+        RUNNER_CHECK(!Validate(Kind::Correction, Bytes(buffer).first(28)));
+        RUNNER_CHECK(PathFor(Kind::Correction) == foundry::network::Transport::UDP);
+        RUNNER_CHECK(PathFor(Kind::Controls) == foundry::network::Transport::UDP);
+        RUNNER_CHECK(PathFor(Kind::Name) == foundry::network::Transport::TCP);
     }
 
-    /// Bursting, cutting a diagonal and backdating a packet cannot bypass the speed limit.
-    void Overspeed()
-    {
-        Movement track;
-        RUNNER_CHECK(!track.IsPlaced() && !track.Step({}, 100));
-        track.Place({}, 100);
-        RUNNER_CHECK(!track.Step({ 1.2f, 0, 1.2f }, 100));
-        RUNNER_CHECK(track.Step({ 1.5f, 0, 0 }, 100));
-        RUNNER_CHECK(!track.Step({ 1.6f, 0, 0 }, 100));
-        RUNNER_CHECK(!track.Step({ 1.7f, 0, 0 }, 99));
-        RUNNER_CHECK(!track.Step({ 1.8f, 0, 0 }, 134));
-        RUNNER_CHECK(track.Step({ 1.7f, 0, 0 }, 134));
-        RUNNER_CHECK(!track.Step({ 1.7f, 4, 0 }, 134));
-        RUNNER_CHECK(track.Step({ 1.7f, -3, 0 }, 134));
-        RUNNER_CHECK(!track.Step({ 2, -3, 0 }, 134));
-        RUNNER_CHECK(!track.Step({ std::numeric_limits<float>::infinity(), 0, 0 }, 135));
-        RUNNER_CHECK(!track.Step({ 0, std::numeric_limits<float>::quiet_NaN(), 0 }, 136));
-        RUNNER_CHECK(Movement::Near(track.GetPosition(), { 1.7f, -3, 0 }, 0));
-    }
-
-    /// One long gap covers a legitimate step, then the normal budget applies immediately.
-    void Silence()
-    {
-        Movement track;
-        track.Place({}, 0);
-        RUNNER_CHECK(track.Step({ 12, 0, 0 }, 1850));
-        RUNNER_CHECK(!track.Step({ 15, 0, 0 }, 1850));
-        RUNNER_CHECK(!track.Step({ 50, 0, 0 }, 100000));
-        RUNNER_CHECK(!track.Step({ 16, 0, 0 }, 100000));
-        RUNNER_CHECK(track.Step({ 13, 0, 0 }, 100000));
-        track.Place({ 200, 18, -8 }, 100001);
-        RUNNER_CHECK(!track.Step({ 13, 0, 0 }, 100002));
-        RUNNER_CHECK(track.Step({ 199, 18, -8 }, 100002));
-    }
-
-    /// The server identifies the mission and both endpoints of the correction.
-    void Corrections()
-    {
-        Buffer storage = {};
-        auto message = Output(storage).first(28);
-        RUNNER_CHECK(!Validate(Kind::Correction, message));
-        message[1] = 1;
-        RUNNER_CHECK(Validate(Kind::Correction, message));
-        for (std::size_t bytes = 0; bytes <= 60; ++bytes)
-            RUNNER_CHECK(Validate(Kind::Correction, Bytes(storage).first(bytes)) == (bytes == 28));
-        for (std::size_t index = 4; index < 28; index += 4)
-        {
-            for (auto value : { -32768.f, 32768.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
-            {
-                Write(message, index, value);
-                RUNNER_CHECK(!Validate(Kind::Correction, message));
-            }
-            Write(message, index, 0.f);
-        }
-        RUNNER_CHECK(PathFor(Kind::Correction) == foundry::network::Transport::TCP);
-    }
-
-    /// A fabricated waiting flag alone cannot release a gate. Both sides must still share the landing.
-    void Landings()
-    {
-        using campaign::Volume;
-        Player host;
-        host.Ready = host.NextActive = host.Unit = 1;
-        host.Waiting = 2;
-        auto arrival = host;
-        for (unsigned i = 0; i < 256; ++i)
-        {
-            arrival.Waiting = static_cast<std::uint8_t>(i);
-            RUNNER_CHECK(Volume::Together(host, arrival) == (i == 2));
-        }
-        arrival = host;
-        arrival.Feet = { 2.25f, .4f, 0.f };
-        RUNNER_CHECK(Volume::Together(host, arrival));
-        for (const auto property : { &Player::Down, &Player::Joining, &Player::NextActive, &Player::Ready, &Player::Unit, &Player::Level })
-        {
-            arrival.*property ^= 1;
-            RUNNER_CHECK(!Volume::Together(host, arrival));
-            arrival.*property ^= 1;
-        }
-        arrival.Feet[1] = 1.01f;
-        RUNNER_CHECK(!Volume::Together(host, arrival));
-        arrival.Feet = { 2.51f, 0.f, 0.f };
-        RUNNER_CHECK(!Volume::Together(host, arrival));
-        arrival.Feet[0] = std::numeric_limits<float>::quiet_NaN();
-        RUNNER_CHECK(!Volume::Together(host, arrival));
-    }
-
-    const Suite Doors(BRUNNER_TEST_NAME, "gate-landings", Landings);          ///< Joining a player already at a gate.
-    const Suite Pace(BRUNNER_TEST_NAME, "frame-rates", Rates);                ///< Valid movement under changing frame times.
-    const Suite Jitter(BRUNNER_TEST_NAME, "network-bursts", Burst);           ///< Bunched samples.
-    const Suite Limits(BRUNNER_TEST_NAME, "speed-limits", Overspeed);         ///< Rejected displacement.
-    const Suite Delay(BRUNNER_TEST_NAME, "silence", Silence);                 ///< Finite catch-up window.
-    const Suite Packets(BRUNNER_TEST_NAME, "correction-fields", Corrections); ///< Reliable correction format.
+    const Suite Motion(BRUNNER_TEST_NAME, "axes", Stick);                 ///< Movement and stance limits.
+    const Suite Frames(BRUNNER_TEST_NAME, "inputs", InputFields);         ///< Packet invariants.
+    const Suite History(BRUNNER_TEST_NAME, "prediction", Reconcile);      ///< In-flight correction handling.
+    const Suite Feedbacks(BRUNNER_TEST_NAME, "feedback", FeedbackFields); ///< Server-only results.
 }

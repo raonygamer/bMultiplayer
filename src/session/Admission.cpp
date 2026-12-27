@@ -50,7 +50,10 @@ namespace multiplayer::session
 
         server = { target.Text(), port };
         nickname.fill(0);
-        std::ranges::copy(name, nickname.begin());
+        std::ranges::transform(name, nickname.begin(), [](unsigned char c)
+        {
+            return c < 32 || c >= 127 ? ' ' : static_cast<char>(c);
+        });
         room.Mode = mode;
         room.Dedicated = dedicated;
         incarnation = std::random_device{}() | 1u;

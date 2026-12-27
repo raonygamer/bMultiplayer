@@ -6,6 +6,7 @@
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
+#include <multiplayer/campaign/Simulation.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
 #include <multiplayer/session/Validation.hpp>
@@ -94,6 +95,10 @@ namespace multiplayer
                                 throw std::invalid_argument(key);
                             return static_cast<std::uint8_t>(value);
                         };
+                        const auto delay = options.value("regroup_delay_ms", nlohmann::json(ServerRules::DefaultRegroup));
+                        if (!delay.is_number_unsigned() || delay > ServerRules::MaximumRegroup)
+                            throw std::invalid_argument("regroup_delay_ms");
+                        rules.RegroupDelay = options.value("regroup", true) ? delay.get<std::uint16_t>() : ServerRules::NoRegroup;
                         rules.FriendlyFire = options.value("friendly_fire", false);
                         rules.EnemyDamage = multiplier("enemy_damage", ServerRules::Maximum);
                         rules.EnemyHealth = multiplier("enemy_health", ServerRules::Maximum);
@@ -169,9 +174,18 @@ namespace multiplayer
                 if (Pause.HasMenu() || Pause.IsLocked())
                     local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
+                if (mode == Role::Guest && !Missions.Attached(Network, local))
+                    local.Joining = 1;
                 Network.BeginFrame(now, local);
-                if (const auto point = Network.TakeCorrection())
-                    sampler.Correct(*point, local);
+                if (const auto step = Network.TakeCorrection(); step && sampler.Correct(*step, local))
+                {
+                    Network.Corrected(*step);
+                    if (step->Placement)
+                    {
+                        local.Waiting = 0;
+                        Effects.Placed();
+                    }
+                }
                 Settings.Update(Network);
                 Supplies.Update(Network, local);
                 Reserves.SetOverride(Settings.Unlimited());
@@ -179,9 +193,16 @@ namespace multiplayer
                 Missions.Update(Network, local, now);
                 if (!dedicated)
                     lobby.Update();
+                simulation.Update(local, now);
                 Characters.Update(local, now, sample);
                 Shots.Update(local, now);
                 Effects.Update(local, now);
+                if (mode == Role::Guest)
+                {
+                    auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked());
+                    Effects.GetLife().ApplyInput(pad);
+                    Network.SetControls(pad);
+                }
                 Network.EndFrame();
                 if (dedicated)
                     return;
@@ -235,15 +256,16 @@ namespace multiplayer
 #endif
 
         private:
-            std::optional<foundry::BackgroundActivity> background;   ///< Keep the session alive when the window loses focus.
-            ui::Backpack backpack;                                   ///< In-world item inspection and sharing.
-            ui::HUD* hud = nullptr;                                  ///< Scene stack owns the party overlay.
-            ui::Lobby lobby{ Network, Effects.GetLife(), Settings }; ///< Native multiplayer pages.
-            std::optional<campaign::Dedicated> dedicated;            ///< Unattended retail mission driver.
-            campaign::PlayerSampler sampler;                         ///< Reads local state at the wire cadence.
-            Player local;                                            ///< Most recent sample.
-            SeatMask members = 0;                                    ///< Last reported membership.
-            JoinError joinError = JoinError::None;                   ///< Last reported admission status.
+            std::optional<foundry::BackgroundActivity> background;                               ///< Keep the session alive when the window loses focus.
+            campaign::Simulation simulation{ Network, Characters, Supplies, Effects.GetLife() }; ///< Server controllers.
+            ui::Backpack backpack;                                                               ///< In-world item inspection and sharing.
+            ui::HUD* hud = nullptr;                                                              ///< Scene stack owns the party overlay.
+            ui::Lobby lobby{ Network, Effects.GetLife(), Settings };                             ///< Native multiplayer pages.
+            std::optional<campaign::Dedicated> dedicated;                                        ///< Unattended retail mission driver.
+            campaign::PlayerSampler sampler;                                                     ///< Reads local state at the wire cadence.
+            Player local;                                                                        ///< Most recent sample.
+            SeatMask members = 0;                                                                ///< Last reported membership.
+            JoinError joinError = JoinError::None;                                               ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

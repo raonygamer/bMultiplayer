@@ -31,6 +31,9 @@ namespace multiplayer::campaign
         /// @param now Monotonic milliseconds.
         void Update(const Player& local, std::uint64_t now);
 
+        /// A server placement ends a guest's outstanding request to leave the previous area.
+        void Placed();
+
         /// @return Team recovery service for the pause menu.
         Life& GetLife() noexcept
         {
@@ -41,6 +44,12 @@ namespace multiplayer::campaign
         const Life& GetLife() const noexcept
         {
             return life;
+        }
+
+        /// @return Server damage accounting for the active squad.
+        Injuries& GetInjuries() noexcept
+        {
+            return injuries;
         }
 
         /// @return Physical inventory and item transfers in the current world.

@@ -526,6 +526,24 @@ namespace
         REQUIRE(!hold.Step(false, true, 4200));
         REQUIRE(hold.Step(false, true, 5010));
 
+        // Holding through a placement or losing two packets is never a second request.
+        hold.Cancel();
+        REQUIRE(!hold.Step(false, true, 8000));
+        REQUIRE(!hold.Step(false, false, 8100));
+        REQUIRE(!hold.Step(false, false, 8200, 750, 1));
+        REQUIRE(!hold.Step(false, false, 8949, 750, 1));
+        REQUIRE(hold.Step(false, false, 8950, 750, 1));
+        REQUIRE(!hold.Step(false, false, 9900, 750, 1));
+        REQUIRE(!hold.Step(true, false, 10000, ServerRules::NoRegroup, 2));
+        REQUIRE(!hold.Step(true, false, 20000, ServerRules::NoRegroup, 3));
+        REQUIRE(!hold.Step(true, false, 20001, 0, 3));
+        REQUIRE(hold.Step(false, false, 20002, 0, 4));
+        REQUIRE(hold.Step(true, false, 20003, 0, 4));
+        REQUIRE(!hold.Step(true, false, 20004, 0, 4));
+        REQUIRE(!hold.Step(false, false, 20005, 500, 5));
+        hold.Cancel();
+        REQUIRE(!hold.Step(false, false, 21000, 500, 5));
+
         Player body = {};
         body.Ready = body.Down = body.Unit = 1;
         Player helper = body;
@@ -1187,6 +1205,11 @@ namespace
         REQUIRE(receive() == actor.size() && output[0] == 91);
         ++remote.Load;
         REQUIRE(!receive());
+        REQUIRE(!receive());
+        // Local reload labels are not a server retry and cannot rebind a live seat.
+        REQUIRE(host->Campaign.GetPlayer(1)->Load == local.Load);
+        --remote.Load;
+        REQUIRE(!receive());
         REQUIRE(receive() == actor.size());
         ++remote.Unit;
         REQUIRE(!receive());
@@ -1431,6 +1454,8 @@ namespace
         REQUIRE(sender->Send(message, Transport::UDP).has_value());
         message.Routing.Recipient = server;
         REQUIRE(sender->Send(message, Transport::TCP).has_value());
+        // A perfectly routed, well-formed guest pose is still a forbidden message.
+        REQUIRE(sender->Send(message, Transport::UDP).has_value());
         message.Routing = { Kind::State, 0x21, host->Campaign.GetParticipant(1), host->Campaign.GetParticipant(2), 503 };
         REQUIRE(sender->Send(message, Transport::UDP).has_value());
         Frame<Kind::Value> value;
@@ -1478,51 +1503,75 @@ namespace
         };
         advance(20);
         REQUIRE(host->Campaign.GetPlayer(1));
-        REQUIRE(!guest->Campaign.AllowPlacement(1, {}));
-        REQUIRE(!host->Campaign.AllowPlacement(0, {}));
-        REQUIRE(!host->Campaign.AllowPlacement(2, {}));
-        REQUIRE(!host->Campaign.AllowPlacement(Unassigned, {}));
-        REQUIRE(!host->Campaign.AllowPlacement(1, { std::numeric_limits<float>::infinity(), 0, 0 }));
-        remote.Feet[0] = 110;
+        auto& server = host->Campaign;
+        auto& client = guest->Campaign;
+        REQUIRE(!client.Deploy(1, {}, 0));
+        REQUIRE(!server.Deploy(0, {}, 0));
+        REQUIRE(!server.Deploy(2, {}, 0));
+        REQUIRE(!server.Deploy(Unassigned, {}, 0));
+        REQUIRE(!server.Deploy(1, {}, 0));
+        REQUIRE(!server.NeedsSpawn(1));
+        const std::array<std::uint8_t, 3> baseline = { 9, 2, 1 };
+        REQUIRE(server.Send(1, Stream::Mission, baseline));
         advance(5);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet == Vector{});
-        REQUIRE(guest->Campaign.TakeCorrection() == Vector{});
-        REQUIRE(!guest->Campaign.TakeCorrection());
-        REQUIRE(!host->Campaign.TakeCorrection());
-        REQUIRE(host->Campaign.AllowPlacement(1, remote.Feet));
-        advance(3);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet == remote.Feet);
-        const auto* path = host->Campaign.GetPath(1);
-        REQUIRE(path && path->End > path->First && path->Points[path->First % path->Points.size()] == remote.Feet);
-        // A client-side load change cannot authorize returning to the origin.
+        REQUIRE(server.NeedsSpawn(1));
+        REQUIRE(!server.Deploy(1, { std::numeric_limits<float>::infinity(), 0, 0 }, 0));
+        REQUIRE(!server.Deploy(1, {}, 181));
+        REQUIRE(server.Deploy(1, {}, 30.f));
+        remote.Feet[0] = 110;
+        remote.Weapon = 16;
+        remote.Stance = Player::Firing;
+        protocol::Controls pad;
+        pad.Forward = 1.f;
+        client.SetControls(pad);
+        advance(5);
+        REQUIRE(!server.GetControls(1));
+        REQUIRE(server.GetPlayer(1)->Feet == Vector{} && !server.GetPlayer(1)->Weapon);
+        const auto start = client.TakeCorrection();
+        REQUIRE(start && start->Placement == 1 && start->Point == Vector{} && start->Yaw == 30);
+        REQUIRE(!client.TakeCorrection() && !server.TakeCorrection());
+        client.Corrected(*start);
+        advance(4);
+        REQUIRE(server.GetControls(1) && server.GetControls(1)->Forward == 1);
+        REQUIRE(server.GetPlayer(1)->Feet == Vector{});
+        const auto correction = client.TakeCorrection();
+        REQUIRE(correction && !correction->Placement && correction->Point[0] == -110);
+        // Input expiry brakes the body without deleting its pose.
+        now += 500;
+        Tick(*host, now, local);
+        REQUIRE(!server.GetControls(1) && server.GetPlayer(1));
+        advance(4);
+        REQUIRE(server.Deploy(1, remote.Feet, -30));
+        REQUIRE(!server.GetControls(1));
+        advance(4);
+        auto relocated = client.TakeCorrection();
+        REQUIRE(relocated && relocated->Placement == 2 && relocated->Point[0] == 110);
+        client.Corrected(*relocated);
+        advance(4);
+        REQUIRE(server.GetControls(1));
         ++remote.Load;
         remote.Feet = {};
+        remote.Down = 1;
         advance(10);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet[0] == 110);
-        const auto correction = guest->Campaign.TakeCorrection();
-        REQUIRE(correction && correction->at(0) == 110);
-        // An unused destination expires even with normal traffic.
-        remote.Feet[0] = 110;
-        advance(5);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet == remote.Feet);
-        REQUIRE(host->Campaign.AllowPlacement(1, {}));
-        advance(55);
-        remote.Feet = {};
+        REQUIRE(!server.GetControls(1));
+        REQUIRE(!server.GetPlayer(1)->Down && server.GetPlayer(1)->Feet[0] == 110 && server.GetPlacement(1) == 2);
+        remote = {};
         advance(4);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet[0] == 110);
-        REQUIRE(guest->Campaign.TakeCorrection().has_value());
-        // A real server retry establishes a new spawn and clears the old allowance.
+        REQUIRE(server.GetPlayer(1)->Ready && server.GetPlayer(1)->Feet[0] == 110);
+        // Only a real server retry clears the old placement and admission.
         ++local.Load;
+        remote = Pose();
         advance(10);
-        REQUIRE(host->Campaign.GetPlayer(1)->Feet == Vector{});
-        REQUIRE(!guest->Campaign.TakeCorrection());
+        REQUIRE(!server.GetPlacement(1) && !server.GetControls(1));
+        REQUIRE(server.GetPlayer(1)->Joining == 2 && server.GetPlayer(1)->Feet == Vector{});
+        REQUIRE(!client.TakeCorrection());
         remote.Unit = 2;
         advance(3);
-        REQUIRE(host->Campaign.GetPlayer(1)->Unit == 1);
+        REQUIRE(server.GetPlayer(1)->Unit == 1);
         remote.Unit = 1;
         ++remote.Difficulty;
         advance(3);
-        REQUIRE(host->Campaign.GetPlayer(1)->Difficulty == local.Difficulty);
+        REQUIRE(server.GetPlayer(1)->Difficulty == local.Difficulty);
     }
 
     /// Verify admission, the final receipt bit and recovery after the first guest leaves.
@@ -1584,8 +1633,12 @@ namespace
         const auto advance = [&]
         {
             now += 34;
-            Tick(*first, now, pose);
-            Tick(*second, now, pose);
+            for (auto* client : { first.get(), second.get() })
+            {
+                Tick(*client, now, pose);
+                if (const auto step = client->Campaign.TakeCorrection())
+                    client->Campaign.Corrected(*step);
+            }
             Tick(*host, now, pose);
         };
         for (int i = 0; i < 20; ++i)
@@ -1602,51 +1655,47 @@ namespace
         REQUIRE(names.Get(1, true) == "SECOND [2]  PAUSED" && names.Get(0, true) == "HOST  PAUSED");
         REQUIRE(ui::Caption(" [] ") == "PLAYER" && ui::Caption("alpha") == "ALPHA");
         REQUIRE(!host->Campaign.GetPath(0) && !first->Campaign.GetPath(1) && !host->Campaign.GetPath(3));
+        const std::array<std::uint8_t, 1> baseline = { 1 };
+        REQUIRE(host->Campaign.Send(1, Stream::Mission, baseline));
+        REQUIRE(host->Campaign.Send(2, Stream::Mission, baseline));
+        for (int i = 0; i < 8; ++i)
+            advance();
+        REQUIRE(host->Campaign.Deploy(1, {}, 0));
+        REQUIRE(host->Campaign.Deploy(2, {}, 0));
         for (unsigned i = 1; i <= 68; ++i)
         {
             pose.Feet[0] = static_cast<float>(i) * .125f;
+            host->Campaign.Resolve(1, pose);
             advance();
         }
         const auto* path = host->Campaign.GetPath(1);
         REQUIRE(path && path->End - path->First == path->Points.size());
         REQUIRE(path->Points[path->First % path->Points.size()][0] == .625f);
         REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 8.5f);
-        pose.Down = 1;
-        advance();
-        REQUIRE(path->First == path->End);
-        pose.Down = 0;
-        pose.Feet[0] = 8.4f;
-        first->Campaign.AllowRevival(1);
-        host->Campaign.AllowRevival(2);
-        advance();
-        REQUIRE(path->First == path->End && host->Campaign.GetPlayer(1)->Down);
-        host->Campaign.AllowRevival(1);
-        advance();
-        REQUIRE(path->First + 1 == path->End);
-        pose.Down = 1;
-        advance();
-        pose.Down = 0;
-        advance();
-        REQUIRE(host->Campaign.GetPlayer(1)->Down);
-        host->Campaign.AllowRevival(1);
-        advance();
-        REQUIRE(!host->Campaign.GetPlayer(1)->Down);
-        // Both sockets share the fixture pose, so release the second fall as well.
-        host->Campaign.AllowRevival(2);
-        advance();
-        advance();
-        REQUIRE(!first->Campaign.GetPlayer(2)->Down);
         first->Campaign.Incapacitate(2);
         host->Campaign.Incapacitate(0);
         host->Campaign.Incapacitate(Unassigned);
-        REQUIRE(!first->Campaign.GetPlayer(2)->Down && !host->Campaign.GetPlayer(0)->Down);
+        REQUIRE(!host->Campaign.GetPlayer(2)->Down && !host->Campaign.GetPlayer(0)->Down);
         host->Campaign.Incapacitate(1);
         REQUIRE(host->Campaign.GetPlayer(1)->Down && path->First == path->End);
+        first->Campaign.AllowRevival(1, 0);
+        host->Campaign.AllowRevival(1, 1);
+        host->Campaign.AllowRevival(2, 0);
         advance();
-        REQUIRE(host->Campaign.GetPlayer(1)->Down);
-        host->Campaign.AllowRevival(1);
+        REQUIRE(host->Campaign.Rescuer(1) == Unassigned && !host->Campaign.Deploy(1, {}, 0));
+        host->Campaign.AllowRevival(1, 2);
+        REQUIRE(host->Campaign.Rescuer(1) == 2);
+        host->Campaign.Incapacitate(2);
+        REQUIRE(host->Campaign.Rescuer(1) == Unassigned && !host->Campaign.Deploy(1, {}, 0));
+        host->Campaign.AllowRevival(1, 0);
+        REQUIRE(host->Campaign.Deploy(1, pose.Feet, 0));
+        host->Campaign.Resolve(1, pose);
+        REQUIRE(!host->Campaign.GetPlayer(1)->Down && path->First + 1 == path->End);
+        host->Campaign.AllowRevival(2, 0);
+        REQUIRE(host->Campaign.Deploy(2, {}, 0));
         advance();
-        REQUIRE(!host->Campaign.GetPlayer(1)->Down);
+        advance();
+        REQUIRE(!first->Campaign.GetPlayer(2)->Down);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
         REQUIRE(!host->Campaign.Publish(9, rules) && !first->Campaign.Publish(PauseChannel, rules));
         REQUIRE(host->Campaign.Publish(AreaSequence::Channel(1), rules));
@@ -1695,7 +1744,16 @@ namespace
         const auto encoded = settings.Encode();
         for (unsigned size = 1; size < encoded.size(); ++size)
             REQUIRE(!ServerRules::Decode(Bytes(encoded).first(size)));
-        for (unsigned i = 0; i < settings.Encode().size(); ++i)
+        for (const auto delay : { 0, 1, 999, 1000, 60000, 65535 })
+        {
+            settings.RegroupDelay = static_cast<std::uint16_t>(delay);
+            REQUIRE(ServerRules::Decode(settings.Encode()) == settings);
+        }
+        settings.RegroupDelay = 60001;
+        REQUIRE(!ServerRules::Decode(settings.Encode()));
+        REQUIRE(!authority.Set(host->Campaign, settings));
+        settings.RegroupDelay = 750;
+        for (unsigned i = 0; i < 8; ++i)
         {
             auto malformed = settings.Encode();
             malformed[i] = 0xFF;
