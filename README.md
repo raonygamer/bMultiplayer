@@ -49,7 +49,7 @@ Give the server process its own storage and mods data directory. Set `mods/data/
 
 For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own storage. The server needs no display or GPU. It can start with empty storage. Running without `--headless` keeps a local view for observation. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
 
-See [campaign decisions for review](docs/campaign-review.md) for the unattended defaults and current limits.
+See [campaign server decisions](docs/campaign-review.md) for the current limits, planned behavior and proposed defaults.
 
 ## Scope
 
