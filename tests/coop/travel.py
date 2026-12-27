@@ -62,6 +62,36 @@ def wait_at_door(leader, other, unit):
         assert at_unit(state, unit), (client.name, unit, state.get("unit"), state["transition"], state["players"])
 
 
+def squad_fall(host, guest):
+    """An enemy-model partner must keep its controller through Treneska's six-metre drop."""
+    activate(host, guest, 1)
+    wait_at_door(host, guest, 1)
+    spawn = host.lines().count("multiplayer: partner 1 actor ")
+
+    def partner():
+        actors = host.probe("actors")["actors"]
+        players = [actor for actor in actors if actor["partner"] == 1]
+        assert len(players) == 1 and "assembly" in players[0], players
+        return players[0]
+
+    before = partner()
+    assert before["type"] not in (29, 30, 31) and not before["kinematic"]
+    door = next(area for area in triggers(guest).values() if area["operation"] == 2 and area["unit"] == 2)
+    start = centre(door)
+    guest.move(start)
+    for client in (host, guest):
+        client.wait(lambda: settled(client, 2), "advance after falling through the gate", 15)
+    floor = host.probe()["position"][1]
+    assert start[1] > floor + 2
+    host.wait(lambda: abs(partner()["position"][1] - floor) < .35, "reach the lower floor", 4)
+    time.sleep(.35)
+    after = partner()
+    assert abs(after["position"][1] - floor) < .35
+    assert after["state"] == 0 and before["slot"] == after["slot"]
+    assert host.lines().count("multiplayer: partner 1 actor ") == spawn
+    print(f"Partner fell {start[1] - after['position'][1]:.1f} metres and kept controller {after['slot']}", flush=True)
+
+
 def door_regroup(host, guest):
     """Going back to a teammate cancels the earlier crossing, even on the host's inferred path."""
     activate(guest, host, 1)

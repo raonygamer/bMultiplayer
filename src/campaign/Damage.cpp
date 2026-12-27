@@ -29,6 +29,12 @@ namespace multiplayer::campaign
     namespace
     {
         using bjit::guest::Register;
+        /// The ground probe found more than two metres below ESI. BLACK kills
+        /// AI here unless their model is 29..31 (0x181380), before landing.
+        constexpr foundry::game::CodeSite FatalDrop = { { 0x001DF7DC }, "8B 54 24 0C 0F 57 C0 A1 ? ? ? ? 52 8B CE F3 0F 11 86 F0 02 00 00 E8 ? ? ? ? EB 0D" };
+        /// Resume the same ground contact update as the player and allied models.
+        constexpr foundry::game::CodeSite GroundContact = { { 0x001DF807 }, "8A 86 A0 03 00 00 84 C0 74 0A 8B 44 24 54 89 86 60 03 00 00" };
+
         /// A falling heavy object or a crushing impact qualified at 0x1D5B70.
         constexpr foundry::game::CodeSite FatalImpact = { { 0x001ED7B8 }, "8B 55 10 0F 57 C0 8B 8F 24 03 00 00 6A 00 52 8B 55 08 52" };
         /// XMM0 holds the capped damage before BLACK subtracts it from the player's health.
@@ -147,8 +153,8 @@ namespace multiplayer::campaign
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
             !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact || !Character::PlayerImpact)
             return false;
-        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalImpact, ImpactPower, ImpactEnd };
-        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign strikes", sites))
+        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalDrop, GroundContact, FatalImpact, ImpactPower, ImpactEnd };
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign damage", sites))
             return false;
         hooks.HookInstruction(StrikeTeam.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -232,6 +238,14 @@ namespace multiplayer::campaign
             {
                 original(body, first, second, power, origin, fifth, side, last);
             }, origin.Get(), power, side);
+        });
+        hooks.HookInstruction(FatalDrop.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            // A partner may wear an enemy model. Only the server can retire
+            // its players or decide which mission actors died in a fall.
+            const GPointer<const Character> body(cpu.GetRegister(Register::ESI));
+            if (body && actors.IsRemote(*body))
+                cpu.ContinueAt(GroundContact.Address);
         });
         hooks.HookInstruction(FatalImpact.Address, [this](bjit::hook::InstructionContext& cpu)
         {

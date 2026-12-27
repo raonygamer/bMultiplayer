@@ -162,6 +162,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
+| `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |

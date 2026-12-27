@@ -21,7 +21,7 @@ from rules import dedicated_duel, falling_objects, server_rules, wounds
 from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
-from travel import LEVELS, activate, boundary_loss, checkpoint, door_regroup, enter, late, scripts, settled, travel, wait_at_door
+from travel import LEVELS, activate, boundary_loss, checkpoint, door_regroup, enter, late, scripts, settled, squad_fall, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -158,7 +158,7 @@ def main():
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
-        "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "scripts", "late", "quit", "abandon", "results", "wait",
+        "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
@@ -274,12 +274,12 @@ def main():
                 level = 0
             elif args.scenario in ("grenades", "gestures"):
                 level = 4
-            elif args.scenario in ("pressure", "waves"):
+            elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario == "retarget":
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission", "seat-change"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -297,6 +297,8 @@ def main():
                         enemy_loot(party, host, guest, ready, shooter)
                     elif args.scenario == "boundary-loss":
                         boundary_loss(host, guest, link)
+                    elif args.scenario == "squad-fall":
+                        squad_fall(host, guest)
                     elif args.scenario == "door-regroup":
                         door_regroup(host, guest)
                     elif args.scenario == "seat-change":
