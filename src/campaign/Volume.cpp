@@ -71,6 +71,33 @@ namespace multiplayer::campaign
         return distance <= 9;
     }
 
+    bool Volume::Observed(const Path& path, const Vector& start, const Vector& end) noexcept
+    {
+        if (path.First >= path.End || path.End - path.First > path.Points.size())
+            return false;
+        // Allow a fast step between two 30 Hz poses, including small transport
+        // skew. Never bridge a teleport or search behind the last discontinuity.
+        const auto close = [](const Vector& a, const Vector& b)
+        {
+            float distance = 0;
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                const float step = a[axis] - b[axis];
+                distance += step * step;
+            }
+            return distance <= 1.f;
+        };
+        for (auto next = path.End; next > path.First && path.End - next < 8; --next)
+        {
+            const auto& point = path.Points[(next - 1) % path.Points.size()];
+            if (next != path.End && !Continuous(point, path.Points[next % path.Points.size()]))
+                break;
+            if (close(point, start) && close(point, end))
+                return true;
+        }
+        return false;
+    }
+
     bool Volume::Continues(const Path& path, std::uint64_t next) noexcept
     {
         if (next <= path.First || next > path.End || path.End - path.First > path.Points.size())

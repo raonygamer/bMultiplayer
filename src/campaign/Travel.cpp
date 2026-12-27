@@ -115,13 +115,13 @@ namespace multiplayer::campaign
                     return true;
                 continue;
             }
-            if (peer->Down || peer->Unit > world.Unit)
+            if (peer->Down || (room.Mode == Role::Guest && peer->Unit > world.Unit))
                 continue;
             // A guest can reach the gate first. Keep the old unit until the
             // host commits, including when more than two players are present.
-            if (slot == 0 || peer->Joining || peer->Unit < world.Unit)
+            if (slot == 0 || peer->Joining || peer->Unit != world.Unit)
                 return true;
-            if (peer->Waiting == world.Unit + 1)
+            if (room.Mode == Role::Guest && peer->Waiting == world.Unit + 1)
                 continue;
             const auto& walker = walkers[slot];
             if (walker.Participant != network.GetParticipant(slot) || walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1)
@@ -234,6 +234,7 @@ namespace multiplayer::campaign
                 Release(world, true);
         }
         const auto room = network.GetRoom();
+        bool escort = false;
         bool activate = false;
         bool follow = false;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
@@ -241,11 +242,17 @@ namespace multiplayer::campaign
             const auto* peer = network.GetSample(slot);
             if (!peer || slot == room.Local || !peer->Ready || peer->Level != local.Level || peer->Joining)
                 continue;
+            if (room.Mode == Role::Host && local.Down && !peer->Down && peer->Unit == local.Unit)
+                escort = true;
             if (peer->Unit == local.Unit && peer->NextActive)
                 activate = true;
-            if (peer->Unit > local.Unit && peer->Unit <= world->Definition->UnitCount && (slot == 0 || local.Down))
+            if (slot == 0 && peer->Unit > local.Unit && peer->Unit <= world->Definition->UnitCount)
                 follow = true;
         }
+        // The downed host cannot walk to the gate. The same recorded crossings
+        // used for a living host must cover every remaining player.
+        if (escort && !Waiting(*world))
+            follow = true;
         auto* next = Next(*world);
         if (next && !next->Active && (activate || follow || pending.Target))
         {

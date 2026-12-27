@@ -39,6 +39,12 @@ namespace multiplayer::campaign
         /// @return True if the last swept position is still connected to the current one.
         static bool Continues(const Path& path, std::uint64_t next) noexcept;
 
+        /// @param path Recent positions accepted by the server in this unit.
+        /// @param start Reported beginning of a short step.
+        /// @param end Reported end of that step.
+        /// @return Whether the entire step is near one of the last eight consecutive observations.
+        static bool Observed(const Path& path, const Vector& start, const Vector& end) noexcept;
+
     private:
         /// @param point World position.
         /// @param axis Box axis.

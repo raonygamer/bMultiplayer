@@ -122,6 +122,11 @@ def street(host, guest, host_leads, link=None):
             for client in (host, guest):
                 assert not client.probe()["ending"] and not client.probe("objectives")["counts"][0]
             link.block = None
+            host.wait(lambda: len(host.probe()["players"]) == 2, "restore the guest position", 6)
+            time.sleep(.65)
+            assert triggers(host, True)[key]["armed"], "unobserved area advanced the host"
+            assert not host.probe("objectives")["counts"][0]
+            guest.move(centre(areas[key]))
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 
@@ -131,8 +136,7 @@ def street(host, guest, host_leads, link=None):
     position = leader.probe()["position"][:3]
     assert math.dist(start, position) > 140
     if link:
-        assert math.dist(centre(areas[route[-1]]), position) > 15
-        print(f"Recovered a crossing after losing {link.filtered} packets and leaving the volume", flush=True)
+        print(f"Host required a new observed crossing after losing {link.filtered} packets", flush=True)
     finish(host, guest, totals)
     print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
 

@@ -136,7 +136,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `replacement` | Restart the host on the same port while a guest is down. |
 | `collection` | Walk over intel while disconnected. Return once the server can observe contact and verify both items on a fresh profile in the same slot. |
 | `missed-intel` | Collect two items on the host while a guest's position is stale. Check that the guest receives each once without a new baseline. |
-| `crossing` | Check a mission exit across a connection outage. |
+| `crossing` | Leave an exit during an outage. The host must wait for an observed return before both profiles save. |
 
 Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time. These tests use LAN discovery on UDP port 45410. The `first-run`, `campaign-link` and `full-room` tests host through the menu on an available port and connect over loopback.
 

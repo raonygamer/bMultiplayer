@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Contact.hpp>
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/campaign/Volume.hpp>
 
 #include <runner/tests/Suite.hpp>
 
@@ -210,6 +211,37 @@ namespace
         RUNNER_CHECK(!Contact::Touches(feet, { 4, -1.81f, -6, 1 }));
     }
 
+    /// Reject disconnected, stale or fabricated paths even when the endpoint names a real script.
+    void ScriptEvidence()
+    {
+        using campaign::Volume;
+        Path path = {};
+        const Vector point = { -3, 1, 2 };
+        const Vector other = { 15, 1, 2 };
+        RUNNER_CHECK(!Volume::Observed(path, point, point));
+        path.First = 63;
+        path.End = 65;
+        path.Points[63] = point;
+        path.Points[0] = { -2.9f, 1, 2 };
+        RUNNER_CHECK(Volume::Observed(path, point, { -2.2f, 1, 2 }));
+        RUNNER_CHECK(!Volume::Observed(path, point, other));
+        RUNNER_CHECK(!Volume::Observed(path, other, point));
+        RUNNER_CHECK(!Volume::Observed(path, other, other));
+        path.Points[0] = other;
+        RUNNER_CHECK(!Volume::Observed(path, point, point));
+        RUNNER_CHECK(Volume::Observed(path, other, other));
+        for (unsigned index = 0; index < 8; ++index)
+            path.Points[index] = { -1.9f, 1, 2 };
+        path.End = 71;
+        RUNNER_CHECK(Volume::Observed(path, point, point));
+        path.End = 72;
+        RUNNER_CHECK(!Volume::Observed(path, point, point));
+        path.First = path.End;
+        RUNNER_CHECK(!Volume::Observed(path, path.Points[7], path.Points[7]));
+        path.First = 0;
+        RUNNER_CHECK(!Volume::Observed(path, point, point));
+    }
+
     /// Old unaddressed formats must never stand in for an active load.
     void Unaddressed()
     {
@@ -228,6 +260,7 @@ namespace
         }
     }
 
+    const Suite Paths(BRUNNER_TEST_NAME, "script-evidence", ScriptEvidence);    ///< Bounded continuity across an observation ring.
     const Suite Routes(BRUNNER_TEST_NAME, "world-authority", Authority);        ///< Every opcode, sender and claimed actor.
     const Suite Intel(BRUNNER_TEST_NAME, "objective-collectors", Collectors);   ///< Eligible remote contacts.
     const Suite Reach(BRUNNER_TEST_NAME, "objective-reach", PickupReach);       ///< Pickup contact volume.

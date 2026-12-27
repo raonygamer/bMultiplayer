@@ -64,16 +64,18 @@ namespace multiplayer::campaign
             return;
         auto* objects = MissionObjects::Get();
         const auto* guest = network.GetPlayer(event.Actor());
-        if (!objects || !guest || guest->Joining || guest->Unit != world.Unit)
+        const auto* path = network.GetPath(event.Actor());
+        if (!objects || !guest || !path || !guest->Playing || guest->Down || guest->Joining || guest->Unit != world.Unit ||
+            network.GetSampleAge(event.Actor()) > 250)
             return;
         const auto start = protocol::Read<Vector>(event.Data, 18);
         const auto end = protocol::Read<Vector>(event.Data, 30);
-        if (!InWorld(start) || !InWorld(end) || !EnsurePoint())
+        if (!InWorld(start) || !InWorld(end) || !Volume::Observed(*path, start, end) || !EnsurePoint())
             return;
         // A retried step can never advance a unit, rearm a script or move the
         // live walker backwards. Test only the named volume using BLACK's sweep.
         Walker step{};
-        Sweep(*objects, world, step, Volume::Continuous(start, end) ? start : end, end, event.ID());
+        Sweep(*objects, world, step, start, end, event.ID());
     }
 
     void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end, std::uint64_t key)
