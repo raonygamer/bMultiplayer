@@ -29,6 +29,13 @@ namespace multiplayer::campaign
     namespace
     {
         using bjit::guest::Register;
+        /// A falling heavy object or a crushing impact qualified at 0x1D5B70.
+        constexpr foundry::game::CodeSite FatalImpact = { { 0x001ED7B8 }, "8B 55 10 0F 57 C0 8B 8F 24 03 00 00 6A 00 52 8B 55 08 52" };
+        /// XMM0 holds the capped damage before BLACK subtracts it from the player's health.
+        constexpr foundry::game::CodeSite ImpactPower = { { 0x001ED8FC }, "F3 0F 10 44 24 18 F3 0F 5C 44 24 0C 0F 2F C8 72 21" };
+        /// Both paths return here after feedback on the local player controller.
+        constexpr foundry::game::CodeSite ImpactEnd = { { 0x001ED980 }, "5F 5E 8B E5 5D C2 10 00" };
+
         /// Player strike dispatches to Character::Strike at 0x1ED6C4, with native hit feedback.
         constexpr foundry::game::CodeSite PlayerStrike = { { 0x001ED5D0 }, "55 8B EC 83 E4 F0 83 EC 24 8B 45 14 05 A0 00 00 00" };
         /// Group zero normally rejects a strike before computing its damage.
@@ -83,6 +90,20 @@ namespace multiplayer::campaign
         return source != Unassigned ? source : shots.GetShooter();
     }
 
+    void Damage::ResolveImpact(bjit::hook::InstructionContext& cpu, float power)
+    {
+        const GPointer<const Character> body(cpu.GetRegister(Register::EDI));
+        if (!body)
+            return;
+        if (actors.IsRemote(*body) && IsPartner(body->Object.Key))
+            injuries.Hurt(PartnerSlot(body->Object.Key), power);
+        else if (!actors.IsFollowing())
+            return;
+        // Neither the AI controller on a partner nor the guest's predicted
+        // collision owns a player health transition or native death callback.
+        cpu.ContinueAt(ImpactEnd.Address);
+    }
+
     template <typename Hit>
     void Damage::Impact(foundry::GPointer<black::Character> body, Hit hit, const black::Vector4* origin, float power, unsigned side)
     {
@@ -124,9 +145,9 @@ namespace multiplayer::campaign
     bool Damage::Install(foundry::HookGroup& hooks)
     {
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
-            !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
+            !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact || !Character::PlayerImpact)
             return false;
-        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd };
+        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalImpact, ImpactPower, ImpactEnd };
         if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign strikes", sites))
             return false;
         hooks.HookInstruction(StrikeTeam.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -212,8 +233,24 @@ namespace multiplayer::campaign
                 original(body, first, second, power, origin, fifth, side, last);
             }, origin.Get(), power, side);
         });
+        hooks.HookInstruction(FatalImpact.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            ResolveImpact(cpu, 1200.f);
+        });
+        hooks.HookInstruction(ImpactPower.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            ResolveImpact(cpu, cpu.GetXMM(0).F32[0]);
+        });
         hooks.HookFunction(Character::Impact, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float impulse, GPointer<void> object)
         {
+            if (body && actors.IsRemote(*body) && IsPartner(body->Object.Key))
+            {
+                // Use BLACK's player volume, speed and direction tests on this
+                // character. Both successful branches exit before player feedback.
+                if (object && network.GetRoom().Mode == Role::Host)
+                    Character::PlayerImpact(body, first, second, impulse, object);
+                return;
+            }
             Impact(body, [&]
             {
                 original(body, first, second, impulse, object);
@@ -221,6 +258,8 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Character::Crush, [this](auto& original, GPointer<Character> body, GPointer<void> object, float impulse)
         {
+            // Character-on-character crush at 0x1D601F is AI-only and
+            // expressly excludes all three squad types at 0x1D6028.
             Impact(body, [&]
             {
                 original(body, object, impulse);

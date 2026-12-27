@@ -5,6 +5,11 @@
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 
+namespace bjit::hook
+{
+    class InstructionContext;
+}
+
 namespace multiplayer::campaign
 {
     class Armory;
@@ -52,6 +57,10 @@ namespace multiplayer::campaign
         /// @param vector Untrusted hit direction.
         /// @return Whether the aligned argument now contains a valid unit vector.
         bool Direction(const black::Vector4& vector);
+
+        /// @param cpu Native contact after player collision filtering.
+        /// @param power Health loss resolved by the title.
+        void ResolveImpact(bjit::hook::InstructionContext& cpu, float power);
 
         /// Retains the victim's identity across a lethal blast or collision.
         /// @tparam Hit Callable for the original damage path.

@@ -97,6 +97,42 @@ def server_rules(party, ready):
     print("Host rules preserved through each unit", flush=True)
 
 
+def falling_objects(party, ready):
+    """Send the same prop contact to the predicted character and its server body."""
+    host = party.add("Host", host=True)
+    host.enter(3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest = party.add("Guest")
+    guest.join()
+    ready(host, guest)
+    slot = guest.probe("lobby")["slot"]
+    start = guest.probe()["health"]
+
+    def hit(peer, kind):
+        # Foundry unit 1. Prop 0 is below the volume threshold, prop 3
+        # is large enough to hurt, and prop 92 can crush at high speed.
+        prop = {"small": 0, "crush": 92}.get(kind, 3)
+        contact = peer.probe("impact", kind=kind, slot=slot if peer.host else 0, prop=prop)
+        assert "prop" in contact, (peer.name, kind, contact)
+        print(peer.name, kind, contact, flush=True)
+
+    assert guest.call("player", action="invulnerable", enabled=False)["ok"]
+    hit(guest, "direct")
+    hit(guest, "crush")
+    hit(host, "small")
+    hit(host, "weak")
+    hit(host, "away")
+    time.sleep(.75)
+    assert guest.probe()["health"] == start
+    assert guest.call("player", action="invulnerable", enabled=True)["ok"]
+    hit(host, "direct")
+    guest.wait(lambda: guest.probe()["health"] == start - 50, "charge a moving prop once", 4)
+    hit(host, "crush")
+    host.wait(lambda: host.probe("locomotion", slot=slot)["down"], "confirm a lethal falling object", 4)
+    guest.wait(lambda: not guest.probe()["control"], "enter recovery after the server hit", 4)
+    print("Local contacts ignored, 50 HP for one direct hit, falling object downed the guest", flush=True)
+
+
 def wounds(party, ready):
     """Confirm a server hit through local invulnerability, then consume a genuine kit exactly once."""
     from inventory import contents

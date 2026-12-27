@@ -10,6 +10,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include <string_view>
 
 /// Integration testing on a private pair of game instances.
 namespace multiplayer::tests
@@ -25,6 +26,13 @@ namespace multiplayer::tests
         Scenario(session::Session& service, campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks);
 
     private:
+        /// @param world Resident mission.
+        /// @param slot Local body at zero, server partner otherwise.
+        /// @param index Compact prop in the active mission unit.
+        /// @param kind Direction or strength of the test contact.
+        /// @return Registered body used for this hit.
+        static foundry::debug::http::JSON Impact(black::World& world, unsigned slot, unsigned index, std::string_view kind);
+
         /// @param id Local actor around which to run both enemy searches.
         /// @return The nearest threat and local warning list.
         static foundry::debug::http::JSON Threats(std::uint64_t id);

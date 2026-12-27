@@ -201,6 +201,8 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "impact")
+            return Impact(*world, request.Arguments.at("slot").get<unsigned>(), request.Arguments.at("prop").get<unsigned>(), request.Arguments.at("kind").get<std::string>());
         if (action == "swing")
         {
             // Exercise the guest animation marker without consulting the target roster.
