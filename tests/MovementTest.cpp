@@ -103,6 +103,7 @@ namespace
         reply.Yaw = 44.f;
         RUNNER_CHECK(!prediction.Compare(reply));
         reply.Placement = UINT32_MAX;
+        reply.Health = 1200;
         auto first = prediction.Compare(reply);
         RUNNER_CHECK(first && first->Point == reply.Feet && first->Yaw == 44.f);
         prediction.Applied(*first);
@@ -122,9 +123,9 @@ namespace
         const auto small = prediction.Compare(reply);
         RUNNER_CHECK(small && small->Point[0] > 0 && small->Point[0] < .2f);
         reply.Placement = 1;
-        reply.Down = 1;
+        reply.Health = 0;
         RUNNER_CHECK(!prediction.Compare(reply));
-        reply.Down = 0;
+        reply.Health = 750;
         const auto rescue = prediction.Compare(reply);
         RUNNER_CHECK(rescue && rescue->Placement == 1);
         prediction.Applied(*rescue);
@@ -152,9 +153,24 @@ namespace
         RUNNER_CHECK(!valid());
         update.Attempt = 1;
         RUNNER_CHECK(valid());
-        update.Down = 2;
+        update.Health = 1;
         RUNNER_CHECK(!valid());
-        update.Down = 0;
+        update.Placement = 4;
+        RUNNER_CHECK(valid());
+        for (float invalid : { -1.f, 1200.1f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+        {
+            update.Health = invalid;
+            RUNNER_CHECK(!valid());
+        }
+        update.Health = 0;
+        RUNNER_CHECK(valid() && update.Down());
+        update.Checkpoint = 2;
+        RUNNER_CHECK(!valid());
+        update.Checkpoint = 1;
+        update.Health = 1200;
+        RUNNER_CHECK(valid() && !update.Down());
+        for (unsigned i = 0; i < sizeof(update); ++i)
+            RUNNER_CHECK(!Validate(Kind::Correction, Bytes(buffer).first(i)));
         update.Yaw = 181.f;
         RUNNER_CHECK(!valid());
         update.Yaw = 0;

@@ -1,7 +1,6 @@
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Injuries.hpp>
 
-#include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
@@ -18,23 +17,14 @@ namespace multiplayer::campaign
     {
         using foundry::game::CodeSite;
 
-        /// @param body Living guest whose server health reached zero.
-        void Fall(Character& body)
-        {
-            body.Health = 0;
-            foundry::Logger::Info("multiplayer: downed by server fire");
-            LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
-        }
-
         /// EAX is the target's brain. Squad types override the range-dependent blank chance with one.
         constexpr CodeSite SquadTarget = { { 0x00189E9E }, "83 B8 90 00 00 00 01 75 1A 8B 80 A8 0C 00 00 83 F8 1D 74 0A 83 F8 1E 74 05 83 F8 1F 75 05 F3 0F 11 46 6C" };
         /// Continue with the shooter's own constraints and BLACK's normal random roll.
         constexpr CodeSite ShooterType = { { 0x00189EC1 }, "8B 81 A8 0C 00 00 83 F8 1D 74 0A 83 F8 1E 74 05" };
     }
 
-    Injuries::Injuries(API& service, Events& channel, Armory& supplies, Actors& characters, const Combat& shots) noexcept :
+    Injuries::Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots) noexcept :
         network(service),
-        events(channel),
         armory(supplies),
         actors(characters),
         combat(shots)
@@ -118,10 +108,7 @@ namespace multiplayer::campaign
             return;
         if (!victim.Points.Hurt(power))
             return;
-        victim.Damage = std::min(1200.f, victim.Damage + power);
-        victim.Pending = true;
-        if (!victim.Points.Remaining())
-            network.Incapacitate(slot);
+        network.SetHealth(slot, victim.Points.Remaining());
     }
 
     void Injuries::Update(const Player& local)
@@ -149,34 +136,14 @@ namespace multiplayer::campaign
             {
                 // Reconnecting does not heal a wound or grant a revival.
                 patient.Connection = id;
-                patient.Pending = true;
                 if (!patient.Points.Remaining())
-                    network.Incapacitate(slot);
+                    network.SetHealth(slot, 0);
             }
             patient.Points.Observe(member.ID, local.Difficulty, peer->Down);
-            if (network.TakeAction(slot, protocol::Action::Treat))
-            {
-                if (patient.Points.Injured() && armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
-                    patient.Points.Treat(false);
-                // Correct predicted healing even for an empty server pouch.
-                patient.Pending = true;
-            }
-            if (patient.Pending)
-                Flush(slot);
-        }
-    }
-
-    void Injuries::Flush(std::uint8_t slot)
-    {
-        auto& patient = patients[network.GetMember(slot).Index];
-        Event event(Operation::Wound);
-        protocol::Write(event.Data, 10, patient.Connection);
-        protocol::Write(event.Data, 14, patient.Points.Remaining());
-        protocol::Write(event.Data, 18, patient.Damage);
-        if (events.SendTo(slot, event))
-        {
-            patient.Pending = false;
-            patient.Damage = 0;
+            if (network.TakeAction(slot, protocol::Action::Treat) && patient.Points.Injured() &&
+                armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
+                patient.Points.Treat(false);
+            network.SetHealth(slot, patient.Points.Remaining());
         }
     }
 
@@ -196,40 +163,7 @@ namespace multiplayer::campaign
         auto& patient = patients[network.GetMember(slot).Index];
         if (!patient.Points.Treat(true))
             return false;
-        patient.Pending = true;
+        network.SetHealth(slot, patient.Points.Remaining());
         return true;
-    }
-
-    void Injuries::Defeat(Player& local) const
-    {
-        if (network.GetRoom().Mode != Role::Guest || !local.Ready || local.Joining)
-            return;
-        auto* world = World::Get();
-        if (!world || world->Level != local.Level)
-            return;
-        auto& body = world->Local;
-        local.Down = 1;
-        local.Playing = 0;
-        if (body.LifeState == Character::Alive)
-            Fall(body);
-    }
-
-    void Injuries::Receive(const Event& event, World& world)
-    {
-        const auto room = network.GetRoom();
-        auto& body = world.Local;
-        if (event.Type() != Operation::Wound || room.Mode != Role::Guest || event.Actor() || body.LifeState != Character::Alive ||
-            protocol::Read<std::uint32_t>(event.Data, 10) != network.GetParticipant(room.Local))
-            return;
-        const float ceiling = protocol::Read<float>(event.Data, 14);
-        const float damage = protocol::Read<float>(event.Data, 18);
-        if (!(ceiling >= 0 && ceiling <= 1200 && damage >= 0 && damage <= 1200))
-            return;
-        // The value already includes accepted healing and every contribution.
-        // Reapplying a delta here would double local environmental damage.
-        if (!ceiling)
-            Fall(body);
-        else
-            body.Health = ceiling;
     }
 }

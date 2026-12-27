@@ -12,7 +12,7 @@ namespace multiplayer::session
 
     std::optional<Correction> Prediction::Compare(const protocol::Feedback& feedback) const noexcept
     {
-        if (!feedback.Placement || feedback.Down)
+        if (!feedback.Placement || feedback.Down())
             return {};
         if (feedback.Placement != placement)
         {

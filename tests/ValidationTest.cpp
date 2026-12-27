@@ -137,7 +137,7 @@ namespace
     void Retries()
     {
         for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Flow,
-                           Operation::Objective, Operation::Impact, Operation::Item, Operation::Revive, Operation::Wound })
+                           Operation::Objective, Operation::Impact, Operation::Item })
         {
             Event event(kind);
             for (unsigned attempt = 0; attempt < 256; ++attempt)
@@ -172,7 +172,7 @@ namespace
                 event.Data[8] = slot;
                 RUNNER_CHECK(event.Authorized(0, slot) == (type == Operation::Projectile));
                 event.Data[8] = 0;
-                const bool decision = type >= Operation::Death && type <= Operation::Wound && code != 4 && code != 7;
+                const bool decision = type >= Operation::Death && type <= Operation::Item && code != 4 && code != 7;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);
             }
         }

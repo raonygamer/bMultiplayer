@@ -89,7 +89,8 @@ namespace multiplayer::protocol
                 if (body.size() != sizeof(Feedback))
                     return false;
                 const auto published = Read<Feedback>(body, 0);
-                return published.Attempt && published.Unit && published.Down <= 1 && std::abs(published.Yaw) <= 180 &&
+                return published.Attempt && published.Unit && published.Checkpoint <= 1 && std::abs(published.Yaw) <= 180 &&
+                       published.Health >= 0 && published.Health <= 1200 && (published.Placement || (!published.Health && !published.Checkpoint)) &&
                        std::ranges::all_of(published.Feet, [](float value)
                 {
                     return std::abs(value) < 32768.f;
@@ -143,18 +144,8 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 11)
+        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 9)
             return 0;
-        if (data[8] == 11)
-        {
-            const auto ceiling = Read<float>(data, 18);
-            const auto damage = Read<float>(data, 22);
-            return !data[12] && Read<std::uint32_t>(data, 14) && ceiling >= 0 && ceiling <= 1200 && damage >= 0 && damage <= 1200 ? 46 : 0;
-        }
-        // A recovery names both current occupants. Byte 22 selects checkpoint placement.
-        if (data[8] == 10)
-            return !data[12] && data[11] < Capacity && Read<std::uint32_t>(data, 14) && Read<std::uint32_t>(data, 18) && data[22] <= 1 ? 46 : 0;
-        // After the item identity come three floats, then compact quantity and routing fields.
         if (data[8] == 9)
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
         // Projectile impact is host-only. Four bits identify the shooter, two select

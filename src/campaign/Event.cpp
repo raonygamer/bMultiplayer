@@ -17,8 +17,6 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
-        case Operation::Wound:
-        case Operation::Revive:
         case Operation::Impact:
             Data[9] = load;
             break;
@@ -47,8 +45,6 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
-        case Operation::Wound:
-        case Operation::Revive:
         case Operation::Impact:
             return Data[9] == load;
         case Operation::Objective:
@@ -69,8 +65,6 @@ namespace multiplayer::campaign
             return false;
         if (source)
             return false;
-        if (Type() == Operation::Revive || Type() == Operation::Wound)
-            return !Actor();
         if (Type() == Operation::Projectile)
             return true;
         return !Actor() && (Type() == Operation::Death || Type() == Operation::Prop || Type() == Operation::Flow ||

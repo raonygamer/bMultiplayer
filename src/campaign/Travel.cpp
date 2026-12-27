@@ -80,6 +80,15 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(World::ActivateNext, [this](auto& original, GPointer<World> world, int current)
         {
+            // A server placement may land directly on the next activation
+            // trigger without crossing the advance box on this machine. Keep
+            // both resident buffers until the server allows the earlier gate.
+            if (host && world && !pending.Target && !world->Transition && world->Unit + 1 == current &&
+                network.GetRoom().Mode == Role::Guest && Waiting(*world))
+            {
+                if (const auto* spare = Next(*world); spare && spare->Active)
+                    pending = { 0, current, 0 };
+            }
             if (world && pending.Target == current && world->Unit + 1 == current)
             {
                 // The player reached the next door with both buffers still in use.

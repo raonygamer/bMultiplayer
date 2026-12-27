@@ -2,24 +2,7 @@
 
 namespace multiplayer::campaign
 {
-    Event Recovery::Grant(std::uint32_t target, std::uint8_t slot, std::uint32_t id, bool checkpoint) noexcept
-    {
-        Event event(Operation::Revive);
-        event.Data[7] = slot;
-        protocol::Write(event.Data, 10, target);
-        protocol::Write(event.Data, 14, id);
-        event.Data[18] = checkpoint;
-        return event;
-    }
-
-    bool Recovery::Matches(const Event& event, std::uint32_t target, std::uint32_t helper) noexcept
-    {
-        return event.Type() == Operation::Revive && !event.Actor() && event.Data[7] < Capacity && event.Data[18] <= 1 &&
-               target && helper && target != helper && protocol::Read<std::uint32_t>(event.Data, 10) == target &&
-               protocol::Read<std::uint32_t>(event.Data, 14) == helper;
-    }
-
-    void Recovery::Update(API& network, Events& events, const Player& local, unsigned completed, std::uint64_t now)
+    void Recovery::Update(API& network, const Player& local, unsigned completed, std::uint64_t now)
     {
         const auto server = network.GetRoom().Mode == Role::Host ? network.GetParticipant(0) : 0;
         if (owner != server || load != local.Load)
@@ -59,7 +42,7 @@ namespace multiplayer::campaign
                 if (helper && fall.Helper == network.GetParticipant(fall.Seat) && helper->Ready && !helper->Joining &&
                     !helper->Down && helper->Level == local.Level && helper->Unit == patient->Unit)
                     continue;
-                // A grant in flight cannot be used after the selected helper has left play.
+                // The solver has yet to find a landing. A departed helper no longer qualifies.
                 fall.Helper = 0;
                 fall.Holds = {};
             }
@@ -79,12 +62,9 @@ namespace multiplayer::campaign
                 const bool reached = checkpoint && patient->Unit == local.Unit;
                 if (!reached && !hold.Step(helping ? rescuer : 0, now))
                     continue;
-                if (events.SendTo(i, Grant(id, j, rescuer, reached)))
-                {
-                    network.AllowRevival(i, j);
-                    fall.Helper = rescuer;
-                    fall.Seat = j;
-                }
+                network.AllowRevival(i, j, reached);
+                fall.Helper = rescuer;
+                fall.Seat = j;
                 break;
             }
         }

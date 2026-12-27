@@ -8,11 +8,11 @@ namespace multiplayer::campaign
         network(service),
         armory(supplies),
         events(service),
-        injuries(service, events, supplies, characters, shots),
+        injuries(service, supplies, characters, shots),
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles, injuries),
         travel(service, characters),
-        life(service, travel, events, rules),
+        life(service, travel, rules),
         outcome(service, events, life),
         scenery(service, events),
         items(service, events, rules, supplies, injuries, characters, sight),
@@ -69,12 +69,6 @@ namespace multiplayer::campaign
             {
                 switch (event.Type())
                 {
-                case Operation::Wound:
-                    injuries.Receive(event, *world);
-                    break;
-                case Operation::Revive:
-                    life.Confirm(event);
-                    break;
                 case Operation::Item:
                     items.Receive(source, event);
                     break;

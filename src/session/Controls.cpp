@@ -204,7 +204,10 @@ namespace multiplayer::session
         const auto& peer = peers[slot];
         const auto& host = peers[0].Pose;
         const auto& pose = peer.Pose;
-        Write(outgoing, 0, Feedback{ attempt, peer.Placement, peer.Serial, pose.Feet, pose.Yaw, host.Load, pose.Load, host.Unit, pose.Down });
+        // A fresh deployment needs its own health budget before it can be acknowledged.
+        if (peer.Placement && !pose.Down && !peer.Health)
+            return;
+        Write(outgoing, 0, Feedback{ attempt, peer.Placement, peer.Serial, pose.Feet, pose.Yaw, host.Load, pose.Load, host.Unit, static_cast<std::uint8_t>(!pose.Down && peer.Checkpoint), peer.Health });
         Transmit(slot, Kind::Correction, sizeof(Feedback));
     }
 
@@ -223,14 +226,15 @@ namespace multiplayer::session
             prediction = {};
             feedback.reset();
         }
-        if (local.Ready && !local.Joining && !local.Down && local.Level == host.Level &&
-            local.Unit == update.Unit && local.Load == update.Guest)
+        const auto placed = prediction.GetPlacement();
+        if (local.Ready && !local.Joining && local.Level == host.Level && local.Unit == update.Unit && local.Load == update.Guest &&
+            (!placed || placed == update.Placement || (update.Placement && IsNewer(update.Placement, placed))))
             feedback = update;
     }
 
-    bool Session::HasDefeat() const noexcept
+    const Feedback* Session::GetFeedback() const noexcept
     {
-        return feedback && feedback->Down && feedback->Placement && feedback->Placement == prediction.GetPlacement();
+        return feedback && feedback->Placement ? &*feedback : nullptr;
     }
 
     std::optional<Correction> Session::TakeCorrection() noexcept
@@ -238,6 +242,10 @@ namespace multiplayer::session
         const auto current = std::exchange(feedback, std::nullopt);
         if (!current)
             return {};
+        // A player can be killed before seeing the first reply for a new
+        // placement. Acknowledge it even though a fallen body cannot move.
+        if (current->Down() && prediction.GetPlacement() != current->Placement)
+            prediction.Applied({ current->Feet, current->Yaw, current->Placement });
         return prediction.Compare(*current);
     }
 

@@ -58,10 +58,10 @@ namespace multiplayer::session
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetMember
         Member GetMember(std::uint8_t slot) const noexcept override;
-        /// @copydoc API::Incapacitate
-        void Incapacitate(std::uint8_t slot) noexcept override;
+        /// @copydoc API::SetHealth
+        void SetHealth(std::uint8_t slot, float health) noexcept override;
         /// @copydoc API::AllowRevival
-        void AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept override;
+        void AllowRevival(std::uint8_t slot, std::uint8_t helper, bool checkpoint) noexcept override;
         /// @copydoc API::GetPlacement
         std::uint32_t GetPlacement(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetSample
@@ -138,8 +138,8 @@ namespace multiplayer::session
         /// @param body Resolved character motion and view.
         void Resolve(std::uint8_t slot, const Player& body) noexcept;
 
-        /// @return Whether the last validated server reply downs the current body.
-        bool HasDefeat() const noexcept;
+        /// @return Current private server reply until TakeCorrection consumes it.
+        const protocol::Feedback* GetFeedback() const noexcept;
         /// @return The newest command-relative correction, or no value on a host.
         std::optional<Correction> TakeCorrection() noexcept;
         /// @param step Correction actually applied by the local controller.
@@ -207,6 +207,8 @@ namespace multiplayer::session
             bool Pressed = false;                                                          ///< Includes a valid serial of zero after wrap.
             protocol::Input Command = {};                                                  ///< Latest accepted pad intent.
             std::uint32_t Placement = 0;                                                   ///< Serial of the last server relocation.
+            float Health = 0;                                                              ///< Server health at the current placement.
+            bool Checkpoint = false;                                                       ///< Cause of this revival or one about to be committed.
             std::uint32_t Helper = 0;                                                      ///< Approved rescuer's participant identity.
             std::uint8_t Rescue = Unassigned;                                              ///< Approved rescuer's seat.
             bool ReadyToSpawn = false;                                                     ///< Observed the current mission baseline.

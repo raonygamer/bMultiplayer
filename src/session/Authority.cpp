@@ -28,6 +28,8 @@ namespace multiplayer::session
             peer.Interactions = {};
             peer.Count = peer.Cursor = 0;
             peer.Placement = peer.Helper = 0;
+            peer.Health = 0;
+            peer.Checkpoint = false;
             peer.Rescue = Unassigned;
             peer.ReadyToSpawn = false;
             peer.Steps.First = peer.Steps.End;
@@ -35,13 +37,17 @@ namespace multiplayer::session
         }
     }
 
-    void Session::Incapacitate(std::uint8_t slot) noexcept
+    void Session::SetHealth(std::uint8_t slot, float health) noexcept
     {
-        if (!GetPlacement(slot))
+        if (!GetPlacement(slot) || !(health >= 0 && health <= 1200))
             return;
         auto& peer = peers[slot];
         if (peer.Pose.Down)
             return;
+        peer.Health = health;
+        if (health)
+            return;
+        peer.Checkpoint = false;
         peer.Helper = 0;
         peer.Rescue = Unassigned;
         peer.Buttons = {};
@@ -57,13 +63,14 @@ namespace multiplayer::session
         peer.Steps.First = peer.Steps.End;
     }
 
-    void Session::AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept
+    void Session::AllowRevival(std::uint8_t slot, std::uint8_t helper, bool checkpoint) noexcept
     {
         const auto* player = GetPlayer(helper);
         if (!GetPlacement(slot) || !peers[slot].Pose.Down || !player || player->Down || player->Joining ||
             !player->Ready || player->Level != peers[0].Pose.Level || player->Unit != peers[0].Pose.Unit)
             return;
         peers[slot].Rescue = helper;
+        peers[slot].Checkpoint = checkpoint;
         peers[slot].Helper = peers[helper].ID;
     }
 
@@ -100,6 +107,8 @@ namespace multiplayer::session
         }))
             return false;
         auto& peer = peers[slot];
+        if (!peer.Pose.Down)
+            peer.Checkpoint = false;
         if (!++peer.Placement)
             ++peer.Placement;
         peer.Helper = 0;

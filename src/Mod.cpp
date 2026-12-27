@@ -177,8 +177,8 @@ namespace multiplayer
                 if (mode == Role::Guest && !Missions.Attached(Network, local))
                     local.Joining = 1;
                 Network.BeginFrame(now, local);
-                if (Network.HasDefeat())
-                    Effects.GetInjuries().Defeat(local);
+                if (const auto* feedback = Network.GetFeedback())
+                    Effects.GetLife().Apply(*feedback, local);
                 if (const auto step = Network.TakeCorrection(); step && sampler.Correct(*step, local))
                 {
                     Network.Corrected(*step);

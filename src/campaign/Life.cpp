@@ -48,8 +48,7 @@ namespace multiplayer::campaign
         }
     }
 
-    Life::Life(API& service, Travel& travel, Events& channel, const RoomSettings& settings) :
-        events(channel),
+    Life::Life(API& service, Travel& travel, const RoomSettings& settings) :
         network(service),
         rules(settings),
         binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }, foundry::input::ButtonBit(14) | foundry::input::ButtonBit(15)),
@@ -101,12 +100,37 @@ namespace multiplayer::campaign
         return spectator.Install(hooks);
     }
 
-    void Life::Confirm(const Event& event) noexcept
+    void Life::Apply(const protocol::Feedback& update, Player& local)
     {
-        const auto room = network.GetRoom();
-        if (down && room.Mode == Role::Guest &&
-            Recovery::Matches(event, network.GetParticipant(room.Local), network.GetParticipant(event.Data[7])))
-            grant = event;
+        if (network.GetRoom().Mode != Role::Guest || !local.Ready || local.Joining || !update.Placement)
+            return;
+        auto* world = World::Get();
+        auto* game = Game::Get();
+        if (!game || !world || world->Level != local.Level || game->Next || !game->IsInMission())
+            return;
+        auto& body = world->Local;
+        if (update.Down())
+        {
+            local.Down = 1;
+            local.Playing = 0;
+            if (body.LifeState == Character::Alive)
+            {
+                body.Health = 0;
+                foundry::Logger::Info("multiplayer: downed by server fire");
+                LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
+            }
+            return;
+        }
+        // Life and position share one sequence. A delayed fall can never
+        // overtake the placement which released it, even across a unit gate.
+        if ((body.LifeState == 2 || body.LifeState == 3) && down && !world->Transition &&
+            world->LoadState == UnitSlot::Ready && world->Unit == update.Unit)
+            Revive(*world, *game, nullptr, update.Checkpoint);
+        if (body.LifeState == Character::Alive)
+        {
+            local.Down = 0;
+            body.Health = update.Health;
+        }
     }
 
     bool Life::HasSupport(std::uint8_t level) const
@@ -140,7 +164,7 @@ namespace multiplayer::campaign
         return HasSupport(world->Level);
     }
 
-    bool Life::Revive(World& world, Game& game, const Player& helper, bool checkpoint)
+    bool Life::Revive(World& world, Game& game, const Player* helper, bool checkpoint)
     {
         auto& body = world.Local;
         const auto own = GPointer<LookController>::Of(&body.Controls);
@@ -148,7 +172,7 @@ namespace multiplayer::campaign
         if (body.Brain.GetAddress() != own.GetAddress() && body.Brain.GetAddress() != fall.GetAddress())
             return false;
         const auto room = network.GetRoom();
-        const auto start = rally.Landing(world, helper, room.Local);
+        const auto start = helper ? rally.Landing(world, *helper, room.Local) : std::nullopt;
         if (room.Mode == Role::Host && checkpoint && !start)
             return false;
         if (body.Brain.GetAddress() == fall.GetAddress() && fall->Methods && fall->Methods->Leave)
@@ -165,10 +189,9 @@ namespace multiplayer::campaign
         ClearDeathEffect();
         spectator.Stop();
         down = false;
-        grant.reset();
         rescues = {};
         if (start)
-            rally.Move(world, helper, *start);
+            rally.Move(world, *helper, *start);
         foundry::Logger::Info("multiplayer: revived by {}, health {:.0f}", checkpoint ? "checkpoint" : "teammate", body.Health);
         return true;
     }
@@ -234,7 +257,6 @@ namespace multiplayer::campaign
         spectator.Stop();
         rally.Reset();
         support = {};
-        grant.reset();
         menuSerial = 0;
         down = supported = regroup = holding = false;
         name = {};
@@ -261,7 +283,7 @@ namespace multiplayer::campaign
             for (std::uint8_t i = 1; i < Capacity && !fallen; ++i)
                 if (const auto* patient = network.GetPlayer(i))
                     fallen = patient->Down;
-            recovery.Update(network, events, local, fallen ? Completed(*world) : 0, now);
+            recovery.Update(network, local, fallen ? Completed(*world) : 0, now);
         }
         auto& body = world->Local;
         if (room.GetLocalPlayer() >= Capacity)
@@ -300,7 +322,6 @@ namespace multiplayer::campaign
             if (down)
                 rescues = {};
             down = false;
-            grant.reset();
             spectator.Stop();
             return;
         }
@@ -338,20 +359,16 @@ namespace multiplayer::campaign
                 hold = {};
                 continue;
             }
-            const bool approved = grant && grant->Data[7] == slot &&
-                                  Recovery::Matches(*grant, network.GetParticipant(room.Local), network.GetParticipant(slot));
-            const bool atCheckpoint = room.Mode == Role::Host ? checkpoint || peer->Unit > unit : approved && grant->Data[18];
-            if (atCheckpoint && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
+            if (room.Mode == Role::Host && (checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
             {
-                if (Revive(*world, *game, *peer, true))
+                if (Revive(*world, *game, peer, true))
                     return;
                 blocked = true;
             }
             const bool helping = (peer->Stance & Player::Using) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer);
             const bool complete = hold.Step(helping ? network.GetParticipant(slot) : 0, now);
             // Remote progress is visual feedback. Only the server can release a guest.
-            const bool release = room.Mode == Role::Host ? complete : approved && !atCheckpoint;
-            if (release && Revive(*world, *game, *peer, false))
+            if (room.Mode == Role::Host && complete && Revive(*world, *game, peer, false))
                 return;
         }
         if (blocked)

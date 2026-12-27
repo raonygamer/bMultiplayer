@@ -1,6 +1,5 @@
 #pragma once
 
-#include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 
 namespace multiplayer::campaign
@@ -10,23 +9,10 @@ namespace multiplayer::campaign
     {
     public:
         /// @param network Active server session.
-        /// @param events Reliable recipient-addressed campaign events.
         /// @param local Server attempt, including the simulation-only route on a dedicated server.
         /// @param completed Number of objectives completed on the server.
         /// @param now Monotonic server time in milliseconds.
-        void Update(API& network, Events& events, const Player& local, unsigned completed, std::uint64_t now);
-
-        /// @param target Participant who fell.
-        /// @param slot Seat providing the rescue.
-        /// @param id Current occupant of that seat.
-        /// @param checkpoint Whether the server observed a checkpoint.
-        /// @return Decision before the world stream applies load and route stamps.
-        static Event Grant(std::uint32_t target, std::uint8_t slot, std::uint32_t id, bool checkpoint) noexcept;
-        /// @param event Received grant.
-        /// @param target Current local participant.
-        /// @param helper Expected helper identity.
-        /// @return Whether this grant still refers to both original participants.
-        static bool Matches(const Event& event, std::uint32_t target, std::uint32_t helper) noexcept;
+        void Update(API& network, const Player& local, unsigned completed, std::uint64_t now);
 
     private:
         /// State belongs to the server attempt and the admitted occupant, independent of guest load counters.

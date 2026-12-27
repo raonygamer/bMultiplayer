@@ -86,8 +86,10 @@ def door_regroup(host, guest):
 
 def boundary_loss(host, guest, link):
     """Hold the old buffer across a stale pose, a reconnect and a real departure."""
+    origin = guest.probe()["position"][:3]
     activate(guest, host, 1)
     wait_at_door(guest, host, 1)
+    crossing = guest.probe()["position"][:3]
     loads = [pose(c)["load"] for c in (host, guest)]
     link.block = "both"
     guest.wait(lambda: len(guest.probe()["players"]) == 1, "expire only the host position", 5)
@@ -107,6 +109,12 @@ def boundary_loss(host, guest, link):
     link.block = None
     guest.wait(lambda: settled(host, 1) and settled(guest, 1), "regroup in the same unit", 18)
     assert [pose(c)["load"] for c in (host, guest)] == loads
+    # A reconnect keeps the server's last safe position. Verify the crossing
+    # before moving back so only the host is through the next time.
+    guest.wait(lambda: math.dist(guest.probe()["position"][:3], crossing) < 1, "return to the same gate", 6)
+    guest.move(origin)
+    guest.wait(lambda: not pose(guest)["waiting"] and math.dist(next(row["feet"] for row in host.probe()["players"] if row["slot"] == 1), origin) < 1,
+               "back out of the gate before the host crosses", 6)
     activate(host, guest, 1)
     wait_at_door(host, guest, 1)
     guest.probe("stop")

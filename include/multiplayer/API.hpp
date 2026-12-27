@@ -290,13 +290,14 @@ namespace multiplayer
         /// @return Whether one was available on this server.
         virtual bool TakeItem(std::uint8_t slot, protocol::ItemInput& input) noexcept = 0;
 
-        /// Suppress actions immediately after a server-observed fatal hit.
-        /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.
-        virtual void Incapacitate(std::uint8_t slot) noexcept = 0;
+        /// @param slot Deployed guest.
+        /// @param health Server balance. A fatal hit closes movement and action gates until the next deployment.
+        virtual void SetHealth(std::uint8_t slot, float health) noexcept = 0;
 
         /// @param slot Downed guest.
         /// @param helper Server-confirmed rescuer.
-        virtual void AllowRevival(std::uint8_t slot, std::uint8_t helper) noexcept = 0;
+        /// @param checkpoint Whether mission progress authorized this recovery.
+        virtual void AllowRevival(std::uint8_t slot, std::uint8_t helper, bool checkpoint) noexcept = 0;
 
         /// Publishes a replacement host value. Guests receive a baseline on join and changes over TCP.
         /// @param channel Reserved campaign channel.

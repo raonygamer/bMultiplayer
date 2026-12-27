@@ -67,10 +67,17 @@ namespace multiplayer::protocol
         std::uint8_t Host = 0;       ///< Server load.
         std::uint8_t Guest = 0;      ///< Recipient load.
         std::uint8_t Unit = 0;       ///< Server unit.
-        std::uint8_t Down = 0;       ///< Incapacitated on the server.
+        std::uint8_t Checkpoint = 0; ///< The latest placement was a checkpoint revival.
+        float Health = 0;            ///< Server balance at this exact position. Zero after a fatal hit.
+
+        /// @return Whether a deployed character has fallen.
+        bool Down() const noexcept
+        {
+            return Placement && !Health;
+        }
     };
 
     static_assert(sizeof(Controls) == 20 && offsetof(Controls, Buttons) == 16);
     static_assert(sizeof(Input) == 48 && offsetof(Input, Next) == 40 && offsetof(Input, Unit) == 44);
-    static_assert(sizeof(Feedback) == 32 && offsetof(Feedback, Host) == 28);
+    static_assert(sizeof(Feedback) == 36 && offsetof(Feedback, Host) == 28 && offsetof(Feedback, Health) == 32);
 }

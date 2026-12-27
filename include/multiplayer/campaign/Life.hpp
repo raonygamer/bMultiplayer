@@ -22,11 +22,11 @@ namespace multiplayer::campaign
     public:
         /// @param service Current party.
         /// @param travel Movement and regrouping at unit boundaries.
-        /// @param channel Reliable grants issued by the simulation.
         /// @param settings Current server rules.
-        Life(API& service, Travel& travel, Events& channel, const RoomSettings& settings);
-        /// @param event A recovery authorization addressed to the current local load.
-        void Confirm(const Event& event) noexcept;
+        Life(API& service, Travel& travel, const RoomSettings& settings);
+        /// @param update Latest ordered health and landing from the server.
+        /// @param local Guest sample updated before applying the server position.
+        void Apply(const protocol::Feedback& update, Player& local);
 
         /// @param hooks Lifetime of the campaign hooks.
         /// @return Whether the native controller functions are present.
@@ -79,10 +79,10 @@ namespace multiplayer::campaign
 
         /// @param world Active mission.
         /// @param game Active state.
-        /// @param helper Teammate to rejoin.
+        /// @param helper Teammate for a local host landing. A guest receives the server's landing directly.
         /// @param checkpoint Require a valid landing before leaving the fall controller.
         /// @return Whether the player could be revived here.
-        bool Revive(black::World& world, black::Game& game, const Player& helper, bool checkpoint);
+        bool Revive(black::World& world, black::Game& game, const Player* helper, bool checkpoint);
 
         /// @param enabled Whether the local player has control this frame.
         /// @param now Monotonic milliseconds.
@@ -93,9 +93,7 @@ namespace multiplayer::campaign
         void Reset();
 
         std::array<std::uint32_t, Capacity> support = {}; ///< Last confirmed living occupant of each seat.
-        Events& events;                                   ///< Reliable recovery grants.
         Recovery recovery;                                ///< Independent server rescue timers, including on a dedicated server.
-        std::optional<Event> grant;                       ///< Authorization pending a safe landing.
         API& network;                                     ///< Party and samples.
         const RoomSettings& rules;                        ///< Regroup availability and delay.
         foundry::input::ModAction binding;                ///< Rebindable quick regroup action.

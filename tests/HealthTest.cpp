@@ -86,38 +86,21 @@ namespace
         RUNNER_CHECK(points.Hurt(std::numeric_limits<float>::max()) && points.Remaining() == 0);
     }
 
-    /// Verify all sender routes and every truncation before the envelope is consumed.
+    /// A queued world message cannot override a later landing or health sample.
     void Wire()
     {
-        Event hit(Operation::Wound);
-        hit.Address(3, 192);
-        protocol::Write(hit.Data, 10, 0xFFFFFFFFu);
-        protocol::Write(hit.Data, 14, 1150.f);
-        protocol::Write(hit.Data, 18, 50.f);
         std::array<std::uint8_t, Event::Short + 4> frame = {};
-        std::copy_n(hit.Data.begin(), Event::Short, frame.begin() + 4);
-        for (unsigned n = 0; n < frame.size(); ++n)
-            RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, Bytes(frame).first(n)));
-        for (unsigned i = 0; i <= 255; ++i)
+        protocol::Write(frame, 14, 0xFFFFFFFFu);
+        protocol::Write(frame, 18, 1150.f);
+        protocol::Write(frame, 22, 50.f);
+        for (const auto kind : { 10, 11, 12 })
         {
-            frame[12] = static_cast<std::uint8_t>(i);
-            RUNNER_CHECK(bool(protocol::RecordSize(protocol::Kind::World, frame)) == (i == 0));
-        }
-        frame[12] = 0;
-        for (const auto offset : { 18u, 22u })
-        {
-            for (float bad : { -1.f, 1200.1f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+            frame[8] = static_cast<std::uint8_t>(kind);
+            for (unsigned i = 0; i <= 255; ++i)
             {
-                auto copy = frame;
-                protocol::Write(copy, offset, bad);
-                RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, copy));
+                frame[12] = static_cast<std::uint8_t>(i);
+                RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, frame));
             }
-        }
-        frame[8] = 12; // Removed client-authored treatment record.
-        for (unsigned i = 0; i <= 255; ++i)
-        {
-            frame[12] = static_cast<std::uint8_t>(i);
-            RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, frame));
         }
     }
 

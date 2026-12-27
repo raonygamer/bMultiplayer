@@ -1567,11 +1567,12 @@ namespace
     }
 
     /// Check authorized placement, expiry and mission changes through both real transports.
-    void TestCorrections()
+    /// @param dedicated Whether route zero is only a simulation anchor.
+    void TestCorrections(bool dedicated)
     {
         auto host = std::make_unique<Node>(Image);
         auto guest = std::make_unique<Node>(Image);
-        REQUIRE(host->Campaign.StartDedicated(Loopback, 0, "Server"));
+        REQUIRE(dedicated ? host->Campaign.StartDedicated(Loopback, 0, "Server") : host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
         REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, host->Campaign.GetRoom().Port, "One"));
         auto local = Pose();
         auto remote = Pose();
@@ -1602,6 +1603,11 @@ namespace
         REQUIRE(!server.Deploy(1, { std::numeric_limits<float>::infinity(), 0, 0 }, 0));
         REQUIRE(!server.Deploy(1, {}, 181));
         REQUIRE(server.Deploy(1, {}, 30.f));
+        server.SetHealth(1, 1050.f);
+        server.SetHealth(1, std::numeric_limits<float>::quiet_NaN());
+        server.SetHealth(1, -1.f);
+        server.SetHealth(1, 1201.f);
+        client.SetHealth(1, 0);
         remote.Feet[0] = 110;
         remote.Weapon = 16;
         remote.Stance = Player::Firing;
@@ -1611,6 +1617,7 @@ namespace
         advance(5);
         REQUIRE(!server.GetControls(1));
         REQUIRE(server.GetPlayer(1)->Feet == Vector{} && !server.GetPlayer(1)->Weapon);
+        REQUIRE(client.GetFeedback() && client.GetFeedback()->Health == 1050.f && !client.GetFeedback()->Checkpoint);
         const auto start = client.TakeCorrection();
         REQUIRE(start && start->Placement == 1 && start->Point == Vector{} && start->Yaw == 30);
         REQUIRE(!client.TakeCorrection() && !server.TakeCorrection());
@@ -1738,12 +1745,34 @@ namespace
         client.Corrected(*relocated);
         advance(4);
         REQUIRE(server.GetControls(1));
+        if (!dedicated)
+        {
+            // Death before the first reply at a new seat must still acknowledge
+            // that placement. A heal alone cannot wake a downed participant.
+            REQUIRE(server.Deploy(1, remote.Feet, 45));
+            server.SetHealth(1, 0);
+            server.SetHealth(1, 100);
+            advance(5);
+            REQUIRE(client.GetFeedback() && client.GetFeedback()->Placement == 3 && client.GetFeedback()->Down());
+            REQUIRE(!client.TakeCorrection());
+            remote.Down = 1;
+            advance(4);
+            REQUIRE(!server.GetControls(1) && server.GetPlayer(1)->Down);
+            server.AllowRevival(1, 0, true);
+            REQUIRE(server.Deploy(1, remote.Feet, -45));
+            server.SetHealth(1, 1200);
+            advance(4);
+            REQUIRE(client.GetFeedback() && client.GetFeedback()->Checkpoint && client.GetFeedback()->Health == 1200);
+            relocated = client.TakeCorrection();
+            REQUIRE(relocated && relocated->Placement == 4 && relocated->Yaw == -45);
+            client.Corrected(*relocated);
+        }
         ++remote.Load;
         remote.Feet = {};
         remote.Down = 1;
         advance(10);
         REQUIRE(!server.GetControls(1));
-        REQUIRE(!server.GetPlayer(1)->Down && server.GetPlayer(1)->Feet[0] == 110 && server.GetPlacement(1) == 2);
+        REQUIRE(!server.GetPlayer(1)->Down && server.GetPlayer(1)->Feet[0] == 110 && server.GetPlacement(1) == (dedicated ? 2u : 4u));
         remote = {};
         advance(4);
         REQUIRE(server.GetPlayer(1)->Ready && server.GetPlayer(1)->Feet[0] == 110);
@@ -1850,7 +1879,9 @@ namespace
         for (int i = 0; i < 8; ++i)
             advance();
         REQUIRE(host->Campaign.Deploy(1, {}, 0));
+        host->Campaign.SetHealth(1, 1200);
         REQUIRE(host->Campaign.Deploy(2, {}, 0));
+        host->Campaign.SetHealth(2, 1200);
         for (unsigned i = 1; i <= 68; ++i)
         {
             pose.Feet[0] = static_cast<float>(i) * .125f;
@@ -1861,27 +1892,29 @@ namespace
         REQUIRE(path && path->End - path->First == path->Points.size());
         REQUIRE(path->Points[path->First % path->Points.size()][0] == .625f);
         REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 8.5f);
-        first->Campaign.Incapacitate(2);
-        host->Campaign.Incapacitate(0);
-        host->Campaign.Incapacitate(Unassigned);
+        first->Campaign.SetHealth(2, 0);
+        host->Campaign.SetHealth(0, 0);
+        host->Campaign.SetHealth(Unassigned, 0);
         REQUIRE(!host->Campaign.GetPlayer(2)->Down && !host->Campaign.GetPlayer(0)->Down);
-        host->Campaign.Incapacitate(1);
+        host->Campaign.SetHealth(1, 0);
         REQUIRE(host->Campaign.GetPlayer(1)->Down && path->First == path->End);
-        first->Campaign.AllowRevival(1, 0);
-        host->Campaign.AllowRevival(1, 1);
-        host->Campaign.AllowRevival(2, 0);
+        first->Campaign.AllowRevival(1, 0, false);
+        host->Campaign.AllowRevival(1, 1, false);
+        host->Campaign.AllowRevival(2, 0, false);
         advance();
         REQUIRE(host->Campaign.Rescuer(1) == Unassigned && !host->Campaign.Deploy(1, {}, 0));
-        host->Campaign.AllowRevival(1, 2);
+        host->Campaign.AllowRevival(1, 2, false);
         REQUIRE(host->Campaign.Rescuer(1) == 2);
-        host->Campaign.Incapacitate(2);
+        host->Campaign.SetHealth(2, 0);
         REQUIRE(host->Campaign.Rescuer(1) == Unassigned && !host->Campaign.Deploy(1, {}, 0));
-        host->Campaign.AllowRevival(1, 0);
+        host->Campaign.AllowRevival(1, 0, false);
         REQUIRE(host->Campaign.Deploy(1, pose.Feet, 0));
+        host->Campaign.SetHealth(1, 1200);
         host->Campaign.Resolve(1, pose);
         REQUIRE(!host->Campaign.GetPlayer(1)->Down && path->First + 1 == path->End);
-        host->Campaign.AllowRevival(2, 0);
+        host->Campaign.AllowRevival(2, 0, false);
         REQUIRE(host->Campaign.Deploy(2, {}, 0));
+        host->Campaign.SetHealth(2, 1200);
         advance();
         advance();
         REQUIRE(!first->Campaign.GetPlayer(2)->Down);
@@ -2085,7 +2118,8 @@ static int Run()
     TestOperators();
     TestIsolation();
     TestEquipment();
-    TestCorrections();
+    TestCorrections(false);
+    TestCorrections(true);
     TestAdmission(false);
     TestAdmission(true);
     TestRoom();
