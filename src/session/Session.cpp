@@ -115,16 +115,14 @@ namespace multiplayer::session
             return &values[(channel & 1)];
         if (channel == FlowChannel)
             return &values[2];
-        if (channel == CrossingChannel)
-            return &values[3];
         if (channel == GrenadeChannel)
-            return &values[4];
+            return &values[3];
         if (channel == LoadoutChannel)
-            return &values[5];
+            return &values[4];
         if (channel == PauseChannel)
-            return &values[6];
+            return &values[5];
         if (channel == ServerRules::Channel)
-            return &values[7];
+            return &values[6];
         return nullptr;
     }
 

@@ -141,9 +141,9 @@ namespace multiplayer::protocol
         // effects, then a launch tag, contact point and direction.
         if (data[8] == 8)
             return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
-        // Crossing carries a key at byte 14 and two consecutive world-space points.
+        // No client may submit a pair of positions to activate a script.
         if (data[8] == 7)
-            return data[11] && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
+            return 0;
         // A strike carries four direction lanes. The last word stamps the
         // target participant and can contain any 32-bit pattern.
         if (data[8] == 4)

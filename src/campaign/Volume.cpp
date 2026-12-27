@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Volume.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace multiplayer::campaign
@@ -19,14 +20,28 @@ namespace multiplayer::campaign
         return transform[3][axis] + transform[0][axis] * point[0] + transform[1][axis] * point[1] + transform[2][axis] * point[2];
     }
 
-    bool Volume::Near(const Vector& start, const Vector& end) const noexcept
+    bool Volume::Crosses(const Vector& start, const Vector& end, const Vector& minimum, float height, bool pointOnly) const noexcept
     {
+        if (!(height > 0.f && height <= 4.f))
+            return false;
+        float enter = 0.f;
+        float leave = 1.f;
         for (unsigned i = 0; i < 3; ++i)
         {
-            const float limit = size[i] + .1f;
-            const float a = Local(start, i);
-            const float b = Local(end, i);
-            if ((a < -limit && b < -limit) || (a > limit && b > limit))
+            const float lift = i == 1 ? height * .5f : 0.f;
+            const float b = Local(end, i) + lift;
+            const float a = pointOnly ? b : Local(start, i) + lift;
+            if (!std::isfinite(a) || !std::isfinite(b) || !(minimum[i] <= size[i]))
+                return false;
+            if ((a < minimum[i] && b < minimum[i]) || (a > size[i] && b > size[i]))
+                return false;
+            if (a == b)
+                continue;
+            const float near = ((a < b ? minimum[i] : size[i]) - a) / (b - a);
+            const float far = ((a < b ? size[i] : minimum[i]) - a) / (b - a);
+            enter = std::max(enter, near);
+            leave = std::min(leave, far);
+            if (leave < enter)
                 return false;
         }
         return true;
@@ -69,33 +84,6 @@ namespace multiplayer::campaign
             distance += step * step;
         }
         return distance <= 9;
-    }
-
-    bool Volume::Observed(const Path& path, const Vector& start, const Vector& end) noexcept
-    {
-        if (path.First >= path.End || path.End - path.First > path.Points.size())
-            return false;
-        // Allow a fast step between two 30 Hz poses, including small transport
-        // skew. Never bridge a teleport or search behind the last discontinuity.
-        const auto close = [](const Vector& a, const Vector& b)
-        {
-            float distance = 0;
-            for (unsigned axis = 0; axis < 3; ++axis)
-            {
-                const float step = a[axis] - b[axis];
-                distance += step * step;
-            }
-            return distance <= 1.f;
-        };
-        for (auto next = path.End; next > path.First && path.End - next < 8; --next)
-        {
-            const auto& point = path.Points[(next - 1) % path.Points.size()];
-            if (next != path.End && !Continuous(point, path.Points[next % path.Points.size()]))
-                break;
-            if (close(point, start) && close(point, end))
-                return true;
-        }
-        return false;
     }
 
     bool Volume::Together(const Player& leader, const Player& member) noexcept

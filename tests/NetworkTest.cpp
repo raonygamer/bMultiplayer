@@ -855,8 +855,8 @@ namespace
         const Vector before = { 0, 0, -13 };
         const Vector after = { 0, 0, -11 };
         REQUIRE(gate.Continuous(before, after));
-        REQUIRE(gate.Near(before, after));
-        REQUIRE(!gate.Near(before, before));
+        REQUIRE(gate.Crosses(before, after, { -.25f, -2, -1 }, 1.65f, false));
+        REQUIRE(!gate.Crosses(before, before, { -.25f, -2, -1 }, 1.65f, false));
         REQUIRE(gate.Direction(before, after) == 1);
         REQUIRE(gate.Direction(after, before) == -1);
         REQUIRE(gate.Returned(before, 1) && !gate.Returned(after, 1));
@@ -983,7 +983,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Crossing, Operation::Impact })
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Impact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -999,19 +999,11 @@ namespace
         Write(swing, 26, 0xFFFFFFFFu);
         REQUIRE(!RecordSize(Kind::World, swing));
         std::array<std::uint8_t, 4 + Event::Short> step = {};
-        step[8] = static_cast<std::uint8_t>(Operation::Crossing);
-        REQUIRE(!RecordSize(Kind::World, step));
+        // A client cannot ask to fire an area by reporting the script key and two points.
+        step[8] = 7;
         step[11] = 3;
-        REQUIRE(!RecordSize(Kind::World, step));
         Write(step, 14, std::uint64_t{ 0x72AE2D2C5038DE03 });
-        REQUIRE(RecordSize(Kind::World, step) == step.size());
-        REQUIRE(!RecordSize(Kind::World, Bytes(step).first(step.size() - 1)));
-        for (unsigned offset = 22; offset < step.size(); offset += 4)
-        {
-            auto invalid = step;
-            Write(invalid, offset, 0x7FC00000u);
-            REQUIRE(!RecordSize(Kind::World, invalid));
-        }
+        REQUIRE(!RecordSize(Kind::World, step));
     }
 
     /// A late joiner's scenery replay may fill only part of the world window.
@@ -1660,7 +1652,6 @@ namespace
         REQUIRE(host->Campaign.Publish(AreaSequence::Channel(1), rules));
         REQUIRE(host->Campaign.Publish(AreaSequence::Channel(2), rules));
         REQUIRE(host->Campaign.Publish(FlowChannel, rules));
-        REQUIRE(host->Campaign.Publish(CrossingChannel, rules));
         REQUIRE(host->Campaign.Publish(GrenadeChannel, rules));
         REQUIRE(host->Campaign.Publish(LoadoutChannel, rules));
         REQUIRE(host->Campaign.Publish(PauseChannel, rules));
@@ -1740,7 +1731,6 @@ namespace
         REQUIRE(std::ranges::equal(second->Campaign.GetValue(AreaSequence::Channel(1)), rules));
         REQUIRE(std::ranges::equal(first->Campaign.GetValue(AreaSequence::Channel(2)), rules));
         REQUIRE(std::ranges::equal(first->Campaign.GetValue(FlowChannel), rules));
-        REQUIRE(std::ranges::equal(second->Campaign.GetValue(CrossingChannel), rules));
         REQUIRE(std::ranges::equal(second->Campaign.GetValue(GrenadeChannel), rules));
         REQUIRE(std::ranges::equal(first->Campaign.GetValue(LoadoutChannel), rules));
         REQUIRE(std::ranges::equal(second->Campaign.GetValue(PauseChannel), rules));

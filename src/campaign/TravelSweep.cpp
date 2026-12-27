@@ -1,7 +1,7 @@
 #include <multiplayer/campaign/Travel.hpp>
-#include <multiplayer/campaign/Volume.hpp>
 
-#include <foundry/GAllocator.hpp>
+#include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Volume.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -12,7 +12,7 @@ namespace multiplayer::campaign
 
     namespace
     {
-        /// @param feet Untrusted partner position.
+        /// @param feet One position on a partner's authoritative path.
         /// @return Whether all components fit within the title's world.
         bool InWorld(const Vector& feet)
         {
@@ -22,66 +22,10 @@ namespace multiplayer::campaign
             });
         }
 
-        /// The title's sweep reads the start from the local character even when another actor is supplied.
-        struct Movement
-        {
-            /// @param player Local character.
-            /// @param start Start of the partner's step.
-            Movement(Character& player, const Vector& start) :
-                Body(player),
-                Previous(player.PreviousPosition)
-            {
-                std::ranges::copy(start, Body.PreviousPosition.begin());
-            }
-
-            /// Restore the local sweep even if a script requests a mission change.
-            ~Movement()
-            {
-                Body.PreviousPosition = Previous;
-            }
-
-            Character& Body;               ///< Borrowed for one sweep on the title thread.
-            std::array<float, 4> Previous; ///< Native start position including the fourth component.
-        };
     }
 
-    bool Travel::EnsurePoint()
+    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end, Character& actor)
     {
-        if (!point)
-        {
-            const auto block = foundry::GAllocator::Allocate(31);
-            if (!block)
-                return false;
-            point = GPointer<std::array<float, 4>>((block.GetAddress() + 15) & ~15u);
-        }
-        return true;
-    }
-
-    void Travel::Revisit(const Event& event, World& world)
-    {
-        if (network.GetRoom().Mode != Role::Host || !event.Actor() || !event.ID() || event.Data[7] != world.Unit ||
-            !world.Definition || world.Transition || world.LoadState != UnitSlot::Ready)
-            return;
-        auto* objects = MissionObjects::Get();
-        const auto* guest = network.GetPlayer(event.Actor());
-        const auto* path = network.GetPath(event.Actor());
-        if (!objects || !guest || !path || !guest->Playing || guest->Down || guest->Joining || guest->Unit != world.Unit ||
-            network.GetSampleAge(event.Actor()) > 250)
-            return;
-        const auto start = protocol::Read<Vector>(event.Data, 18);
-        const auto end = protocol::Read<Vector>(event.Data, 30);
-        if (!InWorld(start) || !InWorld(end) || !Volume::Observed(*path, start, end) || !EnsurePoint())
-            return;
-        // A retried step can never advance a unit, rearm a script or move the
-        // live walker backwards. Test only the named volume using BLACK's sweep.
-        Walker step{};
-        Sweep(*objects, world, step, start, end, event.ID());
-    }
-
-    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end, std::uint64_t key)
-    {
-        Movement movement(world.Local, start);
-        *point = { end[0], end[1], end[2], world.Local.Position[3] };
         for (std::size_t list = 0; list < objects.Triggers.size(); ++list)
         {
             const auto areas = objects.Triggers[list];
@@ -101,19 +45,24 @@ namespace multiplayer::campaign
                 // unit is still held. A gap in the path loses the earlier crossing.
                 // Test that second gate against its resident unit on the server.
                 const bool beyond = adjacent && area->Operation == AreaTrigger::Action::Activate;
-                if (key && (advance || beyond || area->Object.ID() != key))
-                    continue;
-                if (!advance && !beyond && (!active || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
+                const bool activate = active && !adjacent && area->Operation == AreaTrigger::Action::Activate;
+                if (!advance && !beyond && !activate && (!active || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
                     continue;
 
                 const Volume box(area->Inverse, area->Half);
                 if ((advance || beyond) && walker.Reached.Target && walker.Reached.Key == area->Object.ID() && box.Returned(end, walker.Reached.Direction))
                     walker.Reached = {};
-                if (!box.Near(start, end))
+                if (!box.Crosses(start, end, area->Minimum, actor.Height, area->PointOnly != 0))
                     continue;
+                if (activate)
+                {
+                    if (AreaTrigger::Unit(area) == world.Unit)
+                        walker.Activate = world.Unit;
+                    continue;
+                }
                 if (advance || beyond)
                 {
-                    if (walker.Reached.Target <= world.Unit && AreaTrigger::Crosses(area, point))
+                    if (walker.Reached.Target <= world.Unit)
                     {
                         const int next = AreaTrigger::Unit(area);
                         if (next == world.Unit + 1)
@@ -121,9 +70,9 @@ namespace multiplayer::campaign
                     }
                     continue;
                 }
-                if (AreaHistory::Shared(*area) && history.Test(area, point, world.Local))
+                if (AreaHistory::Shared(*area))
                 {
-                    area->Armed = 0;
+                    history.Fire(area, actor);
                     if (world.Transition || world.LoadState != UnitSlot::Ready)
                         return;
                 }
@@ -141,10 +90,11 @@ namespace multiplayer::campaign
         {
             if (const auto* owner = network.GetSample(0); owner && owner->Ready && owner->Level == local->Level)
                 history.CatchUp(objects, world, *owner);
-            if (world.Transition || world.LoadState != UnitSlot::Ready)
-                return;
+            return;
         }
-        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        if (room.Mode != Role::Host)
+            return;
+        for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
         {
             auto& walker = walkers[slot];
             const auto* partner = network.GetPlayer(slot);
@@ -168,8 +118,9 @@ namespace multiplayer::campaign
                 walker = { id, partner->Load, path->First, {} };
             if (walker.Next >= path->End)
                 continue;
-            if (!EnsurePoint())
-                return;
+            auto* actor = actors.Partner(slot);
+            if (!actor)
+                continue;
             while (walker.Next < path->End)
             {
                 const auto step = walker.Next++;
@@ -182,7 +133,7 @@ namespace multiplayer::campaign
                     walker.Reached = {};
                 if (!InWorld(end))
                     continue;
-                Sweep(objects, world, walker, continuous ? start : end, end);
+                Sweep(objects, world, walker, continuous ? start : end, end, *actor);
                 if (world.Transition || world.LoadState != UnitSlot::Ready)
                     return;
             }

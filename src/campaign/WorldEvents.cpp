@@ -11,7 +11,7 @@ namespace multiplayer::campaign
         injuries(service, events, supplies, characters, shots),
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles, injuries),
-        travel(service, events),
+        travel(service, characters),
         life(service, travel, events),
         outcome(service, events, life),
         scenery(service, events),
@@ -29,7 +29,6 @@ namespace multiplayer::campaign
     {
         objectives.Prepare(local);
         items.Prepare(local);
-        events.Prepare(local);
         projectiles.Prepare(local);
         scenery.Prepare(local);
         travel.Prepare(local);
@@ -88,11 +87,6 @@ namespace multiplayer::campaign
                     break;
                 case Operation::Impact:
                     projectiles.Confirm(event);
-                    break;
-                case Operation::Crossing:
-                    travel.Revisit(event, *world);
-                    if (world->Transition || game->Next || (game->MissionState.Flags & 3))
-                        return;
                     break;
                 case Operation::Objective:
                     objectives.Apply(event, *world);

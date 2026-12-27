@@ -25,14 +25,13 @@ namespace multiplayer::protocol
     /// One complete population including both headers fits the default UDP budget.
     inline constexpr std::size_t DatagramSize = HeaderSize + 8 + NPCSize * NPCCount;
     static_assert(DatagramSize >= BatchLimit && DatagramSize + foundry::network::PacketView::HeaderSize <= foundry::network::DatagramOptions{}.MaxPacketSize);
-    inline constexpr std::size_t MaxValue = 256;                 ///< Bytes per mod channel.
-    inline constexpr std::uint32_t FlowChannel = 0x574F4C46;     ///< FLOW, last host decision keyed by mission and generation.
-    inline constexpr std::uint32_t CrossingChannel = 0x43525353; ///< CRSS, optional one-shot area crossing format.
-    inline constexpr std::uint32_t GrenadeChannel = 0x47524E44;  ///< GRND, host grenade impact support.
-    inline constexpr std::uint32_t LoadoutChannel = 0x52414547;  ///< GEAR, weapons assigned to mission characters.
-    inline constexpr std::uint32_t PauseChannel = 0x53554150;    ///< PAUS, host pause keyed to the current attempt.
-    using Buffer = std::array<std::uint8_t, DatagramSize>;       ///< Reusable wire storage.
-    using Output = std::span<std::uint8_t>;                      ///< Writable packet region.
+    inline constexpr std::size_t MaxValue = 256;                ///< Bytes per mod channel.
+    inline constexpr std::uint32_t FlowChannel = 0x574F4C46;    ///< FLOW, last host decision keyed by mission and generation.
+    inline constexpr std::uint32_t GrenadeChannel = 0x47524E44; ///< GRND, host grenade impact support.
+    inline constexpr std::uint32_t LoadoutChannel = 0x52414547; ///< GEAR, weapons assigned to mission characters.
+    inline constexpr std::uint32_t PauseChannel = 0x53554150;   ///< PAUS, host pause keyed to the current attempt.
+    using Buffer = std::array<std::uint8_t, DatagramSize>;      ///< Reusable wire storage.
+    using Output = std::span<std::uint8_t>;                     ///< Writable packet region.
 
     /// The impact source occupies a route nibble. Two independent effect bits follow.
     struct ImpactFlags

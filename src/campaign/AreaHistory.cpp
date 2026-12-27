@@ -10,41 +10,47 @@ namespace multiplayer::campaign
     using namespace black;
     using protocol::AreaSequence;
 
-    AreaHistory::AreaHistory(API& service, Events& channel) noexcept :
-        network(service),
-        events(channel)
+    AreaHistory::AreaHistory(API& service) noexcept :
+        network(service)
     {
     }
 
     bool AreaHistory::Install(foundry::HookGroup& hooks)
     {
-        // AreaTrigger::Test reaches this virtual at 0x1C94AA for a script, never
-        // for an advance or activation volume. This includes partner sweeps.
-        return AreaTrigger::Methods && ScriptObject::FireLinks && hooks.HookFunction(AreaTrigger::Methods.Get()->FireLinks, [this](auto& original, GPointer<ScriptObject> object, GPointer<void> instigator)
+        // The guest may enter local visibility and streaming volumes. Shared links
+        // fire only when they appear in the server's ordered area history.
+        if (!AreaTrigger::Methods || !ScriptObject::FireLinks || !AreaTrigger::Test ||
+            !hooks.HookFunction(AreaTrigger::Test, [this](auto& original, GPointer<AreaTrigger> area, GPointer<std::array<float, 4>> point, GPointer<Character> player)
         {
-            if (object && object->Methods.Get() == AreaTrigger::Methods.Get())
+            const auto room = network.GetRoom();
+            // The simulation's streaming anchor never stands in for a human at a door.
+            if (room.IsDedicatedServer() && area && !area->Mode &&
+                (area->Operation != AreaTrigger::Action::Fire || Shared(*area)))
+                return false;
+            if (room.Mode == Role::Guest && room.Local < Capacity && area && !area->Mode &&
+                area->Operation == AreaTrigger::Action::Fire && Shared(*area))
+                return false;
+            return original(area, point, player);
+        }))
+            return false;
+        // The native host reaches this virtual for local entries at 0x1C94AA.
+        return hooks.HookFunction(AreaTrigger::Methods.Get()->FireLinks, [this](auto& original, GPointer<ScriptObject> object, GPointer<void> instigator)
+        {
+            if (object && object->Methods.Get() == AreaTrigger::Methods.Get() && network.GetRoom().Mode == Role::Host)
             {
                 const auto area = object.As<AreaTrigger>();
                 if (area->Armed && !area->Mode && area->Operation == AreaTrigger::Action::Fire)
-                {
-                    const auto role = network.GetRoom().Mode;
-                    if (role == Role::Host)
-                        Record(*area);
-                    else if (role == Role::Guest && !replaying)
-                        Report(*area);
-                }
+                    Record(*area);
             }
             original(object, instigator);
         }, Stdcall);
     }
 
-    bool AreaHistory::Test(GPointer<AreaTrigger> area, GPointer<std::array<float, 4>> end, Character& player)
+    void AreaHistory::Fire(GPointer<AreaTrigger> area, Character& actor)
     {
-        const bool previous = replaying;
-        replaying = true;
-        const bool fired = AreaTrigger::Test(area, end, GPointer<Character>::Of(&player));
-        replaying = previous;
-        return fired;
+        Record(*area);
+        area->Armed = 0;
+        ScriptObject::FireLinks(area.As<ScriptObject>(), GPointer<Character>::Of(&actor).As<void>());
     }
 
     bool AreaHistory::Shared(const AreaTrigger& area)
@@ -112,22 +118,6 @@ namespace multiplayer::campaign
                 if (index.Applied)
                     network.Publish(AreaSequence::Channel(index.Sequence.Unit), {});
         units = {};
-    }
-
-    void AreaHistory::Report(const AreaTrigger& area)
-    {
-        const auto* world = World::Get();
-        if (!world || !area.Object.ID() || !Shared(area))
-            return;
-        // A short crossing can lie entirely between two samples. Keep the
-        // endpoints that BLACK tested, even if a subsequent pose overwrites them.
-        const auto& body = world->Local;
-        Event event(Operation::Crossing);
-        event.Data[7] = world->Unit;
-        protocol::Write(event.Data, 10, area.Object.ID());
-        protocol::Write(event.Data, 18, Vector{ body.PreviousPosition[0], body.PreviousPosition[1], body.PreviousPosition[2] });
-        protocol::Write(event.Data, 30, Vector{ body.Position[0], body.Position[1], body.Position[2] });
-        events.Post(event);
     }
 
     void AreaHistory::Record(const AreaTrigger& area)

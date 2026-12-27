@@ -137,7 +137,7 @@ namespace
     void Retries()
     {
         for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow,
-                           Operation::Objective, Operation::Crossing, Operation::Impact, Operation::Item, Operation::Revive, Operation::Wound, Operation::Treat })
+                           Operation::Objective, Operation::Impact, Operation::Item, Operation::Revive, Operation::Wound, Operation::Treat })
         {
             Event event(kind);
             for (unsigned attempt = 0; attempt < 256; ++attempt)
@@ -158,7 +158,7 @@ namespace
         {
             const auto type = static_cast<Operation>(code);
             Event event(type);
-            const bool request = type == Operation::Treat || type == Operation::Item || type == Operation::Crossing ||
+            const bool request = type == Operation::Treat || type == Operation::Item ||
                                  type == Operation::Melee || type == Operation::Projectile;
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
@@ -172,7 +172,7 @@ namespace
                     RUNNER_CHECK(!event.Authorized(0, Unassigned));
                 }
                 event.Data[8] = 0;
-                const bool decision = type >= Operation::Death && type <= Operation::Wound && type != Operation::Crossing;
+                const bool decision = type >= Operation::Death && type <= Operation::Wound && code != 7;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);
             }
         }
@@ -211,35 +211,24 @@ namespace
         RUNNER_CHECK(!Contact::Touches(feet, { 4, -1.81f, -6, 1 }));
     }
 
-    /// Reject disconnected, stale or fabricated paths even when the endpoint names a real script.
+    /// Sweep both directions and keep the actor's stance independent of the local camera.
     void ScriptEvidence()
     {
-        using campaign::Volume;
-        Path path = {};
-        const Vector point = { -3, 1, 2 };
-        const Vector other = { 15, 1, 2 };
-        RUNNER_CHECK(!Volume::Observed(path, point, point));
-        path.First = 63;
-        path.End = 65;
-        path.Points[63] = point;
-        path.Points[0] = { -2.9f, 1, 2 };
-        RUNNER_CHECK(Volume::Observed(path, point, { -2.2f, 1, 2 }));
-        RUNNER_CHECK(!Volume::Observed(path, point, other));
-        RUNNER_CHECK(!Volume::Observed(path, other, point));
-        RUNNER_CHECK(!Volume::Observed(path, other, other));
-        path.Points[0] = other;
-        RUNNER_CHECK(!Volume::Observed(path, point, point));
-        RUNNER_CHECK(Volume::Observed(path, other, other));
-        for (unsigned index = 0; index < 8; ++index)
-            path.Points[index] = { -1.9f, 1, 2 };
-        path.End = 71;
-        RUNNER_CHECK(Volume::Observed(path, point, point));
-        path.End = 72;
-        RUNNER_CHECK(!Volume::Observed(path, point, point));
-        path.First = path.End;
-        RUNNER_CHECK(!Volume::Observed(path, path.Points[7], path.Points[7]));
-        path.First = 0;
-        RUNNER_CHECK(!Volume::Observed(path, point, point));
+        const std::array<std::array<float, 4>, 4> frame = { { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 0, 0, 1 } } };
+        const Vector minimum = { -.1f, .7f, -1.f };
+        const Vector maximum = { .1f, 1.f, 1.f };
+        const campaign::Volume box(frame, maximum);
+        const Vector a = { -1, 0, 0 };
+        const Vector b = { 1, 0, 0 };
+        RUNNER_CHECK(box.Crosses(a, b, minimum, 1.65f, false));
+        RUNNER_CHECK(box.Crosses(b, a, minimum, 1.65f, false));
+        RUNNER_CHECK(!box.Crosses(a, b, minimum, 1.2f, false));
+        RUNNER_CHECK(!box.Crosses(a, b, minimum, 1.65f, true));
+        RUNNER_CHECK(box.Crosses(a, {}, minimum, 1.65f, true));
+        RUNNER_CHECK(box.Crosses({}, {}, minimum, 1.65f, false));
+        RUNNER_CHECK(!box.Crosses(a, { 1, 0, 3 }, minimum, 1.65f, false));
+        RUNNER_CHECK(!box.Crosses(a, b, minimum, 0, false));
+        RUNNER_CHECK(!box.Crosses(a, b, minimum, std::numeric_limits<float>::quiet_NaN(), false));
     }
 
     /// Old unaddressed formats must never stand in for an active load.
@@ -260,7 +249,7 @@ namespace
         }
     }
 
-    const Suite Paths(BRUNNER_TEST_NAME, "script-evidence", ScriptEvidence);    ///< Bounded continuity across an observation ring.
+    const Suite Paths(BRUNNER_TEST_NAME, "script-evidence", ScriptEvidence);    ///< Actor height, endpoint and swept volume boundaries.
     const Suite Routes(BRUNNER_TEST_NAME, "world-authority", Authority);        ///< Every opcode, sender and claimed actor.
     const Suite Intel(BRUNNER_TEST_NAME, "objective-collectors", Collectors);   ///< Eligible remote contacts.
     const Suite Reach(BRUNNER_TEST_NAME, "objective-reach", PickupReach);       ///< Pickup contact volume.

@@ -2,7 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 
-#include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/API.hpp>
 #include <multiplayer/protocol/AreaSequence.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -17,19 +17,16 @@ namespace multiplayer::campaign
     {
     public:
         /// @param service Title-thread room shared with travel.
-        /// @param channel Ordered world actions for reporting guest crossings.
-        AreaHistory(API& service, Events& channel) noexcept;
+        explicit AreaHistory(API& service) noexcept;
         /// @param hooks Lifetime of the campaign hooks.
         /// @return Whether the area link dispatcher was bound.
         bool Install(foundry::HookGroup& hooks);
         /// @param area Armed type 11 one-shot area.
         /// @return Whether all its immediate links can follow a remote player.
         static bool Shared(const black::AreaTrigger& area);
-        /// @param area Shared volume reached during a remote sweep.
-        /// @param end Partner position in title memory.
-        /// @param player Local instigator used by BLACK.
-        /// @return Whether BLACK fired the volume.
-        bool Test(black::GPointer<black::AreaTrigger> area, black::GPointer<std::array<float, 4>> end, black::Character& player);
+        /// @param area Shared area touched by an authoritative movement step.
+        /// @param actor Server character that crossed it.
+        void Fire(black::GPointer<black::AreaTrigger> area, black::Character& actor);
         /// Drops local references and the previous host's running order.
         void Reset();
         /// @param objects Current script tables.
@@ -56,11 +53,7 @@ namespace multiplayer::campaign
 
         /// @param area One-shot script about to invoke its links on the host.
         void Record(const black::AreaTrigger& area);
-        /// @param area Local one-shot trigger touched by this guest.
-        void Report(const black::AreaTrigger& area);
         API& network;                    ///< Campaign transport.
-        Events& events;                  ///< Guest requests to the host.
-        bool replaying = false;          ///< Prevent a simulated partner step from becoming a local crossing.
         std::array<Index, 2> units = {}; ///< Retained only for the current mission.
     };
 }

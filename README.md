@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.6 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.7 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -191,6 +191,8 @@ The [protocol](include/multiplayer/protocol) carries movement, arm poses and pop
 The server checks travel against elapsed time and the last accepted position. It can correct a rejected move, authorize a single placement or accept a regroup near a living teammate. This limits sudden jumps. It does not simulate client input or check the complete collision path.
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges kits against the shared inventory and marks a lethal hit before accepting another pose. A guest can still take local damage from falling objects or crushing, leaving them below that health ceiling.
+
+The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests.
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 

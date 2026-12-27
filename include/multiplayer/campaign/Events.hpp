@@ -15,8 +15,7 @@ namespace multiplayer::campaign
         Melee,      ///< Strike against an enemy or another player.
         Flow,       ///< Mission outcome.
         Objective,  ///< Secondary objective collected.
-        Crossing,   ///< Guest step through a shared one-shot area.
-        Impact,     ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
+        Impact = 8, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
         Item,       ///< Host-arbitrated pickup and drop requests.
         Revive,     ///< Server grants one recovery to a downed player.
         Wound,      ///< Server health ceiling and confirmed bullet damage for one guest.
@@ -77,10 +76,6 @@ namespace multiplayer::campaign
         /// @param service Session used by the campaign.
         explicit Events(API& service);
 
-        /// Retain the last confirmed host load while samples are missing.
-        /// @param local Latest mission sample after baseline preparation.
-        void Prepare(const Player& local);
-
         /// @param event Completed payload.
         /// @param relay Keeps the original actor on an accepted guest request.
         void Post(Event event, bool relay = false);
@@ -97,11 +92,6 @@ namespace multiplayer::campaign
         bool Take(std::uint8_t source, const Player& local, Event& event);
 
     private:
-        API& network;                  ///< Room and peer queues.
-        std::uint32_t participant = 0; ///< Session advertising shared area support.
-        std::uint8_t load = 0;         ///< Local generation paired with the host's.
-        std::uint8_t hostLoad = 0;     ///< Host generation for durable guest actions.
-        bool attached = false;         ///< Both loads were active in the same level.
-        bool crossings = false;        ///< Host understands crossing records.
+        API& network; ///< Room and peer queues.
     };
 }

@@ -16,8 +16,12 @@ namespace multiplayer::campaign
 
         /// @param start Previous feet.
         /// @param end Current feet.
-        /// @return True when the segment could touch the area. BLACK does the exact sweep.
-        bool Near(const Vector& start, const Vector& end) const noexcept;
+        /// @param minimum Lower extents in the local frame.
+        /// @param height Current height of the actor.
+        /// @param pointOnly This area tests the final position even during a step.
+        /// @return True when this actor's centre intersects the local box.
+        /// @note USA 0x1C92E6 transforms each endpoint before lifting its local Y by half the height.
+        bool Crosses(const Vector& start, const Vector& end, const Vector& minimum, float height, bool pointOnly) const noexcept;
 
         /// @param start Previous feet.
         /// @param end Current feet.
@@ -43,12 +47,6 @@ namespace multiplayer::campaign
         /// @param next Sequence of the first position the walker has yet to consume.
         /// @return True if the last swept position is still connected to the current one.
         static bool Continues(const Path& path, std::uint64_t next) noexcept;
-
-        /// @param path Recent positions accepted by the server in this unit.
-        /// @param start Reported beginning of a short step.
-        /// @param end Reported end of that step.
-        /// @return Whether the entire step is near one of the last eight consecutive observations.
-        static bool Observed(const Path& path, const Vector& start, const Vector& end) noexcept;
 
     private:
         /// @param point World position.

@@ -52,16 +52,17 @@ namespace multiplayer::campaign
         }
     }
 
-    Travel::Travel(API& service, Events& channel) :
-        history(service, channel),
-        network(service)
+    Travel::Travel(API& service, const Actors& players) :
+        history(service),
+        network(service),
+        actors(players)
     {
     }
 
     bool Travel::Install(foundry::HookGroup& hooks)
     {
         if (!MissionObjects::Current || !MissionObjects::Update || !AreaTrigger::Methods || !AreaTrigger::Unit ||
-            !AreaTrigger::Crosses || !AreaTrigger::Test || !SceneAction::Type31 || !SceneAction::Type32 ||
+            !SceneAction::Type31 || !SceneAction::Type32 ||
             !World::ActivateNext || !World::Advance || !Game::ResumeStreaming || !history.Install(hooks))
             return false;
         hooks.HookFunction(MissionObjects::Update, [this](auto& original, GPointer<MissionObjects> objects, float seconds, GPointer<void> actor)
@@ -111,9 +112,9 @@ namespace multiplayer::campaign
             const auto* peer = network.GetSample(slot);
             // A position expires long before the session removes a silent peer.
             // Unloading the old buffer on that gap cannot be undone on reconnect.
-            if (!peer)
+            if (!peer || !peer->Ready || peer->Level != world.Level)
                 return true;
-            if (!peer->Ready || peer->Level != world.Level || peer->Down)
+            if (peer->Down)
                 continue;
             if (peer->Joining || peer->Unit != world.Unit)
                 return true;
@@ -241,15 +242,23 @@ namespace multiplayer::campaign
             const auto* peer = network.GetSample(slot);
             if (!peer || slot == room.Local || !peer->Ready || peer->Level != local.Level || peer->Joining)
                 continue;
-            if (room.Mode == Role::Host && local.Down && !peer->Down && peer->Unit == local.Unit)
+            if (room.Mode == Role::Host && (local.Down || room.IsDedicatedServer()) && !peer->Down && peer->Unit == local.Unit)
                 escort = true;
-            if (peer->Unit == local.Unit && peer->NextActive)
-                activate = true;
+            if (peer->Unit == local.Unit)
+            {
+                if (room.Mode == Role::Host)
+                {
+                    const auto& walker = walkers[slot];
+                    if (walker.Participant == network.GetParticipant(slot) && walker.Load == peer->Load && walker.Activate == local.Unit)
+                        activate = true;
+                }
+                else if (!slot && peer->NextActive)
+                    activate = true;
+            }
             if (slot == 0 && peer->Unit > local.Unit && peer->Unit <= world->Definition->UnitCount)
                 follow = true;
         }
-        // The downed host cannot walk to the gate. The same recorded crossings
-        // used for a living host must cover every remaining player.
+        // A dedicated simulation and a downed host both follow the living squad.
         if (escort && !Waiting(*world))
             follow = true;
         auto* next = Next(*world);

@@ -20,7 +20,6 @@ namespace multiplayer::campaign
         case Operation::Wound:
         case Operation::Treat:
         case Operation::Revive:
-        case Operation::Crossing:
         case Operation::Impact:
             Data[9] = load;
             break;
@@ -53,7 +52,6 @@ namespace multiplayer::campaign
         case Operation::Wound:
         case Operation::Treat:
         case Operation::Revive:
-        case Operation::Crossing:
         case Operation::Impact:
             return Data[9] == load;
         case Operation::Objective:
@@ -81,7 +79,6 @@ namespace multiplayer::campaign
             {
             case Operation::Item:
             case Operation::Treat:
-            case Operation::Crossing:
             case Operation::Melee:
             case Operation::Projectile:
                 return true;
@@ -92,7 +89,7 @@ namespace multiplayer::campaign
         // The server preserves a guest's slot when it forwards an accepted action.
         if (Type() == Operation::Revive || Type() == Operation::Wound)
             return !Actor();
-        return Type() >= Operation::Death && Type() <= Operation::Item && Type() != Operation::Crossing;
+        return Type() >= Operation::Death && Type() <= Operation::Item && Data[4] != 7;
     }
 
     std::uint8_t Event::Actor() const noexcept

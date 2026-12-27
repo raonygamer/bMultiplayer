@@ -248,7 +248,7 @@ namespace multiplayer::session
         std::array<Participant, Capacity> peers = {}; ///< Indexed by room slot.
         std::optional<Vector> correction;             ///< Pending correction for this local frame.
         std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
-        std::array<Value, 8> values = {};             ///< Two resident script histories and six campaign controls.
+        std::array<Value, 7> values = {};             ///< Two resident script histories and five campaign controls.
         SeatMask rosterPending = 0;                   ///< Send on admission, departure and backpressure only.
         protocol::Buffer outgoing;                    ///< Scratch packet reused for each send.
     };
