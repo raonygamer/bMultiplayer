@@ -960,7 +960,7 @@ namespace
         death.Data[9] = 2;
         death.Data[19] = 0x20;
         death.Data[20] = Event::Hit;
-        REQUIRE(death.Targets(33));
+        REQUIRE(!death.Targets(33));
         REQUIRE(death.GetGeneration() == 0);
         death.SetGeneration(31);
         for (std::uint8_t slot = 1; slot < Capacity; ++slot)

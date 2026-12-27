@@ -19,6 +19,28 @@ namespace multiplayer::protocol
             return true;
         }
 
+        /// @param body Complete state payload before any receiver state is changed.
+        /// @return Whether the pose can safely enter animation and spatial queries.
+        bool ValidPose(Bytes body) noexcept
+        {
+            if (body[64] > 1 || body[70] > 1 || body[72] > 1 || body[73] > 1 || body[74] > 3 ||
+                body[76] > 2 || body[77] > 1 || body[78] > 1 || body[79] > 1)
+                return false;
+            if ((body[64] && !body[73]) || (body[73] && (!body[72] || !body[69])) ||
+                (body[71] && (!body[73] || body[71] != body[69] + 1)) || std::popcount(unsigned(body[68] & Player::Action)) > 1)
+                return false;
+            // Positive range checks also reject NaNs and infinities. Keep a small
+            // tolerance for the title's single-precision camera normalization.
+            for (std::size_t offset = 87; offset < 159; offset += sizeof(float))
+            {
+                const float limit = offset >= 123 && offset < 147 ? 32768.f : 1.001f;
+                if (!(std::abs(Read<float>(body, offset)) <= limit))
+                    return false;
+            }
+            const float speed = Read<float>(body, 159);
+            return speed >= 0 && speed <= 6.5f && std::abs(Read<float>(body, 163)) <= 180.001f && std::abs(Read<float>(body, 167)) <= 90.001f;
+        }
+
         /// @param type Message kind.
         /// @param body Remaining datagram after the routing header.
         /// @return Whether lengths, record boundaries and counts agree.
@@ -124,10 +146,7 @@ namespace multiplayer::protocol
 
     bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept
     {
-        if (body.size() != StateSize || body[64] > 1 || body[72] > 1 || body[73] > 1 || body[76] > 2 || body[77] > 1 || body[78] > 1 || body[79] > 1 || !IsFinite(body, 87, 21))
-            return false;
-        const float speed = Read<float>(body, 159);
-        if (speed < 0 || speed > 15)
+        if (body.size() != StateSize || !ValidPose(body))
             return false;
         auto* bytes = reinterpret_cast<std::uint8_t*>(&player);
         std::memcpy(bytes, body.data(), 81);
