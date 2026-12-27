@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/Export.hpp>
+#include <multiplayer/protocol/Action.hpp>
 
 #include <array>
 #include <cstdint>
@@ -245,6 +246,20 @@ namespace multiplayer
         /// @param slot Remote seat.
         /// @return Current server placement serial, zero before the host selects a spawn or on a guest.
         virtual std::uint32_t GetPlacement(std::uint8_t slot) const noexcept = 0;
+
+        /// @param slot Remote seat.
+        /// @return Current accepted input on the server, null for stale or inhibited controls.
+        virtual const protocol::Controls* GetControls(std::uint8_t slot) const noexcept = 0;
+
+        /// @param action Button pressed on this guest.
+        /// @param weapon One-based equipped weapon for a trigger or reload, zero for other buttons.
+        /// @return Whether this input went to the server.
+        virtual bool RequestAction(protocol::Action action, std::uint8_t weapon = 0) = 0;
+
+        /// @param slot Remote seat.
+        /// @param action Button to consume once on the server.
+        /// @return Whether there is a recent edge for this exact body and equipped weapon.
+        virtual bool TakeAction(std::uint8_t slot, protocol::Action action) noexcept = 0;
 
         /// Suppress actions immediately after a server-observed fatal hit.
         /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.

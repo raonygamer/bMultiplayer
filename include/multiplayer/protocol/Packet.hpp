@@ -65,6 +65,7 @@ namespace multiplayer::protocol
         Order,      ///< Restricted action under the current grant.
         Controls,   ///< Pad input and acknowledgements from a guest.
         Name,       ///< One reliable callsign per connection.
+        Press,      ///< Guest button edge on the reliable connection.
         Count,      ///< Number of registered types.
     };
 
@@ -180,6 +181,7 @@ namespace multiplayer::protocol
             "multiplayer:order",
             "multiplayer:controls",
             "multiplayer:name",
+            "multiplayer:press",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 

@@ -95,7 +95,11 @@ namespace multiplayer::session
 
         /// @param slot Admitted guest.
         /// @return Current accepted input on the server, null for stale or inhibited controls.
-        const protocol::Controls* GetControls(std::uint8_t slot) const noexcept;
+        const protocol::Controls* GetControls(std::uint8_t slot) const noexcept override;
+        /// @copydoc API::RequestAction
+        bool RequestAction(protocol::Action action, std::uint8_t weapon = 0) override;
+        /// @copydoc API::TakeAction
+        bool TakeAction(std::uint8_t slot, protocol::Action action) noexcept override;
 
         /// @param slot Admitted guest.
         /// @return Whether the server still needs to choose a spawn point.
@@ -125,31 +129,41 @@ namespace multiplayer::session
     private:
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
+        /// At most one unconsumed edge per control. Bursts cannot build up a backlog.
+        struct Edge
+        {
+            std::uint64_t Received = 0; ///< Arrival on the server's monotonic clock.
+            protocol::Press Input = {}; ///< Invalid sentinel until a button is pressed.
+        };
+
         /// One occupied room slot.
         struct Participant
         {
-            std::optional<net::Connection> Link; ///< Only for a direct connection.
-            std::uint64_t Window = 0;            ///< Packet accounting interval.
-            unsigned Frames = 0;                 ///< Accepted packets in this interval.
-            std::uint32_t ID = 0;                ///< Zero for a free slot.
-            std::uint32_t Serial = 0;            ///< Most recent player state.
-            std::uint64_t Heard = 0;             ///< Last accepted traffic.
-            std::uint64_t Sampled = 0;           ///< Arrival of last pose.
-            Path Steps = {};                     ///< Positions still available to consumers.
-            Player Pose = {};                    ///< Latest participant sample.
-            protocol::Input Command = {};        ///< Latest accepted pad intent.
-            std::uint32_t Placement = 0;         ///< Serial of the last server relocation.
-            std::uint32_t Helper = 0;            ///< Approved rescuer's participant identity.
-            std::uint8_t Rescue = Unassigned;    ///< Approved rescuer's seat.
-            bool ReadyToSpawn = false;           ///< Observed the current mission baseline.
-            bool PoseChanged = false;            ///< Unpublished player sample accepted by the server.
-            bool ArmsChanged = false;            ///< Unpublished animation sample accepted by the server.
-            bool Sample = false;                 ///< A state has arrived.
-            bool Operator = false;               ///< Console grant scoped to this incarnation.
-            bool Notify = false;                 ///< This seat needs updated controls.
-            std::uint32_t Revision = 1;          ///< Reject actions issued before changes of authority.
-            std::uint32_t LastOrder = 0;         ///< Sequence of the last accepted request.
-            std::optional<Order> Request;        ///< One pending decision, erased on revocation or disconnect.
+            std::optional<net::Connection> Link;                                           ///< Only for a direct connection.
+            std::uint64_t Window = 0;                                                      ///< Packet accounting interval.
+            unsigned Frames = 0;                                                           ///< Accepted packets in this interval.
+            std::uint32_t ID = 0;                                                          ///< Zero for a free slot.
+            std::uint32_t Serial = 0;                                                      ///< Most recent player state.
+            std::uint64_t Heard = 0;                                                       ///< Last accepted traffic.
+            std::uint64_t Sampled = 0;                                                     ///< Arrival of last pose.
+            Path Steps = {};                                                               ///< Positions still available to consumers.
+            Player Pose = {};                                                              ///< Latest participant sample.
+            std::array<Edge, static_cast<unsigned>(protocol::Action::Count)> Buttons = {}; ///< Edges accepted for this body.
+            std::uint32_t LastPress = 0;                                                   ///< Reliable input serial, independent of UDP controls.
+            bool Pressed = false;                                                          ///< Includes a valid serial of zero after wrap.
+            protocol::Input Command = {};                                                  ///< Latest accepted pad intent.
+            std::uint32_t Placement = 0;                                                   ///< Serial of the last server relocation.
+            std::uint32_t Helper = 0;                                                      ///< Approved rescuer's participant identity.
+            std::uint8_t Rescue = Unassigned;                                              ///< Approved rescuer's seat.
+            bool ReadyToSpawn = false;                                                     ///< Observed the current mission baseline.
+            bool PoseChanged = false;                                                      ///< Unpublished player sample accepted by the server.
+            bool ArmsChanged = false;                                                      ///< Unpublished animation sample accepted by the server.
+            bool Sample = false;                                                           ///< A state has arrived.
+            bool Operator = false;                                                         ///< Console grant scoped to this incarnation.
+            bool Notify = false;                                                           ///< This seat needs updated controls.
+            std::uint32_t Revision = 1;                                                    ///< Reject actions issued before changes of authority.
+            std::uint32_t LastOrder = 0;                                                   ///< Sequence of the last accepted request.
+            std::optional<Order> Request;                                                  ///< One pending decision, erased on revocation or disconnect.
         };
 
         /// Small host-authoritative replication channel.
@@ -213,6 +227,11 @@ namespace multiplayer::session
         bool Transmit(std::uint8_t index, protocol::Kind type, std::size_t size);
         /// Publishes accepted peer poses once per tick, without forwarding their private receipts.
         void ReplicatePeers();
+
+        /// @param slot Admitted sender.
+        /// @param serial Ordered input serial.
+        /// @param press Syntactically valid input edge.
+        void AcceptPress(std::uint8_t slot, std::uint32_t serial, const protocol::Press& press) noexcept;
         /// @param slot Recipient of the simulation result.
         void SendFeedback(std::uint8_t slot);
         /// Sample the input and receipts for route zero.

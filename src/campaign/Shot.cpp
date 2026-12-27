@@ -5,20 +5,22 @@
 
 namespace multiplayer::campaign
 {
+    bool FireCadence::Ready(std::uint32_t participant, std::uint64_t now) const noexcept
+    {
+        return participant && (owner != participant || static_cast<double>(now) >= next);
+    }
+
     bool FireCadence::Accept(std::uint32_t participant, std::uint64_t now, float interval) noexcept
     {
-        if (!participant || !std::isfinite(interval) || interval < 0)
+        if (!Ready(participant, now) || !std::isfinite(interval) || interval < 0)
             return false;
-        if (owner != participant)
-        {
-            owner = participant;
-            next = 0;
-        }
-        const double period = std::max(20., 1000. * interval);
+        const double period = std::max(20., std::round(1000000. * interval) * .001);
         const double time = static_cast<double>(now);
-        if (next > time + std::min(period, 120.) + 1.)
-            return false;
-        next = std::max(time, next) + period;
+        // Keep the scheduled phase across frame quantization. Never bank enough
+        // time for another shot on this tick, even after a long stall.
+        const double carry = owner == participant && time - next < std::min(34., period * .5) ? time - next : 0.;
+        next = time - carry + period;
+        owner = participant;
         return true;
     }
 
@@ -28,6 +30,47 @@ namespace multiplayer::campaign
         Range = std::min(Range, range);
         Flags = (Flags & 2) | suppressed;
         Mode = (Mode & 1) | (mode == 4 ? 2 : 0);
+    }
+
+    bool Shot::Scatter(const Player& player, unsigned count, float spread, std::minstd_rand& random) noexcept
+    {
+        Count = 0;
+        const auto& view = player.View;
+        if (!count || count > Pellets.size() || !(spread >= 0 && spread <= 1))
+            return false;
+        for (const float value : view[3])
+            if (!(std::abs(value) < 32768.f))
+                return false;
+        const auto offset = [&]
+        {
+            if (!spread)
+                return 0.f;
+            const auto r = std::generate_canonical<float, 24>(random);
+            return (r * r - .5f) * spread;
+        };
+        for (unsigned i = 0; i < count; ++i)
+        {
+            auto& pellet = Pellets[i];
+            const float x = offset();
+            const float y = offset();
+            float square = 0;
+            for (unsigned axis = 0; axis < 3; ++axis)
+            {
+                const float lane = view[2][axis] + x * view[0][axis] + y * view[1][axis];
+                square += lane * lane;
+                pellet.Origin[axis] = view[3][axis];
+                pellet.Direction[axis] = lane;
+            }
+            if (!(square > .5f && square < 2.f))
+                return false;
+            const float inverse = 1.f / std::sqrt(square);
+            for (unsigned axis = 0; axis < 3; ++axis)
+                pellet.Direction[axis] *= inverse;
+            pellet.Origin[3] = 1;
+            pellet.Direction[3] = 0;
+        }
+        Count = static_cast<std::uint8_t>(count);
+        return true;
     }
 
     bool Shot::Matches(std::size_t length, const Player& player, const Player& local) const noexcept

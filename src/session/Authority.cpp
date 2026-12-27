@@ -22,6 +22,7 @@ namespace multiplayer::session
             peer.Pose = {};
             peer.Pose.Name = name;
             peer.Command = {};
+            peer.Buttons = {};
             peer.Placement = peer.Helper = 0;
             peer.Rescue = Unassigned;
             peer.ReadyToSpawn = false;
@@ -39,6 +40,7 @@ namespace multiplayer::session
             return;
         peer.Helper = 0;
         peer.Rescue = Unassigned;
+        peer.Buttons = {};
         peer.Pose.Down = 1;
         peer.Pose.Playing = 0;
         peer.Pose.Weapon = 0;
@@ -97,6 +99,7 @@ namespace multiplayer::session
         peer.Helper = 0;
         peer.Rescue = Unassigned;
         peer.ReadyToSpawn = false;
+        peer.Buttons = {};
         peer.Pose.Playing = peer.Pose.Down = peer.Pose.Joining = 0;
         peer.Pose.Stance = Player::ImpactReports;
         peer.Pose.Feet = point;

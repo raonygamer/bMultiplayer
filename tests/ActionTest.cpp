@@ -5,6 +5,7 @@
 #include <foundry/black/ResourceKey.hpp>
 #include <runner/tests/Suite.hpp>
 
+#include <cmath>
 #include <limits>
 
 namespace
@@ -129,8 +130,8 @@ namespace
         FireCadence cadence;
         RUNNER_CHECK(!cadence.Accept(0, 300, .1f));
         RUNNER_CHECK(cadence.Accept(18, 300, .1f));
-        RUNNER_CHECK(cadence.Accept(18, 300, .1f));
-        for (unsigned time = 300; time < 399; ++time)
+        RUNNER_CHECK(!cadence.Accept(18, 300, .1f));
+        for (unsigned time = 300; time < 400; ++time)
         {
             RUNNER_CHECK(!cadence.Accept(18, time, .01f));
             RUNNER_CHECK(!cadence.Accept(0, time, .1f));
@@ -139,12 +140,14 @@ namespace
         }
         RUNNER_CHECK(cadence.Accept(18, 400, .1f));
         RUNNER_CHECK(cadence.Accept(19, 400, .1f));
-        RUNNER_CHECK(cadence.Accept(19, 400, .1f));
+        RUNNER_CHECK(!cadence.Accept(19, 400, .01f));
         RUNNER_CHECK(!cadence.Accept(19, 400, .1f));
         unsigned accepted = 0;
         for (unsigned time = 1000; time < 11000; ++time)
             accepted += cadence.Accept(19, time, .08f);
-        RUNNER_CHECK(accepted >= 125 && accepted <= 127);
+        RUNNER_CHECK(accepted == 125);
+        RUNNER_CHECK(cadence.Accept(19, 40000, .1f));
+        RUNNER_CHECK(!cadence.Accept(19, 40000, .1f));
     }
 
     /// Client-supplied flight speed, maximum reach, fire type and suppressor cannot override the server.
@@ -167,6 +170,40 @@ namespace
                     shot.SetBallistics(pool, mode, 200, suppressed);
                     RUNNER_CHECK(shot.Range == 150);
                 }
+    }
+
+    /// The server generates every ray from a single eye and rejects unusable bases.
+    void Spread()
+    {
+        std::minstd_rand random(7);
+        Player player = {};
+        player.View[0] = { 0, 0, -1 };
+        player.View[1] = { 0, 1, 0 };
+        player.View[2] = { 1, 0, 0 };
+        player.View[3] = { 10, 1.45f, -5 };
+        Shot shot = {};
+        RUNNER_CHECK(shot.Scatter(player, 1, 0, random));
+        const auto first = shot.Pellets[0];
+        RUNNER_CHECK(first.Direction[0] == 1 && first.Direction[1] == 0 && first.Direction[2] == 0 && first.Direction[3] == 0);
+        for (unsigned n = 1; n <= 16; ++n)
+        {
+            RUNNER_CHECK(shot.Scatter(player, n, .16f, random));
+            RUNNER_CHECK(shot.Count == n);
+            for (unsigned i = 0; i < n; ++i)
+            {
+                const auto& pellet = shot.Pellets[i];
+                RUNNER_CHECK(pellet.Origin == first.Origin && pellet.Origin[3] == 1);
+                const auto& ray = pellet.Direction;
+                RUNNER_CHECK(ray[0] > .99f && ray != first.Direction);
+                RUNNER_CHECK(std::abs(ray[1]) <= .08f && std::abs(ray[2]) <= .08f);
+                RUNNER_CHECK(std::abs(std::hypot(ray[0], ray[1], ray[2]) - 1.f) < .00001f);
+            }
+        }
+        RUNNER_CHECK(!shot.Scatter(player, 0, .2f, random));
+        RUNNER_CHECK(!shot.Scatter(player, 17, .2f, random));
+        RUNNER_CHECK(!shot.Scatter(player, 2, std::numeric_limits<float>::quiet_NaN(), random));
+        player.View[2] = {};
+        RUNNER_CHECK(!shot.Scatter(player, 1, 0, random) && !shot.Count);
     }
 
     /// A full packet cannot contain multiple origins, opposing directions, invalid lanes or undefined flags.
@@ -207,6 +244,7 @@ namespace
 
     const Suite FlightRules(BRUNNER_TEST_NAME, "server-ballistics", Ballistics); ///< Stock bullet configuration.
     const Suite Rate(BRUNNER_TEST_NAME, "sustained-fire", Sustained);            ///< Long-run rate limit and slot reuse.
+    const Suite Rays(BRUNNER_TEST_NAME, "server-spread", Spread);                ///< Server-generated muzzle rays.
     const Suite Buckshot(BRUNNER_TEST_NAME, "pellet-cones", Pellets);            ///< Inconsistent trigger pulls.
     const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);               ///< Launch transforms.
     const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);               ///< Slot reuse.

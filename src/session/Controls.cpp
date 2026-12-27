@@ -32,6 +32,55 @@ namespace multiplayer::session
         return &input.Pad;
     }
 
+    bool Session::RequestAction(Action action, std::uint8_t weapon)
+    {
+        if (room.Mode != Role::Guest || room.Local >= Capacity || (controls.Buttons & Controls::Menu))
+            return false;
+        const auto& local = peers[room.Local].Pose;
+        const Press press{ attempt, prediction.GetPlacement(), local.Unit, action, weapon };
+        if (!local.Ready || !local.Playing || local.Joining || local.Down || !press.Valid())
+            return false;
+        Write(outgoing, 0, press);
+        return Transmit(0, Kind::Press, sizeof(press));
+    }
+
+    void Session::AcceptPress(std::uint8_t slot, std::uint32_t serial, const Press& press) noexcept
+    {
+        auto& peer = peers[slot];
+        if (peer.Pressed && !IsNewer(serial, peer.LastPress))
+            return;
+        peer.LastPress = serial;
+        peer.Pressed = true;
+        const auto* pad = GetControls(slot);
+        if (!pad || (pad->Buttons & Controls::Menu) || !peers[0].Pose.Playing ||
+            press.Attempt != attempt || press.Placement != peer.Placement || press.Unit != peer.Pose.Unit)
+            return;
+        peer.Buttons[static_cast<unsigned>(press.Key)] = { now, press };
+    }
+
+    bool Session::TakeAction(std::uint8_t slot, Action action) noexcept
+    {
+        if (slot >= Capacity || action >= Action::Count)
+            return false;
+        auto& peer = peers[slot];
+        auto& edge = peer.Buttons[static_cast<unsigned>(action)];
+        const auto& press = edge.Input;
+        if (press.Key != action)
+            return false;
+        const auto* pad = GetControls(slot);
+        if (!pad || (pad->Buttons & Controls::Menu) || !peer.Pose.Playing || !peers[0].Pose.Playing ||
+            now - edge.Received > HoldTime || press.Attempt != attempt || press.Placement != peer.Placement || press.Unit != peer.Pose.Unit)
+        {
+            edge = {};
+            return false;
+        }
+        // The corresponding weapon selection datagram can arrive after TCP.
+        if (press.Weapon && (press.Weapon != pad->Weapon || press.Weapon != peer.Pose.Weapon))
+            return false;
+        edge = {};
+        return true;
+    }
+
     void Session::SendControls()
     {
         if (!sentName)
@@ -118,6 +167,8 @@ namespace multiplayer::session
             return;
         peer.Sampled = now;
         peer.Command = input;
+        if (input.Pad.Buttons & Controls::Menu)
+            peer.Buttons = {};
         if (!peer.Placement && channel.Mission.Confirmed(channel.Remote))
             peer.ReadyToSpawn = true;
     }

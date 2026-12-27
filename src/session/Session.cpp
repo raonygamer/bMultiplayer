@@ -158,7 +158,7 @@ namespace multiplayer::session
     {
         if (slot >= Capacity || slot == room.Local || !peers[slot].ID)
             return false;
-        if (room.Mode == Role::Guest && slot)
+        if (room.Mode == Role::Guest && (slot || stream == Stream::Shots))
             return false;
         if (stream == Stream::Mission || stream == Stream::NPC)
         {

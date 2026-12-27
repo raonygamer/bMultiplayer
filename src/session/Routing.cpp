@@ -31,6 +31,9 @@ namespace multiplayer::session
             std::copy(body.begin(), body.end(), peer.Pose.Name.begin());
             peer.PoseChanged = true;
             break;
+        case Kind::Press:
+            AcceptPress(source, header.Sequence, Read<Press>(body, 0));
+            break;
         case Kind::Controls:
             AcceptControls(source, header.Sequence, Read<Input>(body, 0));
             break;
@@ -198,6 +201,7 @@ namespace multiplayer::session
                     // A streaming handoff preserves every body and inventory.
                     for (auto& peer : peers)
                     {
+                        peer.Buttons = {};
                         peer.Steps.First = peer.Steps.End;
                         if (peer.Pose.Ready)
                             peer.Pose.Unit = sample.Unit;

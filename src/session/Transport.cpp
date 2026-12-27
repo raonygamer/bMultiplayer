@@ -125,7 +125,7 @@ namespace multiplayer::session
             return;
         if (room.Mode == Role::Host)
         {
-            if (type != Kind::Controls && type != Kind::Name && type != Kind::Arms && type != Kind::Shots &&
+            if (type != Kind::Controls && type != Kind::Name && type != Kind::Arms && type != Kind::Press &&
                 type != Kind::World && !(type == Kind::Order && room.IsDedicatedServer()))
                 return;
             auto& sender = peers[source];
@@ -140,7 +140,7 @@ namespace multiplayer::session
                 return;
             ++sender.Frames;
         }
-        else if (target != room.Local || type == Kind::Controls || type == Kind::Name || type == Kind::Order || (source && type != Kind::State && type != Kind::Arms))
+        else if (target != room.Local || type == Kind::Controls || type == Kind::Press || type == Kind::Name || type == Kind::Order || (source && type != Kind::State && type != Kind::Arms))
             return;
         Apply(header, body);
     }

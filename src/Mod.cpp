@@ -195,7 +195,7 @@ namespace multiplayer
                     lobby.Update();
                 simulation.Update(local, now);
                 Characters.Update(local, now, sample);
-                Shots.Update(local, now);
+                Shots.Update(local);
                 Effects.Update(local, now);
                 if (mode == Role::Guest)
                 {

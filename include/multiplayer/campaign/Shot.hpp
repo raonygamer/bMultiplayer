@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <multiplayer/API.hpp>
+#include <random>
 
 namespace multiplayer::campaign
 {
@@ -14,10 +15,15 @@ namespace multiplayer::campaign
         std::array<float, 4> Direction; ///< Unit ray.
     };
 
-    /// Per-shooter server clock. Admit one delayed shot alongside the next scheduled shot.
+    /// Per-shooter simulation clock. Idle time cannot accumulate a burst.
     class MULTIPLAYER_API FireCadence
     {
     public:
+        /// @param participant Current owner assigned by the server.
+        /// @param now Server simulation time in milliseconds.
+        /// @return Whether an edge can be consumed on this step.
+        bool Ready(std::uint32_t participant, std::uint64_t now) const noexcept;
+
         /// @param participant Current owner assigned by the server.
         /// @param now Monotonic server time in milliseconds.
         /// @param interval Seconds between shots from the server weapon database.
@@ -52,6 +58,14 @@ namespace multiplayer::campaign
         /// @param suppressed Suppressor validated by the authority.
         /// @note BLACK selects speed from AmmoKind at 0x1DC052 and the second launch bit at 0x1DBDAB.
         void SetBallistics(unsigned pool, unsigned mode, float range, bool suppressed) noexcept;
+
+        /// @param player Authoritative eye and orthonormal aim frame.
+        /// @param count Server weapon's pellet count.
+        /// @param spread Current cone width, including heat.
+        /// @param random Server-owned spread generator.
+        /// @return Whether all rays could be built from this frame.
+        /// @note USA 0x1CF0A9–0x1CF29E offsets each transverse axis by an independent squared draw.
+        bool Scatter(const Player& player, unsigned count, float spread, std::minstd_rand& random) noexcept;
 
         /// @param length Received byte count.
         /// @param player Most recent shooter sample.

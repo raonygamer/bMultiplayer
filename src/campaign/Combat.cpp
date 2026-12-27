@@ -4,9 +4,11 @@
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
+#include <foundry/black/ResourceKey.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 #include <multiplayer/campaign/Combat.hpp>
+#include <multiplayer/protocol/Control.hpp>
 
 namespace multiplayer::campaign
 {
@@ -39,7 +41,8 @@ namespace multiplayer::campaign
     Combat::Combat(API& service, Actors& characters, Armory& supplies) :
         network(service),
         actors(characters),
-        armory(supplies)
+        armory(supplies),
+        spread(std::random_device{}())
     {
     }
 
@@ -104,8 +107,7 @@ namespace multiplayer::campaign
                 return;
             if (auto* partner = actors.Partner(source))
             {
-                // Replay weapons deliberately borrow the local inventory. Attribute
-                // this hit to the actual attacker without persisting a borrowed body.
+                // Friendly fire bypasses the native squad exclusion only for the current bullet.
                 auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
                 hit->Shooter = GPointer<Character>::Of(partner);
                 cpu.GetRegister(Register::ESI) = hit->Shooter.GetAddress();
@@ -141,7 +143,8 @@ namespace multiplayer::campaign
                 actors.Discharge(*weapon->Owner, world->Timer.Time, gun->Data->ShotInterval);
             if (!world || !weapon || !weapon->Definition || weapon->Owner.Get() != &world->Local || source != Unassigned || capturing)
                 return original(gun);
-            pending.Shooter = network.GetRoom().Local;
+            const auto room = network.GetRoom();
+            pending.Shooter = room.Local;
             pending.Participant = network.GetParticipant(pending.Shooter);
             pending.Load = load;
             pending.Count = 0;
@@ -152,13 +155,25 @@ namespace multiplayer::campaign
             capturing = true;
             original(gun);
             capturing = false;
-            if (pending.Count)
+            if (!pending.Count)
+                return;
+            if (room.Mode == Role::Guest)
+                network.RequestAction(protocol::Action::Fire, static_cast<std::uint8_t>(pending.Type + 1));
+            else
                 Send(pending);
         });
         hooks.HookFunction(BulletPool::Spawn, [this](auto& original, GPointer<const Vector4> point, GPointer<BulletPool> pool, GPointer<FireMode> gun, GPointer<const Vector4> direction, float range, float speed, std::uint32_t flags)
         {
             if (!capturing || !point || !direction || pending.Count >= pending.Pellets.size())
                 return original(point, pool, gun, direction, range, speed, flags);
+            if (pending.Shooter)
+            {
+                // A guest predicts its local effects. Only the trigger edge crosses the connection.
+                const auto launched = original(point, pool, gun, direction, range, speed, flags);
+                if (launched)
+                    pending.Count = 1;
+                return launched;
+            }
             const Pellet pellet{ *point, *direction };
             if (!original(point, pool, gun, direction, range, speed, flags))
                 return false;
@@ -177,7 +192,7 @@ namespace multiplayer::campaign
         const auto size = offsetof(Shot, Pellets) + shot.Count * sizeof(Pellet);
         for (std::uint8_t i = 0; i < Capacity; ++i)
         {
-            if (i == room.Local || i == shot.Shooter || (i && room.Mode == Role::Guest))
+            if (i == room.Local || i == shot.Shooter)
                 continue;
             const auto* peer = network.GetSample(i);
             if (!peer || !peer->Ready || peer->Level != shot.Level)
@@ -189,46 +204,86 @@ namespace multiplayer::campaign
 
     void Combat::Receive(const Player& local, World& world, const Room& room)
     {
-        for (std::uint8_t route = 0; route < Capacity; ++route)
+        if (room.Mode == Role::Host)
         {
-            if (route == room.Local || (route && room.Mode == Role::Guest))
-                continue;
-            for (unsigned i = 0; i < 32; ++i)
-            {
-                Shot shot;
-                const auto bytes = network.Receive(route, Stream::Shots, { reinterpret_cast<std::uint8_t*>(&shot), sizeof(shot) });
-                if (!bytes || bytes > sizeof(shot))
-                    break;
-                const auto slot = shot.Shooter;
-                if (slot >= Capacity || slot == room.Local || (route && route != slot) ||
-                    !shot.Participant || shot.Participant != shooters[slot].Participant)
-                    continue;
-                const auto* player = network.GetPlayer(slot);
-                if (!player || !shot.Matches(bytes, *player, local))
-                    continue;
-                if (room.Mode == Role::Host)
-                {
-                    const auto* database = WeaponDatabase::Get();
-                    const auto* entry = database ? database->Definition(shot.Type) : nullptr;
-                    if (!entry || !entry->Optics || entry->Name != std::bit_cast<std::uint64_t>(shot.Name) ||
-                        shot.Count > std::max(1, entry->Optics->Player.Pellets) ||
-                        network.GetSampleAge(slot) > 500 || !shooters[slot].Cadence.Accept(shot.Participant, clock, entry->Optics->Player.ShotInterval) ||
-                        !armory.Fire(slot, shot.Type, player->Stance & Player::Suppressed))
-                        continue;
-                    shot.SetBallistics(entry->Optics->AmmoKind, entry->Optics->FireType, entry->Optics->Player.Range, player->Stance & Player::Suppressed);
-                    Send(shot);
-                }
-                source = slot;
-                Fire(slot, shot, world);
-                source = Unassigned;
-            }
+            for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
+                if (shooters[slot].Participant)
+                    Trigger(slot, world);
+            return;
         }
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            Shot shot;
+            const auto bytes = network.Receive(0, Stream::Shots, { reinterpret_cast<std::uint8_t*>(&shot), sizeof(shot) });
+            if (!bytes || bytes > sizeof(shot))
+                break;
+            const auto slot = shot.Shooter;
+            if (slot >= Capacity || slot == room.Local || !shot.Participant || shot.Participant != shooters[slot].Participant)
+                continue;
+            const auto* player = network.GetPlayer(slot);
+            if (!player || !shot.Matches(bytes, *player, local))
+                continue;
+            source = slot;
+            Fire(slot, shot, world);
+            source = Unassigned;
+        }
+    }
+
+    void Combat::Trigger(std::uint8_t slot, World& world)
+    {
+        const auto* player = network.GetPlayer(slot);
+        const auto* pad = network.GetControls(slot);
+        auto& shooter = shooters[slot];
+        if (!player || !player->Playing || !player->Weapon || !pad || !actors.Simulated(slot) ||
+            !(world.Timer.Time >= 0 && world.Timer.Time < 1.e8f))
+            return;
+        const auto now = static_cast<std::uint64_t>(std::round(static_cast<double>(world.Timer.Time) * 1000.));
+        if (!shooter.Cadence.Ready(shooter.Participant, now) || !network.TakeAction(slot, protocol::Action::Fire))
+            return;
+        auto* database = WeaponDatabase::Get();
+        const auto id = static_cast<std::uint8_t>(player->Weapon - 1);
+        const auto* entry = database && id < Inventory::WeaponCount ? database->Definition(id) : nullptr;
+        if (!entry || !entry->Optics || entry->Name == *ResourceKey::Encode("BG1_GRL") || entry->Name == *ResourceKey::Encode("BG1_RPG"))
+            return;
+        const auto& optics = *entry->Optics;
+        const auto& data = optics.Player;
+        const auto count = static_cast<unsigned>(std::max(1, data.Pellets));
+        const bool sustained = shooter.Weapon == player->Weapon && now >= shooter.LastShot &&
+                               static_cast<double>(now - shooter.LastShot) <= data.ShotInterval * 1000. + 50.;
+        const auto start = sustained ? shooter.Burst : now;
+        const float heat = data.HeatTime > 0 ? std::min(1.f, static_cast<float>(now - start) * .001f / data.HeatTime) : 0.f;
+        const float width = sustained || count > 1 ? data.Spread + data.HeatSpread * heat : 0;
+        Shot shot = {};
+        shot.Shooter = slot;
+        shot.Participant = shooter.Participant;
+        shot.Load = player->Load;
+        shot.Level = player->Level;
+        shot.Name = std::bit_cast<Identity>(entry->Name);
+        shot.Type = id;
+        shot.Range = data.Range;
+        const bool suppressed = player->Stance & Player::Suppressed;
+        if (pad->Buttons & protocol::Controls::Aim)
+            shot.Flags = 2;
+        shot.SetBallistics(optics.AmmoKind, optics.FireType, data.Range, suppressed);
+        if (!shot.Scatter(*player, count, width, spread) || !shooter.Cadence.Accept(shooter.Participant, now, data.ShotInterval) ||
+            !armory.Fire(slot, id, suppressed))
+            return;
+        shooter.Weapon = player->Weapon;
+        shooter.LastShot = now;
+        shooter.Burst = start;
+        source = slot;
+        Fire(slot, shot, world);
+        source = Unassigned;
+        Send(shot);
     }
 
     void Combat::Fire(std::uint8_t slot, const Shot& shot, World& world)
     {
+        auto* partner = actors.Partner(slot);
+        if (!partner || !world.Definition)
+            return;
         auto* database = WeaponDatabase::Get();
-        const auto* entry = database ? database->Definition(shot.Type) : nullptr;
+        const auto* entry = database && shot.Type < Inventory::WeaponCount ? database->Definition(shot.Type) : nullptr;
         if (!entry || !entry->Optics || entry->Name != std::bit_cast<std::uint64_t>(shot.Name) || shot.Count > std::max(1, entry->Optics->Player.Pellets))
             return;
         auto& block = shooters[slot].Block;
@@ -255,8 +310,8 @@ namespace multiplayer::campaign
             weapon.ID = shot.Type;
             weapon.Definition = GPointer<const WeaponDefinition>::Of(entry);
             weapon.Optics = entry->Optics.As<WeaponOptics>();
-            weapon.Owner = GPointer<Character>::Of(&world.Local);
-            weapon.InventoryOwner = GPointer<black::Inventory>::Of(&world.Local.Carried);
+            weapon.Owner = GPointer<Character>::Of(partner);
+            weapon.InventoryOwner = GPointer<black::Inventory>::Of(&partner->Carried);
             weapon.Primary = GPointer<FireMode>::Of(&gun);
             weapon.SpreadScale = 1;
             weapon.Suppressed = shot.Flags & 1;
@@ -287,9 +342,8 @@ namespace multiplayer::campaign
                 Bullet::Step(GPointer<Bullet>::Of(&bullet), world.Timer.Delta);
     }
 
-    void Combat::Update(const Player& sample, std::uint64_t now)
+    void Combat::Update(const Player& sample)
     {
-        clock = now;
         const auto room = network.GetRoom();
         auto* game = Game::Get();
         auto* world = sample.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
@@ -307,6 +361,9 @@ namespace multiplayer::campaign
             return;
         Participant = 0;
         Voice = {};
+        Cadence = {};
+        Weapon = 0;
+        Burst = LastShot = 0;
         if (Block)
             Block->Pool.Shots = {};
     }
@@ -327,7 +384,7 @@ namespace multiplayer::campaign
                 continue;
             auto& shooter = shooters[slot];
             const auto* player = network.GetPlayer(slot);
-            if (!player || !player->Ready || player->Level != local->Level)
+            if (!player || !player->Ready || player->Level != local->Level || !actors.Partner(slot))
             {
                 shooter.Reset();
                 continue;

@@ -646,7 +646,7 @@ namespace
         shooter.Weapon = 1;
         campaign::FireCadence cadence;
         REQUIRE(cadence.Accept(1, 1000, .1f));
-        REQUIRE(cadence.Accept(1, 1000, .1f));
+        REQUIRE(!cadence.Ready(1, 1000));
         REQUIRE(!cadence.Accept(1, 1000, .1f));
         REQUIRE(!cadence.Accept(1, 1080, .1f));
         REQUIRE(cadence.Accept(1, 1100, .1f));
@@ -1458,6 +1458,17 @@ namespace
         REQUIRE(sender->Send(message, Transport::UDP).has_value());
         message.Routing = { Kind::State, 0x21, host->Campaign.GetParticipant(1), host->Campaign.GetParticipant(2), 503 };
         REQUIRE(sender->Send(message, Transport::UDP).has_value());
+        // Well-formed host shot records must never enter a server replay queue from a guest.
+        Frame<Kind::Shots> fabricated;
+        fabricated.Routing = { Kind::Shots, 1, host->Campaign.GetParticipant(1), server, 504 };
+        body = {};
+        body[4] = 1;
+        Write(body, 8, 1u);
+        body[19] = 1;
+        fabricated.Payload = Bytes(body).first(72);
+        REQUIRE(Validate(Kind::Shots, fabricated.Payload));
+        REQUIRE(sender->Send(fabricated, Transport::TCP).has_value());
+        REQUIRE(!first->Campaign.Send(0, Stream::Shots, fabricated.Payload.subspan(12)));
         Frame<Kind::Value> value;
         value.Routing = { Kind::Value, 1, host->Campaign.GetParticipant(1), server, 502 };
         Write(body, 0, PauseChannel);
@@ -1475,6 +1486,7 @@ namespace
         REQUIRE(host->Campaign.GetPlayer(1) && host->Campaign.GetPlayer(1)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetPlayer(2) && host->Campaign.GetPlayer(2)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetValue(PauseChannel).empty());
+        REQUIRE(!host->Campaign.Receive(1, Stream::Shots, body));
         first->Campaign.Stop();
         Exchange(*host, *second, 800);
         REQUIRE(host->Campaign.GetRoom().Members == 4 && room.GetLocalServer()->GetClients().size() == 1);
@@ -1536,10 +1548,67 @@ namespace
         REQUIRE(server.GetPlayer(1)->Feet == Vector{});
         const auto correction = client.TakeCorrection();
         REQUIRE(correction && !correction->Placement && correction->Point[0] == -110);
+        using protocol::Action;
+        for (unsigned i = 0; i <= 255; ++i)
+        {
+            const auto key = static_cast<Action>(i);
+            Buffer wire = {};
+            for (const auto weapon : { std::uint8_t(0), std::uint8_t(1) })
+            {
+                const bool armed = key == Action::Fire || key == Action::Reload || key == Action::Launch || key == Action::Secondary;
+                protocol::Press press{ 2, 3, 1, key, weapon };
+                Write(wire, 0, press);
+                const auto payload = Bytes(wire).first(sizeof(press));
+                REQUIRE(Validate(Kind::Press, payload) == (i < static_cast<unsigned>(Action::Count) && armed == bool(weapon)));
+                REQUIRE(!Validate(Kind::Press, payload.first(sizeof(press) - 1)));
+                REQUIRE(!Validate(Kind::Press, Bytes(wire).first(sizeof(press) + 1)));
+                wire[11] = 1;
+                REQUIRE(!Validate(Kind::Press, payload));
+            }
+        }
+        REQUIRE(!server.RequestAction(Action::Fire, 1));
+        REQUIRE(!client.RequestAction(Action::Count));
+        REQUIRE(!client.RequestAction(Action::Fire));
+        REQUIRE(!client.RequestAction(Action::Treat, 1));
+        REQUIRE(!client.RequestAction(Action::Throw, 2));
+        REQUIRE(!client.RequestAction(Action::Launch));
+        REQUIRE(!client.RequestAction(Action::Secondary));
+        REQUIRE(!client.RequestAction(Action::Reload));
+        REQUIRE(!client.TakeAction(1, Action::Fire));
+        REQUIRE(!server.TakeAction(Unassigned, Action::Fire));
+        REQUIRE(!server.TakeAction(1, Action::Count));
+        pad.Weapon = 1;
+        client.SetControls(pad);
+        Player placed = local;
+        placed.Weapon = 1;
+        server.Resolve(1, placed);
+        advance(3);
+        REQUIRE(client.RequestAction(Action::Fire, 1));
+        REQUIRE(client.RequestAction(Action::Fire, 1));
+        advance(3);
+        REQUIRE(!server.TakeAction(1, Action::Strike));
+        REQUIRE(server.TakeAction(1, Action::Fire));
+        REQUIRE(!server.TakeAction(1, Action::Fire));
+        REQUIRE(client.RequestAction(Action::Fire, 2));
+        advance(2);
+        REQUIRE(!server.TakeAction(1, Action::Fire));
+        REQUIRE(client.RequestAction(Action::Reload, 1));
+        advance(7);
+        REQUIRE(!server.TakeAction(1, Action::Reload));
+        pad.Buttons = protocol::Controls::Menu;
+        client.SetControls(pad);
+        REQUIRE(!client.RequestAction(Action::Treat));
+        advance(2);
+        pad.Buttons = 0;
+        client.SetControls(pad);
+        advance(3);
+        REQUIRE(client.RequestAction(Action::Treat));
+        advance(2);
         // Input expiry brakes the body without deleting its pose.
         now += 500;
         Tick(*host, now, local);
         REQUIRE(!server.GetControls(1) && server.GetPlayer(1));
+        REQUIRE(!server.TakeAction(1, Action::Treat));
         advance(4);
         REQUIRE(server.Deploy(1, remote.Feet, -30));
         REQUIRE(!server.GetControls(1));
