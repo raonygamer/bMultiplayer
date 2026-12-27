@@ -55,7 +55,7 @@ namespace multiplayer::campaign
         auto verb = item.Dropped ? ItemAction::Recover : ItemAction::Take;
         if (action == Exchange::Offer)
             verb = ItemAction::Drop;
-        const ItemInput input{ .Key = item.Key, .Ticket = sequence, .Verb = verb, .Category = static_cast<std::uint8_t>(item.Kind), .Variant = item.Variant };
+        const ItemInput input = { .Key = item.Key, .Ticket = sequence, .Verb = verb, .Category = static_cast<std::uint8_t>(item.Kind), .Variant = item.Variant };
         if (!network.RequestItem(input))
         {
             if (selection)

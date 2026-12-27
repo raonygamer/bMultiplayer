@@ -75,7 +75,7 @@ namespace multiplayer::ui
                 Network.Stop();
                 return frontEnd.Open(Mission);
             });
-            MenuButton button{ "multiplayer", MenuLabel::Literal("MULTIPLAYER"), MenuCallback([this](black::FrontEnd& frontEnd)
+            MenuButton button = { "multiplayer", MenuLabel::Literal("MULTIPLAYER"), MenuCallback([this](black::FrontEnd& frontEnd)
             {
                 return Open(frontEnd);
             }) };
@@ -90,7 +90,7 @@ namespace multiplayer::ui
             {
                 const auto add = [&](std::string_view id, std::string_view label, LobbyPage page)
                 {
-                    MenuButton button{ std::string(id), MenuLabel::Literal(std::string(label)), MenuCallback([this, page](black::FrontEnd& front)
+                    MenuButton button = { std::string(id), MenuLabel::Literal(std::string(label)), MenuCallback([this, page](black::FrontEnd& front)
                     {
                         auto* shown = foundry::GetRuntime().GetPages().Shown();
                         return Network.GetRoom().Mode == Role::Host && front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, page));
@@ -107,7 +107,7 @@ namespace multiplayer::ui
                 restart = menu.Buttons.insert(restart, MenuButton{ "bmultiplayer-operator", MenuLabel::Literal("SERVER CONTROL"), MenuCallback(control) });
             if (!life.CanRegroup())
                 return;
-            MenuButton button{ "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
+            MenuButton button = { "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
             {
                 if (!front.GetRequested().empty() || !foundry::ui::options::NativeOption::Queue("ClosePauseMenu"))
                     return false;

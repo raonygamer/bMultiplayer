@@ -272,32 +272,32 @@ namespace multiplayer
             std::filesystem::path configuration;          ///< Consumed after the loader finishes startup.
 
         public:
-            campaign::Pause Pause;                                                           ///< Host simulation lock and guest menus.
-            campaign::RoomSettings Settings;                                                 ///< Rules elected by the host.
-            campaign::Ammunition Reserves;                                                   ///< Shared reserve and HUD decisions.
-            campaign::Progression Missions;                                                  ///< Guest mission transitions.
-            session::Session Network;                                                        ///< Shared service.
-            campaign::Actors Characters{ Network, Settings };                                ///< Native partner and AI controllers.
-            campaign::Armory Supplies{ Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
-            campaign::Combat Shots{ Network, Characters, Supplies };                         ///< Native shot replay.
-            campaign::WorldEvents Effects{ Network, Characters, Shots, Settings, Supplies }; ///< Host-confirmed world events.
+            campaign::Pause Pause;                                                              ///< Host simulation lock and guest menus.
+            campaign::RoomSettings Settings;                                                    ///< Rules elected by the host.
+            campaign::Ammunition Reserves;                                                      ///< Shared reserve and HUD decisions.
+            campaign::Progression Missions;                                                     ///< Guest mission transitions.
+            session::Session Network;                                                           ///< Shared service.
+            campaign::Actors Characters = { Network, Settings };                                ///< Native partner and AI controllers.
+            campaign::Armory Supplies = { Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
+            campaign::Combat Shots = { Network, Characters, Supplies };                         ///< Native shot replay.
+            campaign::WorldEvents Effects = { Network, Characters, Shots, Settings, Supplies }; ///< Host-confirmed world events.
 
 #if defined(MULTIPLAYER_SCENARIOS)
             std::optional<tests::Scenario> Probe; ///< Private debugger test driver.
 #endif
 
         private:
-            std::optional<foundry::BackgroundActivity> background;                                                    ///< Keep the session alive when the window loses focus.
-            campaign::Simulation simulation{ Network, Characters, Supplies, Effects.GetLife(), Effects.GetTravel() }; ///< Server controllers.
-            ui::Backpack backpack;                                                                                    ///< In-world item inspection and sharing.
-            ui::HUD* hud = nullptr;                                                                                   ///< Scene stack owns the party overlay.
-            ui::Lobby lobby{ Network, Effects.GetLife(), Settings };                                                  ///< Native multiplayer pages.
-            std::optional<campaign::Dedicated> dedicated;                                                             ///< Unattended retail mission driver.
-            campaign::PlayerSampler sampler;                                                                          ///< Reads local state at the wire cadence.
-            Player local;                                                                                             ///< Most recent sample.
-            std::uint8_t reloading = 0;                                                                               ///< Send one reliable reload press per action.
-            SeatMask members = 0;                                                                                     ///< Last reported membership.
-            JoinError joinError = JoinError::None;                                                                    ///< Last reported admission status.
+            std::optional<foundry::BackgroundActivity> background;                                                       ///< Keep the session alive when the window loses focus.
+            campaign::Simulation simulation = { Network, Characters, Supplies, Effects.GetLife(), Effects.GetTravel() }; ///< Server controllers.
+            ui::Backpack backpack;                                                                                       ///< In-world item inspection and sharing.
+            ui::HUD* hud = nullptr;                                                                                      ///< Scene stack owns the party overlay.
+            ui::Lobby lobby = { Network, Effects.GetLife(), Settings };                                                  ///< Native multiplayer pages.
+            std::optional<campaign::Dedicated> dedicated;                                                                ///< Unattended retail mission driver.
+            campaign::PlayerSampler sampler;                                                                             ///< Reads local state at the wire cadence.
+            Player local;                                                                                                ///< Most recent sample.
+            std::uint8_t reloading = 0;                                                                                  ///< Send one reliable reload press per action.
+            SeatMask members = 0;                                                                                        ///< Last reported membership.
+            JoinError joinError = JoinError::None;                                                                       ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

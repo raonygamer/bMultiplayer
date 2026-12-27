@@ -38,7 +38,7 @@ namespace multiplayer::campaign
 
     std::optional<Collection> Stock::Plan(Item item, unsigned equipped, std::size_t slots, unsigned limit) const noexcept
     {
-        Collection result{ item, {} };
+        Collection result = { item, {} };
         const auto id = item.ID;
         switch (item.Kind)
         {

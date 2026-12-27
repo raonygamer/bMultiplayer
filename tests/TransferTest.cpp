@@ -39,10 +39,10 @@ namespace
     void Offers()
     {
         Stock stock;
-        const Item pistol{ ItemKind::Weapon, 1, 12 };
-        const Item rifle{ ItemKind::Weapon, 2, 26 };
-        const Item attachment{ ItemKind::Suppressor, 1, 1 };
-        const Item ammo{ ItemKind::Ammo, 1, 15 };
+        const Item pistol = { ItemKind::Weapon, 1, 12 };
+        const Item rifle = { ItemKind::Weapon, 2, 26 };
+        const Item attachment = { ItemKind::Suppressor, 1, 1 };
+        const Item ammo = { ItemKind::Ammo, 1, 15 };
         RUNNER_CHECK(stock.Credit(pistol));
         RUNNER_CHECK(!stock.Offer(pistol, 2, 0));
         RUNNER_CHECK(stock.Credit(rifle));
@@ -73,14 +73,14 @@ namespace
         using namespace protocol;
         for (unsigned verb = 0; verb <= 255; ++verb)
         {
-            ItemInput input{ 0, 1, 1, 4, 2, static_cast<ItemAction>(verb) };
+            ItemInput input = { 0, 1, 1, 4, 2, static_cast<ItemAction>(verb) };
             RUNNER_CHECK(input.Valid() == (verb >= 2 && verb <= 4));
             input.Key = 999;
             RUNNER_CHECK(input.Valid() == (verb < 2));
         }
         for (const auto action : { ItemAction::Confirm, ItemAction::Cancel })
         {
-            const ItemInput receipt{ 0, 1, 1, 1, 1, action };
+            const ItemInput receipt = { 0, 1, 1, 1, 1, action };
             RUNNER_CHECK(receipt.Valid());
             for (unsigned i = 1; i <= 255; ++i)
             {
@@ -153,13 +153,13 @@ namespace
     /// A seat change preserves the personal balance. Recycled history belongs to the new member.
     void Shares()
     {
-        Parcel parcel{ 5, { 1.f, 3.f, 1.f }, 35, ItemKind::Ammo, 0, 2, Unassigned, true };
+        Parcel parcel = { 5, { 1.f, 3.f, 1.f }, 35, ItemKind::Ammo, 0, 2, Unassigned, true };
         PickupShare supply(parcel);
         RUNNER_CHECK(!supply.Portion({}) && !supply.Portion({ 4, Member::Limit + 1 }));
         RUNNER_CHECK(supply.Consume(PickupShare::Host, 0));
         for (unsigned i = 0; i < Member::Limit; ++i)
         {
-            const Member current{ i + 1, i };
+            const Member current = { i + 1, i };
             RUNNER_CHECK(supply.Portion(current)->Amount == 35);
             RUNNER_CHECK(!supply.Consume(current, 35));
             RUNNER_CHECK(supply.Consume(current, 14));

@@ -31,7 +31,7 @@ namespace multiplayer::session
         if (room.Mode != Role::Guest || room.Local >= Capacity || (controls.Buttons & Controls::Menu))
             return false;
         const auto& local = peers[room.Local].Pose;
-        const Press press{ attempt, prediction.GetPlacement(), local.Unit, action, weapon };
+        const Press press = { attempt, prediction.GetPlacement(), local.Unit, action, weapon };
         if (!local.Ready || !local.Playing || local.Joining || local.Down || !press.Valid())
             return false;
         Write(outgoing, 0, press);

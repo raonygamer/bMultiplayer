@@ -627,7 +627,7 @@ namespace
     void TestTransfers()
     {
         using namespace campaign;
-        const Parcel ammo{ 0x1234567887654321, { 1, -2.5f, 3 }, 20, ItemKind::Ammo, 4, 2, 3, true };
+        const Parcel ammo = { 0x1234567887654321, { 1, -2.5f, 3 }, 20, ItemKind::Ammo, 4, 2, 3, true };
         Transfer transfer{ Exchange::Grant, 101, ammo };
         REQUIRE(transfer.Automatic());
         auto pending = transfer;
@@ -1428,7 +1428,7 @@ namespace
         body = {};
         body[4] = 1;
         Write(body, 8, 1u);
-        const campaign::Transfer grant{ campaign::Exchange::Grant, 42, { 33, {}, 12, campaign::ItemKind::Weapon, 1, 1, 1, true } };
+        const campaign::Transfer grant = { campaign::Exchange::Grant, 42, { 33, {}, 12, campaign::ItemKind::Weapon, 1, 1, 1, true } };
         const auto event = grant.Encode();
         std::copy_n(event.Data.begin(), campaign::Event::Short, body.begin() + 12);
         world.Payload = Bytes(body).first(12 + campaign::Event::Short);
@@ -1592,7 +1592,7 @@ namespace
             for (const auto weapon : { std::uint8_t(0), std::uint8_t(1) })
             {
                 const bool armed = key == Action::Fire || key == Action::Reload || key == Action::Launch || key == Action::Secondary;
-                protocol::Press press{ 2, 3, 1, key, weapon };
+                protocol::Press press = { 2, 3, 1, key, weapon };
                 Write(wire, 0, press);
                 const auto payload = Bytes(wire).first(sizeof(press));
                 REQUIRE(Validate(Kind::Press, payload) == (i < static_cast<unsigned>(Action::Count) && armed == bool(weapon)));
@@ -1619,7 +1619,7 @@ namespace
         placed.Weapon = 1;
         server.Resolve(1, placed);
         advance(3);
-        const ItemInput claim{ .Key = 20, .Ticket = 31, .Verb = ItemAction::Recover, .Category = 2, .Variant = 3 };
+        const ItemInput claim = { .Key = 20, .Ticket = 31, .Verb = ItemAction::Recover, .Category = 2, .Variant = 3 };
         ItemInput input;
         REQUIRE(!server.RequestItem(claim));
         REQUIRE(!client.TakeItem(1, input));

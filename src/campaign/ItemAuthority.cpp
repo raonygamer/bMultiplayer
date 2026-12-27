@@ -147,7 +147,7 @@ namespace multiplayer::campaign
 
         auto& manager = **black::PickupManager::Current;
         const bool offer = input.Verb == ItemAction::Drop;
-        Parcel item{ input.Key, {}, 0, static_cast<ItemKind>(input.Category), input.Variant, unit, slot, input.Verb != ItemAction::Take };
+        Parcel item = { input.Key, {}, 0, static_cast<ItemKind>(input.Category), input.Variant, unit, slot, input.Verb != ItemAction::Take };
         if (offer)
         {
             const auto cost = armory.Offer(slot, item);
@@ -204,7 +204,7 @@ namespace multiplayer::campaign
                     const auto variant = gun.Variant(manager);
                     if (variant < 0 || variant > 255)
                         return reject();
-                    Parcel old{ ++serial, {}, gun.Amount, gun.Kind, static_cast<std::uint8_t>(variant), unit, slot, true };
+                    Parcel old = { ++serial, {}, gun.Amount, gun.Kind, static_cast<std::uint8_t>(variant), unit, slot, true };
                     if (!Place(old, true, actor))
                         return reject();
                     peer.Replacement = old;
