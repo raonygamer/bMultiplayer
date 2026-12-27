@@ -3,12 +3,14 @@
 #include <multiplayer/Export.hpp>
 
 #include <multiplayer/campaign/Armory.hpp>
+#include <multiplayer/campaign/PickupShare.hpp>
 #include <multiplayer/campaign/Supplies.hpp>
 
 #include <foundry/HookGroup.hpp>
 
 #include <array>
 #include <deque>
+#include <unordered_map>
 #include <vector>
 
 namespace multiplayer::campaign
@@ -135,6 +137,17 @@ namespace multiplayer::campaign
         void Erase(std::size_t index);
         /// @param item Pickup which must stay gone on reload of its unit.
         void Remember(const Parcel& item);
+        /// @param item Script pickup or server-created loose item.
+        /// @return Existing personal balances, including after native removal by the host.
+        PickupShare* Shares(const Parcel& item) noexcept;
+        /// @param item Real pickup identified by the server.
+        /// @param player Persistent guest identity or the host record.
+        /// @return Remaining material for this player under the applicable distribution rule.
+        std::optional<Parcel> Portion(const Parcel& item, Member player);
+        /// @param item Shared pickup the host just finished collecting.
+        void Retain(const Parcel& item);
+        /// @param slot Guest entering this attempt.
+        void Baseline(std::uint8_t slot);
         /// @param action Committed placement or collection.
         /// @param item Affected world object.
         void Publish(Exchange action, const Parcel& item);
@@ -176,36 +189,39 @@ namespace multiplayer::campaign
         /// Starts the drop once the held weapon has been safely put away.
         void Deposit();
 
-        API& network;                                 ///< Session lifetime exceeds this object.
-        Events& events;                               ///< World stream addressed to the target mission load.
-        const RoomSettings& settings;                 ///< Established host preferences.
-        Injuries& injuries;                           ///< Committed first aid.
-        Armory& armory;                               ///< Per-participant supplies.
-        Actors& actors;                               ///< Host character dimensions.
-        Sightline& sight;                             ///< Shared cover checks on the simulation thread.
-        std::array<Peer, Capacity> peers;             ///< Per-connection state.
-        std::array<std::optional<Placed>, 64> ground; ///< Native pickup pool bindings.
-        std::vector<Parcel> taken;                    ///< Consumed script keys retained through unit changes.
-        std::vector<Parcel> waiting;                  ///< Remote drops pending free world slots.
-        std::optional<Transfer> request;              ///< Outstanding local request.
-        std::optional<Item> selection;                ///< Carried stack to remove only after successful placement.
-        std::uint32_t host = 0;                       ///< Current session identity.
-        std::uint32_t sequence = 0;                   ///< Request sequence.
-        std::uint64_t serial = 0;                     ///< Unique drop number within this host mission.
-        std::uint64_t clock = 0;                      ///< Current tick.
-        std::uint64_t until = 0;                      ///< Deadline for local draw or collision.
-        std::uint64_t clear = 0;                      ///< End of status message.
-        std::uint64_t nextPlacement = 0;              ///< Bounded retry for native slots freed outside the transfer hooks.
-        std::string_view status;                      ///< Static text only.
-        std::uint8_t load = 0;                        ///< Local mission number.
-        std::uint8_t unit = 0;                        ///< Last observed unit.
-        std::uint8_t level = 0;                       ///< Current disc level.
-        std::uint16_t remainder = 0;                  ///< Rounds which would not fit in the recipient's reserve.
-        std::uint16_t rounds = 0;                     ///< Quantity for the current ammo contact only.
-        bool ready = false;                           ///< Attached to this load.
-        bool synced = false;                          ///< Initial state received.
-        bool granting = false;                        ///< Re-entering the native weapon decision on the guest.
-        bool removing = false;                        ///< Applying a remote removal without triggering a second collection.
-        bool exchanging = false;                      ///< Native full-slot weapon replacement.
+        API& network;                                           ///< Session lifetime exceeds this object.
+        Events& events;                                         ///< World stream addressed to the target mission load.
+        const RoomSettings& settings;                           ///< Established host preferences.
+        Injuries& injuries;                                     ///< Committed first aid.
+        Armory& armory;                                         ///< Per-participant supplies.
+        Actors& actors;                                         ///< Host character dimensions.
+        Sightline& sight;                                       ///< Shared cover checks on the simulation thread.
+        std::array<Peer, Capacity> peers;                       ///< Per-connection state.
+        std::array<std::optional<Placed>, 64> ground;           ///< Native pickup pool bindings.
+        std::unordered_map<std::uint64_t, PickupShare> mission; ///< Personal mission pickups, indexed by the title's object keys.
+        std::unordered_map<std::uint64_t, PickupShare> loose;   ///< AI drops, including resting items already taken by the host.
+        std::deque<std::uint64_t> retained;                     ///< At most one extra native pool of host-consumed loose supplies.
+        std::vector<Parcel> taken;                              ///< Consumed script keys retained through unit changes.
+        std::vector<Parcel> waiting;                            ///< Remote drops pending free world slots.
+        std::optional<Transfer> request;                        ///< Outstanding local request.
+        std::optional<Item> selection;                          ///< Carried stack to remove only after successful placement.
+        std::uint32_t host = 0;                                 ///< Current session identity.
+        std::uint32_t sequence = 0;                             ///< Request sequence.
+        std::uint64_t serial = 0;                               ///< Unique drop number within this host mission.
+        std::uint64_t clock = 0;                                ///< Current tick.
+        std::uint64_t until = 0;                                ///< Deadline for local draw or collision.
+        std::uint64_t clear = 0;                                ///< End of status message.
+        std::uint64_t nextPlacement = 0;                        ///< Bounded retry for native slots freed outside the transfer hooks.
+        std::string_view status;                                ///< Static text only.
+        std::uint8_t load = 0;                                  ///< Local mission number.
+        std::uint8_t unit = 0;                                  ///< Last observed unit.
+        std::uint8_t level = 0;                                 ///< Current disc level.
+        std::uint16_t remainder = 0;                            ///< Rounds which would not fit in the recipient's reserve.
+        std::uint16_t rounds = 0;                               ///< Quantity for the current ammo contact only.
+        bool ready = false;                                     ///< Attached to this load.
+        bool synced = false;                                    ///< Initial state received.
+        bool granting = false;                                  ///< Re-entering the native weapon decision on the guest.
+        bool removing = false;                                  ///< Applying a remote removal without triggering a second collection.
+        bool exchanging = false;                                ///< Native full-slot weapon replacement.
     };
 }

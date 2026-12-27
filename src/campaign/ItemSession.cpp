@@ -36,6 +36,9 @@ namespace multiplayer::campaign
         for (auto& peer : peers)
             peer = {};
         ground = {};
+        mission.clear();
+        loose.clear();
+        retained.clear();
         taken.clear();
         waiting.clear();
         nextPlacement = 0;
@@ -55,6 +58,7 @@ namespace multiplayer::campaign
         {
             if (!placed->Reserved)
                 Publish(Exchange::Remove, placed->Item);
+            loose.erase(placed->Item.Key);
         }
         else if (waiting.size() < ground.size() && std::ranges::none_of(waiting, [&](const Parcel& pending)
         {
@@ -107,7 +111,6 @@ namespace multiplayer::campaign
             }
         }
         auto& manager = **PickupManager::Current;
-        const auto& rules = *settings.Get();
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
             auto& pickup = manager.Items[i];
@@ -117,7 +120,7 @@ namespace multiplayer::campaign
             {
                 // BLACK creates additional ammunition and health independently
                 // of DropWeapon. These pool objects have no mission script key.
-                if (manager.Occupied[i] && pickup.Active && !pickup.Removing && !pickup.Object.ID() && rules.IsExclusive(pickup.Kind))
+                if (manager.Occupied[i] && pickup.Active && !pickup.Removing && !pickup.Object.ID() && pickup.Kind != 3 && pickup.Kind <= 4)
                 {
                     if (room.Mode == Role::Host)
                         Track(i, Unassigned);

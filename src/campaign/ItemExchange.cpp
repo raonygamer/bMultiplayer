@@ -32,15 +32,19 @@ namespace multiplayer::campaign
                 return;
             }
         }
-        // One full mission history plus all 64 world slots and pending decisions.
-        if (pending.size() < 2304)
+        // Mission history, two pools of placements and poses, and pending decisions.
+        if (pending.size() < 2048 + ground.size() * 4 + 64)
             pending.push_back(message);
     }
 
     void WorldItems::Publish(Exchange action, const Parcel& item)
     {
+        auto* share = action == Exchange::Move ? Shares(item) : nullptr;
+        if (share)
+            share->Move(item);
         for (std::uint8_t i = 1; i < Capacity; ++i)
-            if (peers[i].Ready && peers[i].Identity && peers[i].Identity == network.GetParticipant(i))
+            if (peers[i].Ready && peers[i].Identity && peers[i].Identity == network.GetParticipant(i) &&
+                (!share || share->Portion(network.GetMember(i))))
                 Send(i, { action, 0, item });
     }
 

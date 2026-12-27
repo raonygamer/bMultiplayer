@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/PickupShare.hpp>
 #include <multiplayer/campaign/Stock.hpp>
 #include <multiplayer/campaign/Transfer.hpp>
 #include <multiplayer/protocol/ItemInput.hpp>
@@ -149,6 +150,37 @@ namespace
         }
     }
 
+    /// A seat change preserves the personal balance. Recycled history belongs to the new member.
+    void Shares()
+    {
+        Parcel parcel{ 5, { 1.f, 3.f, 1.f }, 35, ItemKind::Ammo, 0, 2, Unassigned, true };
+        PickupShare supply(parcel);
+        RUNNER_CHECK(!supply.Portion({}) && !supply.Portion({ 4, Member::Limit + 1 }));
+        RUNNER_CHECK(supply.Consume(PickupShare::Host, 0));
+        for (unsigned i = 0; i < Member::Limit; ++i)
+        {
+            const Member current{ i + 1, i };
+            RUNNER_CHECK(supply.Portion(current)->Amount == 35);
+            RUNNER_CHECK(!supply.Consume(current, 35));
+            RUNNER_CHECK(supply.Consume(current, 14));
+            RUNNER_CHECK(supply.Portion(current)->Amount == 14);
+            RUNNER_CHECK(!supply.Consume(current, 20));
+            RUNNER_CHECK(supply.Consume(current, 0));
+            RUNNER_CHECK(!supply.Portion(current) && !supply.Consume(current, 0));
+            RUNNER_CHECK(supply.Portion({ i + 100, i })->Amount == 35);
+        }
+        RUNNER_CHECK(!supply.Portion(PickupShare::Host));
+        parcel.Point[1] += 2;
+        parcel.Amount = 1;
+        supply.Move(parcel);
+        RUNNER_CHECK(supply.Source().Point == parcel.Point && supply.Source().Amount == 35);
+        PickupShare weapon(Rifle);
+        RUNNER_CHECK(!weapon.Consume({ 1, 0 }, 1));
+        RUNNER_CHECK(weapon.Consume({ 1, 0 }, 0));
+        RUNNER_CHECK(weapon.Portion(PickupShare::Host)->Amount == Rifle.Amount);
+    }
+
+    const Suite Personal(BRUNNER_TEST_NAME, "personal", Shares); ///< Per-member collection.
     const Suite Contacts(BRUNNER_TEST_NAME, "reach", Reach);     ///< Contact boundaries.
     const Suite Routes(BRUNNER_TEST_NAME, "routes", Direction);  ///< Operation authority.
     const Suite Identity(BRUNNER_TEST_NAME, "deposits", Offers); ///< Voluntary drops.

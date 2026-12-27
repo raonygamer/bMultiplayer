@@ -76,7 +76,6 @@ def throwing(host, guest, link):
     point = last["position"][:3]
     assert host.call("experiment", action="pickup", kind=0, variant=1, position=point)["ok"]
     guest.wait(lambda: drop_of(guest, 0), "receive the overlapping first aid", 6)
-    assert guest.call("player", action="health", fraction=1.)["ok"]
     full = guest.probe()["health"]
     guest.move(point)
     guest.wait(lambda: contents(guest).get("nearest") == drop_of(guest, 2)["index"],
@@ -92,7 +91,6 @@ def throwing(host, guest, link):
     link.block = "world"
     try:
         assert host.probe("hurt", slot=guest.probe("lobby")["slot"], amount=full * .35)["ok"]
-        assert guest.call("player", action="health", fraction=.35)["ok"]
         pending = guest.wait(lambda: tickets(claim, kit), "claim first aid while injured", 5)
         guest.wait(lambda: link.grants.intersection(pending), "hold the first-aid grant", 4)
         guest.key("f", .35)
@@ -118,8 +116,11 @@ def throwing(host, guest, link):
 
     # BLACK still runs pickup contacts during the fall. Hold a fresh grant
     # until that transition and make the survivor collect the same item.
-    assert guest.call("player", action="health", fraction=1.)["ok"]
-    guest.move(start)
+    # First aid can leave the server balance just below full. Move outside
+    # the real contact volume before introducing the second kit.
+    away = [start[0] + 3, start[1], start[2]]
+    guest.move(away)
+    guest.wait(lambda: math.dist(guest.probe()["position"][:3], point) > 2, "leave the kit radius", 5)
     before = tickets(claim, kit)
     assert host.call("experiment", action="pickup", kind=kit, variant=1, position=point)["ok"]
     guest.wait(lambda: drop_of(guest, kit), "receive a second first-aid kit", 6)
@@ -128,7 +129,6 @@ def throwing(host, guest, link):
     link.block = "world"
     try:
         assert host.probe("hurt", slot=guest.probe("lobby")["slot"], amount=full * .35)["ok"]
-        assert guest.call("player", action="health", fraction=.35)["ok"]
         guest.move(point)
         delayed = guest.wait(lambda: link.grants.intersection(tickets(claim, kit) - before),
                              "hold the grant during knockdown", 5)
@@ -137,7 +137,6 @@ def throwing(host, guest, link):
         guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall with a reservation", 4)
     finally:
         link.block = None
-    # Native contact can collect the kit in the frame that applies the wound.
     assert host.call("player", action="health", fraction=1.)["ok"]
     wounded = host.probe()["health"] * .35
     assert host.call("player", action="health", fraction=.35)["ok"]
@@ -451,3 +450,57 @@ def inventory(party, host, guest, ready):
     late.wait(lambda: all(not drops(c) for c in clients), "remove the kit for all players", 7)
     assert [contents(c)["packs"] for c in clients] == [0, 0, 1]
     print("Only the late joiner holds the traded kit after the contested pickup")
+
+
+def shared_pickups(party, host, guest, ready):
+    """Claims follow the member even after the host frees the original native slot."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    assert host.probe("rules")["exclusive"] == guest.probe("rules")["exclusive"] == 0
+    origin = host.probe()["position"][:3]
+    away = guest.probe()["position"][:3]
+    kit = next(i for i in contents(host)["items"] if i["kind"] == 0 and i["variant"] == 0)
+    where = kit["position"][:3]
+
+    def present(client):
+        return any(i["key"] == kit["key"] for i in contents(client)["items"])
+
+    def collect(client, point, count):
+        client.move(point)
+        client.wait(lambda: contents(client)["packs"] == count, f"receive kit {count}", 6)
+        time.sleep(.65)
+        assert contents(client)["packs"] == count
+
+    collect(host, where, 1)
+    host.move(origin)
+    assert not present(host) and present(guest)
+    collect(guest, where, 1)
+    guest.move(away)
+    assert not present(guest)
+
+    # No script key. The host frees the native object first. One current
+    # guest and one late member must still be able to collect their portions.
+    assert host.call("experiment", action="pickup", kind=0, variant=0, position=where)["ok"]
+    box = guest.wait(lambda: drop_of(guest, 0), "see the loose pack", 5)
+    collect(host, box["position"][:3], 2)
+    host.move(origin)
+    assert not drops(host) and drop_of(guest, 0)
+    collect(guest, box["position"][:3], 2)
+    guest.move(away)
+    assert not drops(guest)
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+    late.wait(lambda: present(late) and drop_of(late, 0), "receive both personal items", 6)
+    collect(late, where, 2)
+    assert not present(late) and not drops(late)
+    assert all(contents(c)["packs"] == 2 for c in (host, guest, late))
+    print("Each member received both a script kit and a loose pack after the host collected first", flush=True)
+
+    # Passing equipment between players never creates one copy per guest.
+    give(host, 2)
+    donated = landed(host, guest, 0)
+    host.move(away)
+    collect(guest, donated["position"][:3], 3)
+    guest.wait(lambda: all(not drops(c) for c in (host, guest, late)), "retire the transferred kit", 6)
+    assert [contents(c)["packs"] for c in (host, guest, late)] == [1, 3, 2]
+    print("One donated kit remained one kit with exclusivity off", flush=True)

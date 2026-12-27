@@ -37,7 +37,7 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 
 Hold **J** or select **REGROUP** in the pause menu to move beside a living teammate in your unit. The server waits one second and checks the landing. Releasing the shortcut early cancels it. The host can change **REGROUP** under **SERVER RULES** or set `"regroup_delay_ms"` from 0 (instant) to 60000. Set `"regroup": false` to disable both controls. Revivals and mission spawns still work.
 
-The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
+The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. Turn exclusivity off to give each player one share of a mission pickup or enemy drop. Passing a gun, ammo or a kit between players still transfers a single item. After a pickup has been reserved, changes to this rule apply to new items. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Keep the port on a trusted LAN. The peers report their own versions. The transport does not authenticate identities or encrypt traffic.
 
@@ -179,6 +179,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `magazines` | Compare six guest reloads against the dedicated server, including individual shells and both launcher actions. |
+| `shared-pickups` | Collect mission and loose packs after the host has taken them, join late and verify a donation has one recipient. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. |

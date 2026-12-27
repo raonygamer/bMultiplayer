@@ -28,16 +28,7 @@ namespace multiplayer::campaign
             return;
         if (!peer.Ready)
         {
-            for (const auto& prior : taken)
-                Send(slot, { Exchange::Remove, 0, prior });
-            for (const auto& placed : ground)
-                if (placed && !placed->Reserved)
-                {
-                    Send(slot, { Exchange::Place, 0, placed->Item });
-                    if (placed->Item.Basis != PackedBasis{})
-                        Send(slot, { Exchange::Move, 0, placed->Item });
-                }
-            Send(slot, { Exchange::Synced, 0, {} });
+            Baseline(slot);
             peer.Ready = true;
         }
         if (player.Down)
@@ -170,20 +161,33 @@ namespace multiplayer::campaign
         else
         {
             const auto index = Locate(item);
-            if (!index)
-                return reject();
-            const auto authoritative = Identify(manager.Items[*index]);
-            if (!authoritative || !authoritative->Same(item))
-                return reject();
-            const auto& placed = ground[*index];
-            if (placed && (placed->Reserved || (placed->ReleasedBy == peer.Identity && (placed->Donor || clock < placed->Locked))))
-                return reject();
-            for (const auto& other : peers)
-                if (other.Held && other.Held->Item.Same(item))
+            if (index)
+            {
+                const auto authoritative = Identify(manager.Items[*index]);
+                if (!authoritative || !authoritative->Same(item))
                     return reject();
-            item = *authoritative;
+                const auto& placed = ground[*index];
+                if (placed && (placed->Reserved || (placed->ReleasedBy == peer.Identity && (placed->Donor || clock < placed->Locked))))
+                    return reject();
+                item = *authoritative;
+            }
+            else
+            {
+                const auto* retainedItem = Shares(item);
+                if (!retainedItem || retainedItem->Portion(PickupShare::Host))
+                    return reject();
+                item = retainedItem->Source();
+            }
             if (!Reachable(slot, item.Point))
                 return reject();
+            const auto portion = Portion(item, network.GetMember(slot));
+            if (!portion)
+                return reject();
+            if (!Shares(item))
+                for (const auto& other : peers)
+                    if (other.Held && other.Held->Item.Same(item))
+                        return reject();
+            item = *portion;
             if (item.Kind == ItemKind::Kit && item.Variant)
             {
                 if (!injuries.Injured(slot))
@@ -231,11 +235,11 @@ namespace multiplayer::campaign
         auto& peer = peers[slot];
         const auto& item = peer.Held->Item;
         const auto index = Locate(item);
-        if (!index)
-            return false;
-        auto& placed = ground[*index];
         if (peer.Held->Action == Exchange::Offer)
         {
+            if (!index)
+                return false;
+            auto& placed = ground[*index];
             const auto cost = armory.Offer(slot, item);
             const auto* balance = armory.Balance(slot);
             if (!cost || !balance || !placed || !placed->Reserved || cost->Amount != item.Amount)
@@ -247,6 +251,18 @@ namespace multiplayer::campaign
         }
         else
         {
+            auto* share = Shares(item);
+            if (!index && (!share || share->Portion(PickupShare::Host)))
+                return false;
+            const auto member = network.GetMember(slot);
+            const auto unclaimed = item.Dropped && item.Kind == ItemKind::Ammo && peer.Plan ? peer.Plan->Left : std::uint16_t{};
+            if (share)
+            {
+                const auto portion = share->Portion(member);
+                if (!portion || portion->Amount != item.Amount || (unclaimed && unclaimed >= item.Amount))
+                    return false;
+            }
+            auto* placed = index && ground[*index] ? &*ground[*index] : nullptr;
             if (peer.Plan)
             {
                 if (peer.Replacement && !Locate(*peer.Replacement))
@@ -258,9 +274,17 @@ namespace multiplayer::campaign
             }
             else if (!injuries.FirstAid(slot))
                 return false;
-            if (placed && item.Kind == ItemKind::Ammo && peer.Plan && peer.Plan->Left)
+            if (share)
             {
-                placed->Item.Amount = peer.Plan->Left;
+                share->Consume(member, unclaimed);
+                if (const auto left = share->Portion(member))
+                    Send(slot, { Exchange::Place, 0, *left });
+                else
+                    Send(slot, { Exchange::Remove, 0, item });
+            }
+            else if (placed && unclaimed)
+            {
+                placed->Item.Amount = unclaimed;
                 Publish(Exchange::Place, placed->Item);
             }
             else
