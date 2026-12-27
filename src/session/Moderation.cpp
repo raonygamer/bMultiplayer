@@ -136,7 +136,9 @@ namespace multiplayer::session
         // client cannot retain an operator grant or move its previous actor.
         Clear(slot);
         rosterPending = room.Guests();
-        contextDirty = true;
+        // Withdraw the mapping from local subscribers before dispatch can resume.
+        // The underlying connection can remain open briefly to deliver the notice.
+        UpdateContext();
         Deny(link, ban ? JoinError::Banned : JoinError::Kicked);
         return true;
     }

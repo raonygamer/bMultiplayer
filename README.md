@@ -225,6 +225,27 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Keep at least 16 bits for this mask. Seat eight uses bit 8. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
+### Identify a packet sender
+
+A connected socket can still be waiting for version checks or a free seat. For a packet delivered by this context’s listener, compare the sender’s local `Connection::GetID()` with the latest `multiplayer:connection_N` property. On the server, N is the admitted guest’s seat (1 through 7 on a listen host, 1 through 8 on a dedicated server). A guest sees only `multiplayer:connection_0`, its link to the server. Pending connections and other guests behind the server have no entry.
+
+For example, an extension that accepts commands for the first guest can check the following before applying its own rules.
+
+```cpp
+bool FromFirstGuest(const foundry::network::NetworkContext& room,
+                    const foundry::network::Connection& sender)
+{
+    constexpr foundry::Identifier First("multiplayer:connection_1");
+    const auto properties = room.GetProperties();
+    const auto* id = properties ? properties->Get<std::uint64_t>(First) : nullptr;
+    return id && sender.IsConnected() && sender.GetID() == *id;
+}
+```
+
+Read the properties inside the packet callback. A saved snapshot can outlive a kick or a seat change. Connection IDs are local to one endpoint. Never send them over the wire or trust a seat supplied by a packet. When sending private data, select admitted connections individually since a transport broadcast also reaches clients waiting for admission.
+
+### Simulation and replication
+
 The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guests send controls and cosmetic arm samples. The server distributes resolved poses and sends private corrections to their owners. A trigger press carries the current mission, unit, placement and weapon. The server rejects guest shot records. It uses the simulation clock for weapon cadence and discards expired button presses without replaying a backlog. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
 Each guest has a dedicated character controller and collider on the server. The guest sends stick axes, look angles and buttons. BLACK applies gravity and resolves contacts on the server. After 150 ms without fresh input, the character stops driving the stick and remains in the world. The guest compares corrections against its prediction at the acknowledged input. A new placement invalidates earlier commands and resets prediction.

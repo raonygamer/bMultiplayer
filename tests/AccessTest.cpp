@@ -144,6 +144,92 @@ namespace
         reject(link);
     }
 
+    /// A second mod's packet. It never names a player or imports the campaign SDK.
+    struct Marker final : net::PacketOf<Marker>
+    {
+        static constexpr std::string_view Name = "markers:location"; ///< Independently registered wire type.
+        std::uint32_t Location = 0;                                  ///< Application data.
+
+        /// @copydoc foundry::network::Packet::WritePayload
+        bool WritePayload(Writer& writer) const override
+        {
+            return writer.Write(Location);
+        }
+
+        /// @copydoc foundry::network::Packet::ReadPayload
+        bool ReadPayload(Reader& reader) override
+        {
+            return reader.Read(Location);
+        }
+    };
+
+    /// An extension must be able to identify the sender through bFoundry alone.
+    void Attribution()
+    {
+        constexpr foundry::Identifier Campaign("foundry:campaign");
+        constexpr foundry::Identifier First("multiplayer:connection_1");
+        constexpr foundry::Identifier Authority("multiplayer:connection_0");
+        const foundry::ModIdentity markers = { "markers", "other", "markers" };
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>(Image);
+        auto pending = std::make_unique<Node>(Image);
+        RUNNER_CHECK(host->Service.Attach(markers));
+        auto& server = host->Campaign;
+        RUNNER_CHECK(server.StartDedicated(Loopback, 0, "Server"));
+        const auto port = server.GetRoom().Port;
+        const auto room = host->Service.GetContexts().FindService(Campaign);
+        RUNNER_CHECK(room && room.GetLocalServer() && !room.GetProperties()->Get<std::uint64_t>(First));
+
+        unsigned delivered = 0;
+        unsigned accepted = 0;
+        auto subscription = room.GetPacketListener().Register<Marker>(markers, [&](const Marker& packet, const net::Connection& peer)
+        {
+            ++delivered;
+            const auto properties = room.GetProperties();
+            const auto* sender = properties->Get<std::uint64_t>(First);
+            if (sender && peer.IsConnected() && *sender == peer.GetID())
+                accepted += packet.Location;
+        });
+        RUNNER_CHECK(subscription);
+        // Opening both transports alone does not entitle this connection to a seat.
+        auto applicant = pending->Service.GetContexts().Register(pending->Owner, "campaign", { .Capabilities = net::Transport::Both, .DefaultTransport = net::Transport::TCP });
+        RUNNER_CHECK(applicant && applicant->Connect({ .Port = port }, net::Transport::Both));
+        Exchange(*host, *pending, 1000);
+        const auto early = applicant->GetContext().GetLocalClient();
+        RUNNER_CHECK(early && early->GetConnection().IsConnected());
+        RUNNER_CHECK(!room.GetProperties()->Get<std::uint64_t>(First));
+        Marker message;
+        message.Location = 5;
+        RUNNER_CHECK(early->Send(message));
+        Exchange(*host, *pending, 1010);
+        RUNNER_CHECK(delivered == 1 && !accepted);
+
+        RUNNER_CHECK(guest->Campaign.Start(Role::Guest, Loopback, port, "Guest"));
+        Exchange(*host, *guest, 1100);
+        const auto client = guest->Service.GetContexts().FindService(Campaign);
+        const auto player = client.GetLocalClient();
+        RUNNER_CHECK(player && room.GetLocalServer()->GetClients().size() == 2);
+        const auto properties = client.GetProperties();
+        const auto* authority = properties->Get<std::uint64_t>(Authority);
+        RUNNER_CHECK(authority && *authority == player->GetConnection().GetID());
+        RUNNER_CHECK(!properties->Get<std::uint64_t>(First) && !room.GetProperties()->Get<std::uint64_t>(Authority));
+        RUNNER_CHECK(player->Send(message));
+        Exchange(*host, *guest, 1110);
+        RUNNER_CHECK(delivered == 2 && accepted == 5);
+
+        message.Location = 9;
+        RUNNER_CHECK(early->Send(message));
+        Exchange(*host, *pending, 1120);
+        RUNNER_CHECK(delivered == 3 && accepted == 5);
+        RUNNER_CHECK(player->Send(message));
+        RUNNER_CHECK(server.Remove(1, server.GetParticipant(1), false));
+        RUNNER_CHECK(!room.GetProperties()->Get<std::uint64_t>(First));
+        Exchange(*host, *guest, 1130);
+        RUNNER_CHECK(accepted == 5 && !client.GetProperties()->Get<std::uint64_t>(Authority));
+        server.Stop();
+        RUNNER_CHECK(!room && !room.GetProperties());
+    }
+
     /// A departure frees one route permanently. Identity and grants have distinct lifetimes.
     void Membership()
     {
@@ -163,6 +249,15 @@ namespace
             return std::get<bool>(context.GetProperties()->Values.at(one->Owner.Identify("admitted")));
         };
         RUNNER_CHECK(admitted());
+        const auto authority = host->Service.GetContexts().GetContext("multiplayer:campaign");
+        const auto connection = [&](std::string_view name)
+        {
+            const auto properties = authority.GetProperties();
+            const auto* id = properties->Get<std::uint64_t>(host->Owner.Identify(name));
+            return id ? *id : std::uint64_t{};
+        };
+        const auto original = connection("connection_1");
+        RUNNER_CHECK(original && !connection("connection_2"));
         const auto member = server.GetMember(1);
         const auto first = server.GetParticipant(1);
         RUNNER_CHECK(member.ID && first && server.GetKey(1) == identity.GetFingerprint());
@@ -170,6 +265,7 @@ namespace
         RUNNER_CHECK(copy->Campaign.Join(link, "Copy"));
         Exchange(*host, *copy, 1100);
         RUNNER_CHECK(copy->Campaign.GetRoom().Error == JoinError::Duplicate);
+        RUNNER_CHECK(connection("connection_1") == original && !connection("connection_2"));
         RUNNER_CHECK(server.GetRoom().Members == 2 && server.SetOperator(1, true));
         RUNNER_CHECK(!server.Remove(1, first + 1, true) && !server.Remove(0, server.GetParticipant(0), false));
         RUNNER_CHECK(server.Remove(1, first, false) && !server.IsOperator(1) && !server.GetMember(1).ID);
@@ -179,10 +275,15 @@ namespace
         RUNNER_CHECK(other->Campaign.Join(link, "One"));
         Exchange(*host, *other, 1400);
         RUNNER_CHECK(server.GetMember(1) != member && !server.Remove(1, first, true));
+        const auto replacement = connection("connection_1");
+        RUNNER_CHECK(replacement && replacement != original);
         copy->Campaign.Stop();
         RUNNER_CHECK(copy->Campaign.Join(link, "Changed"));
         Exchange(*host, *copy, 1500);
         RUNNER_CHECK(server.GetMember(2) == member && !server.IsOperator(2));
+        RUNNER_CHECK(connection("connection_1") == replacement);
+        const auto returned = connection("connection_2");
+        RUNNER_CHECK(returned && returned != original && returned != replacement);
         RUNNER_CHECK(server.GetParticipant(2) != first && server.GetKey(2) == identity.GetFingerprint());
         Exchange(*host, *one, 7400);
         RUNNER_CHECK(one->Campaign.GetRoom().Error == JoinError::Kicked && server.GetRoom().Members == 6);
@@ -258,6 +359,7 @@ namespace
     const Suite Text(BRUNNER_TEST_NAME, "links", Links);                    ///< Parse every truncated invitation.
     const Suite Policy(BRUNNER_TEST_NAME, "scope", Scope);                  ///< LAN safety and explicit publication.
     const Suite Checks(BRUNNER_TEST_NAME, "admission", Admission);          ///< Credentials and build checks.
+    const Suite Routes(BRUNNER_TEST_NAME, "sender", Attribution);           ///< Campaign admission across independent mod packets.
     const Suite Seats(BRUNNER_TEST_NAME, "membership", Membership);         ///< Reconnection and operator release.
     const Suite Block(BRUNNER_TEST_NAME, "ban-file", Bans);                 ///< Persistent moderation.
     const Suite Commands(BRUNNER_TEST_NAME, "console", ModerationCommands); ///< Operator input grammar.

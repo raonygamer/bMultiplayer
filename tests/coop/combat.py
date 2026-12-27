@@ -794,7 +794,6 @@ def gunfire(host, guest, ally):
                 assert delta["tracers"] > 0, (client.name, delta)
         print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)
 
-
     # A locally injected weapon must never reach the authoritative bullet pool.
     assert guest.call("player", action="weapon", weapon="BG1_MGN", rounds=6)["ok"]
     guest.wait(lambda: guest.call("mission")["player"].get("weapon") == "BG1_MGN"
@@ -806,20 +805,31 @@ def gunfire(host, guest, ally):
     slot = guest.probe("lobby")["slot"]
     weapon = guest.probe("rewards")["weapon"]
     before = {client: client.probe("gunfire") for client in (host, ally)}
-    for allowed in (False, True):
-        guest.wait(lambda: guest.probe()["animation"] == 0 and guest.probe()["weapon_state"] == 0,
-                   "finish the native cocking cycle", 6)
-        if allowed:
-            assert host.probe("issue", slot=slot, weapon=weapon, rounds=5)["ok"]
-        rounds = guest.probe()["rounds"]
-        print("Local revolver before firing", allowed, rounds, guest.probe()["animation"], flush=True)
-        guest.key("Mouse1", .27)
-        guest.wait(lambda: guest.probe()["rounds"] == rounds - 1, "fire the local revolver", 3)
-        time.sleep(1)
-        for client in (host, ally):
-            after = client.probe("gunfire")
-            for field in ("sounds", "flashes"):
-                assert after[field] - before[client][field] == int(allowed), (client.name, allowed, after)
+    stock = host.probe("balance", slot=slot)["slots"]
+    assert all(gun[0] != weapon for gun in stock)
+    assert not guest.probe()["can_predict"]
+    guest.key("Mouse1", .27)
+    assert guest.probe()["rounds"] == 6 and not guest.probe()["animation"]
+    # Exercise server rejection independently of the local prediction gate.
+    assert guest.probe("trigger", weapon=weapon)["sent"]
+    guest.wait(lambda: guest.probe()["confirmed"], "resolve the unissued trigger", 3)
+    assert host.probe("balance", slot=slot)["slots"] == stock
+    for client in (host, ally):
+        after = client.probe("gunfire")
+        for field in ("sounds", "flashes"):
+            assert after[field] == before[client][field], (client.name, after)
+
+    assert host.probe("issue", slot=slot, weapon=weapon, rounds=5)["ok"]
+    guest.wait(lambda: guest.probe()["can_predict"] and guest.probe()["rounds"] == 5,
+               "receive the issued magazine", 3)
+    guest.key("Mouse1", .27)
+    guest.wait(lambda: guest.probe()["rounds"] == 4, "fire the issued revolver", 3)
+    time.sleep(1)
+    assert [weapon, 4, 0] in host.probe("balance", slot=slot)["slots"]
+    for client in (host, ally):
+        after = client.probe("gunfire")
+        for field in ("sounds", "flashes"):
+            assert after[field] - before[client][field] == 1, (client.name, after)
     print("Server rejected guest-only equipment and relayed one shot after issuing the weapon", flush=True)
 
 

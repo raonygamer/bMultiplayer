@@ -1,6 +1,7 @@
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
+#include <format>
 #include <utility>
 
 namespace multiplayer::session
@@ -122,6 +123,11 @@ namespace multiplayer::session
         data.Values[owner.Identify("members")] = std::uint64_t(room.Members);
         data.Values[owner.Identify("local_slot")] = std::uint64_t(room.GetLocalPlayer());
         data.Values[owner.Identify("admitted")] = room.Mode == Role::Host || room.Local < Capacity;
+        // Only assigned routes have a link. Pending transports and guests seen
+        // through a server relay must never appear as direct packet senders.
+        for (unsigned slot = 0; slot < peers.size(); ++slot)
+            if (const auto& link = peers[slot].Link)
+                data.Values[owner.Identify(std::format("connection_{}", slot))] = link->GetID();
         if (room.Mode == Role::Host && access == Access::LAN)
         {
             Listing listing;

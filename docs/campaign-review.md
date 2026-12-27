@@ -1,6 +1,6 @@
 # Campaign server decisions
 
-**bMultiplayer 0.3.20 defaults to trusted LAN play.** See the [running instructions](../README.md#running) for the current build. The decisions below describe the intended behavior. The last column tracks implementation on dev.
+**bMultiplayer 0.3.21 defaults to trusted LAN play.** See the [running instructions](../README.md#running) for the current build. The decisions below describe the intended behavior. The last column tracks implementation on dev.
 
 All modes require the same BLACK revision, protocol, bRunner, bJIT, bKRNL, bFoundry, bMultiplayer and loaded mod versions. Matching self-reported versions does not authenticate a player.
 

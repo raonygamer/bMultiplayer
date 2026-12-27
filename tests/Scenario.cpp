@@ -103,6 +103,12 @@ namespace multiplayer::tests
         }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
+        if (action == "trigger")
+        {
+            const auto weapon = request.Arguments.value("weapon", unsigned(campaign::Inventory::WeaponCount));
+            return { { "sent", weapon < campaign::Inventory::WeaponCount &&
+                                   service.RequestAction(protocol::Action::Fire, static_cast<std::uint8_t>(weapon + 1)) } };
+        }
         if (action == "balance")
         {
             const auto slot = request.Arguments.value("slot", unsigned(Capacity));
@@ -703,6 +709,7 @@ namespace multiplayer::tests
         if (auto weapon = body.Carried.Weapon; weapon && weapon->Primary)
         {
             result["can_predict"] = service.CanPredictFire(weapon->ID);
+            result["confirmed"] = service.EquipmentForPlay() != nullptr;
             result["weapon_state"] = weapon->State;
             result["rounds"] = weapon->Primary->Rounds;
         }
