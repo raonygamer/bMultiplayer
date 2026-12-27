@@ -26,6 +26,8 @@ def duel(shooter, target):
     after = target.probe()["health"]
     assert shooter.probe("strike", target=key)["struck"] == key
     target.wait(lambda: target.probe()["health"] < after, "apply a partner's melee hit", 3)
+    time.sleep(.5)
+    assert after - target.probe()["health"] in (50, 100), "strike charged incorrectly"
     print(f"{shooter.name} fired and struck, {target.name} health {health} -> {after} -> {target.probe()['health']}", flush=True)
     assert target.call("player", action="invulnerable", enabled=True)["ok"]
 
@@ -129,3 +131,49 @@ def wounds(party, ready):
     assert guest.probe("use_pack")["health"] == maximum
     guest.wait(lambda: guest.probe()["health"] == second, "reject a locally manufactured kit", 3)
     print(f"Server hit a locally protected guest twice ({first}, {second}). Only the acquired kit healed.", flush=True)
+
+    # Keep the local protection active for a server strike and two simultaneous shock waves.
+    key = next(a["key"] for a in host.probe("actors")["actors"] if a["partner"] == 1)
+    assert host.probe("strike", target=key)["struck"] == key
+    guest.wait(lambda: guest.probe()["health"] < second, "receive the server strike", 3)
+    time.sleep(.5)
+    remaining = guest.probe()["health"]
+    assert second - remaining in (50, 100)
+    assert host.probe("shock", target=key)["queued"] == 125
+    guest.wait(lambda: guest.probe()["health"] == remaining - 100, "receive the combined shock wave", 4)
+    time.sleep(.5)
+    assert guest.probe()["health"] == remaining - 100
+    print("The server charged one melee hit and 100 HP for two simultaneous blast contributions", flush=True)
+
+
+def dedicated_duel(party):
+    """Deny a distant melee request. Then route real hits between two guests on a server without a player."""
+    from link import body
+
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3, "difficulty": 0, "friendly_fire": True})
+    server.logged("multiplayer: dedicated 127.")
+    first = party.add("One")
+    first.join()
+    first.wait(lambda: first.probe().get("control"), "take control", 35)
+    assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
+    second = party.add("Two")
+    second.join()
+    second.wait(lambda: second.probe().get("control"), "take control", 35)
+    for client, slots in ((server, (1, 2)), (first, (2,)), (second, (1,))):
+        client.wait(lambda: all(body(client, slot) == 1 for slot in slots), "attach both guests", 10)
+    x, y, z = first.probe()["position"][:3]
+    second.move([x + 5, y, z])
+    time.sleep(1)
+    assert math.dist(first.probe()["position"][:3], second.probe()["position"][:3]) > 3
+    key = next(a["key"] for a in first.probe("actors")["actors"] if a["partner"] == 2)
+    protected = second.probe()["health"]
+    assert first.probe("strike", target=key)["struck"] == key
+    time.sleep(.7)
+    assert second.probe()["health"] == protected
+    second.move([x + 1.4, y, z])
+    # Face each other. At this distance a side-on torso can clear BLACK's muzzle ray.
+    second.look(-math.pi / 2)
+    time.sleep(1)
+    duel(first, second)
+    duel(second, first)
+    assert server.probe()["members"] == 6 and not body(server, 0)

@@ -82,9 +82,6 @@ namespace multiplayer::campaign
 
     void Injuries::Bullet(std::uint8_t slot, const Character& shooter, float power)
     {
-        const auto* player = network.GetPlayer(slot);
-        if (!slot || !player || player->Down || !player->Ready || player->Joining || patients[slot].Owner != network.GetParticipant(slot))
-            return;
         const auto source = combat.GetShooter();
         if (source != Unassigned || shooter.Type == Character::Player)
         {
@@ -97,6 +94,16 @@ namespace multiplayer::campaign
                 return;
             power *= actors.EnemyDamage();
         }
+        Hurt(slot, power);
+    }
+
+    void Injuries::Hurt(std::uint8_t slot, float power)
+    {
+        if (!server || !slot || slot >= Capacity || server != network.GetParticipant(0))
+            return;
+        const auto* player = network.GetPlayer(slot);
+        if (!player || player->Down || !player->Ready || player->Joining || patients[slot].Owner != network.GetParticipant(slot))
+            return;
         auto& victim = patients[slot];
         if (!victim.Points.Hurt(power))
             return;

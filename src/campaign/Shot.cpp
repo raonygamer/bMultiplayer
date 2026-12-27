@@ -5,10 +5,15 @@
 
 namespace multiplayer::campaign
 {
-    bool FireCadence::Accept(std::uint64_t now, float interval) noexcept
+    bool FireCadence::Accept(std::uint32_t participant, std::uint64_t now, float interval) noexcept
     {
-        if (!std::isfinite(interval) || interval < 0)
+        if (!participant || !std::isfinite(interval) || interval < 0)
             return false;
+        if (owner != participant)
+        {
+            owner = participant;
+            next = 0;
+        }
         const double period = std::max(20., 1000. * interval);
         const double time = static_cast<double>(now);
         if (next > time + std::min(period, 120.) + 1.)

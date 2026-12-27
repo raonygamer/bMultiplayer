@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Health.hpp>
+#include <multiplayer/campaign/Projectiles.hpp>
 
 #include <runner/tests/Suite.hpp>
 
@@ -120,9 +121,30 @@ namespace
         }
     }
 
-    const Suite Seats(BRUNNER_TEST_NAME, "occupants", Lifetime);   ///< Seat reuse.
-    const Suite Falls(BRUNNER_TEST_NAME, "lethal", Knockdown);     ///< Lethal edge.
-    const Suite Kits(BRUNNER_TEST_NAME, "kit-amounts", Pouch);     ///< Exact healing.
-    const Suite Invalid(BRUNNER_TEST_NAME, "invalid-hit", Inputs); ///< Nonfinite damage.
-    const Suite Packets(BRUNNER_TEST_NAME, "wire", Wire);          ///< Packet framing.
+    /// Only a current thrower can damage another player. Preserve self damage without team damage.
+    void Explosions()
+    {
+        using campaign::Projectiles;
+        for (std::uint8_t victim = 0; victim <= Capacity; ++victim)
+        {
+            const bool active = victim && victim < Capacity;
+            for (unsigned id = 0; id <= 255; ++id)
+            {
+                const auto owner = static_cast<std::uint8_t>(id);
+                const bool occupied = active && owner && owner < Capacity;
+                RUNNER_CHECK(!Projectiles::HitsGuest(victim, 1, owner, false, true));
+                RUNNER_CHECK(Projectiles::HitsGuest(victim, 1, owner, true, false) == (occupied && victim == owner));
+                RUNNER_CHECK(Projectiles::HitsGuest(victim, 1, owner, true, true) == occupied);
+                RUNNER_CHECK(Projectiles::HitsGuest(victim, id, Unassigned, false, false) == (active && (id == 0 || id == 2)));
+                RUNNER_CHECK(Projectiles::HitsGuest(victim, id, Unassigned, false, true) == (active && (id == 0 || id == 2 || id == 3)));
+            }
+        }
+    }
+
+    const Suite Blasts(BRUNNER_TEST_NAME, "blast-ownership", Explosions); ///< Every side and guest identity.
+    const Suite Seats(BRUNNER_TEST_NAME, "occupants", Lifetime);          ///< Seat reuse.
+    const Suite Falls(BRUNNER_TEST_NAME, "lethal", Knockdown);            ///< Lethal edge.
+    const Suite Kits(BRUNNER_TEST_NAME, "kit-amounts", Pouch);            ///< Exact healing.
+    const Suite Invalid(BRUNNER_TEST_NAME, "invalid-hit", Inputs);        ///< Nonfinite damage.
+    const Suite Packets(BRUNNER_TEST_NAME, "wire", Wire);                 ///< Packet framing.
 }

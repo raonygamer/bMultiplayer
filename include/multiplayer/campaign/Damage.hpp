@@ -9,6 +9,7 @@
 namespace multiplayer::campaign
 {
     class Combat;
+    class Injuries;
     class Projectiles;
 
     /// Host decisions for damage to mission characters.
@@ -20,7 +21,8 @@ namespace multiplayer::campaign
         /// @param channel Ordered world events.
         /// @param replay Partner responsible for the active pellet, if any.
         /// @param explosives Ownership of the active explosion.
-        Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives);
+        /// @param patients Server health of the remote players.
+        Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients);
 
         /// @param hooks Runtime lifetime group.
         /// @return Whether the damage paths are available.
@@ -66,6 +68,7 @@ namespace multiplayer::campaign
         foundry::GPointer<black::Vector4> ray;           ///< Reusable aligned title argument.
         const Combat& shots;                             ///< Replay context borrowed from the campaign.
         const Projectiles& projectiles;                  ///< Guest ordnance before returning from the blast.
+        Injuries& injuries;                              ///< Server health for partner hits.
         std::uint8_t source = Unassigned;                ///< Partner responsible for a melee strike or delayed explosion.
         std::uint8_t kind = 0;                           ///< Native kill category awaiting the corresponding death.
         Identity pending = {};                           ///< Physics victim not yet reported through the normal death path.

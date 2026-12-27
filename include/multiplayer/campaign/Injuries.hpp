@@ -12,7 +12,7 @@ namespace multiplayer::campaign
     class Actors;
     class Combat;
 
-    /// Authoritative bullet damage and treatment for players represented by squad actors.
+    /// Authoritative damage and treatment for players represented by squad actors.
     class MULTIPLAYER_API Injuries
     {
     public:
@@ -28,6 +28,9 @@ namespace multiplayer::campaign
         bool Install(foundry::HookGroup& hooks);
         /// @param local Current simulation attempt.
         void Update(const Player& local);
+        /// @param slot Victim of an accepted hit in the server simulation.
+        /// @param power Final damage computed by BLACK after room rules.
+        void Hurt(std::uint8_t slot, float power);
         /// @param slot Recipient of an immediate-use kit committed by the pickup authority.
         void FirstAid(std::uint8_t slot);
         /// @param event Routed treatment request or player damage confirmation.

@@ -94,6 +94,16 @@ namespace multiplayer::campaign
                 else if (side == ProjectilePool::Enemy && exploding.Hostile)
                     power *= actors.EnemyDamage();
             }
+            else if (body && IsPartner(body->Object.Key) && network.GetRoom().Mode == Role::Host)
+            {
+                const auto* thrower = exploding.Participant ? network.GetPlayer(exploding.Slot) : nullptr;
+                const bool current = thrower && thrower->Ready && thrower->Load == exploding.Load &&
+                                     exploding.Participant == network.GetParticipant(exploding.Slot);
+                if (!HitsGuest(PartnerSlot(body->Object.Key), side, exploding.Slot, current, actors.FriendlyFire()))
+                    return;
+                if (side == ProjectilePool::Enemy && exploding.Hostile)
+                    power *= actors.EnemyDamage();
+            }
             // 0x1C8327 keeps the first source unless a stronger hit arrives
             // before 0x1CE80F applies the accumulated damage.
             if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < blasts.size() && (!body->Explosion.Active || power > body->Explosion.Power))
@@ -120,6 +130,25 @@ namespace multiplayer::campaign
         if (index >= entries.size() || offset % sizeof(Projectile))
             return nullptr;
         return &entries[index];
+    }
+
+    bool Projectiles::HitsGuest(std::uint8_t slot, unsigned side, std::uint8_t owner, bool current, bool friendly) noexcept
+    {
+        if (!slot || slot >= Capacity)
+            return false;
+        switch (side)
+        {
+        case ProjectilePool::Player:
+            return friendly;
+        case ProjectilePool::Ally:
+            // A relayed guest projectile travels as an ally. Self damage survives friendly fire being off.
+            return owner && owner < Capacity && current && (owner == slot || friendly);
+        case ProjectilePool::Enemy:
+        case 2: // Scenery.
+            return true;
+        default:
+            return false;
+        }
     }
 
     std::uint8_t Projectiles::GetThrower(const Character& victim) const noexcept

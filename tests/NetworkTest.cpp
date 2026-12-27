@@ -627,12 +627,12 @@ namespace
         shot.Target = 3;
         shooter.Weapon = 1;
         campaign::FireCadence cadence;
-        REQUIRE(cadence.Accept(1000, .1f));
-        REQUIRE(cadence.Accept(1000, .1f));
-        REQUIRE(!cadence.Accept(1000, .1f));
-        REQUIRE(!cadence.Accept(1080, .1f));
-        REQUIRE(cadence.Accept(1100, .1f));
-        REQUIRE(!cadence.Accept(1100, std::numeric_limits<float>::quiet_NaN()));
+        REQUIRE(cadence.Accept(1, 1000, .1f));
+        REQUIRE(cadence.Accept(1, 1000, .1f));
+        REQUIRE(!cadence.Accept(1, 1000, .1f));
+        REQUIRE(!cadence.Accept(1, 1080, .1f));
+        REQUIRE(cadence.Accept(1, 1100, .1f));
+        REQUIRE(!cadence.Accept(1, 1100, std::numeric_limits<float>::quiet_NaN()));
         shot.Count = 1;
         shot.Range = 70;
         shot.Speed = 400;

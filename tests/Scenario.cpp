@@ -384,7 +384,7 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "actors" || action == "strike" || action == "arm" || action == "report")
+        if (action == "actors" || action == "shock" || action == "strike" || action == "arm" || action == "report")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
@@ -446,6 +446,14 @@ namespace multiplayer::tests
                             held->Suppressed = request.Arguments.at("suppressed").get<bool>();
                         WeaponSound::Fire(channel, GPointer<const Vector4>::Of(&actor.Position), held->Definition->Optics->Player.ShotInterval);
                         return { { "fired", true } };
+                    }
+                    if (action == "shock" && id && id == target && partner != Unassigned)
+                    {
+                        const auto point = GPointer<const Vector4>::Of(&body.Position);
+                        const auto radius = std::bit_cast<unsigned>(8.f);
+                        for (float power : { 75.f, 50.f })
+                            Character::QueueBlast(brain.Body, 0, 0, power, point, radius, ProjectilePool::Player, 0);
+                        return { { "queued", actor.Explosion.Active ? actor.Explosion.Power : 0.f } };
                     }
                     if (action == "strike" && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
                     {

@@ -75,7 +75,9 @@ namespace multiplayer::campaign
                 constexpr std::uint32_t IgnoreArgument = 8;
                 const auto stack = cpu.GetRegister(Register::ESP);
                 auto ignored = GPointer<GPointer<Character>>(stack + IgnoreArgument);
-                if (actors.FriendlyFire())
+                // On an unattended server the local body follows the first guest.
+                // Including it in the ray absorbs shots before they reach the actual victim.
+                if (actors.FriendlyFire() && !network.GetRoom().IsDedicatedServer())
                 {
                     constexpr unsigned PlayerMask = 8; // Player intersection at 0x1CDED0.
                     *GPointer<std::uint32_t>(stack + 4) |= PlayerMask;
@@ -210,7 +212,7 @@ namespace multiplayer::campaign
                     const auto* entry = database ? database->Definition(shot.Type) : nullptr;
                     if (!entry || !entry->Optics || entry->Name != std::bit_cast<std::uint64_t>(shot.Name) ||
                         shot.Count > std::max(1, entry->Optics->Player.Pellets) ||
-                        network.GetSampleAge(slot) > 500 || !shooters[slot].Cadence.Accept(clock, entry->Optics->Player.ShotInterval) ||
+                        network.GetSampleAge(slot) > 500 || !shooters[slot].Cadence.Accept(shot.Participant, clock, entry->Optics->Player.ShotInterval) ||
                         !armory.Fire(slot, shot.Type, player->Stance & Player::Suppressed))
                         continue;
                     shot.SetBallistics(entry->Optics->AmmoKind, entry->Optics->FireType, entry->Optics->Player.Range, player->Stance & Player::Suppressed);
@@ -304,7 +306,6 @@ namespace multiplayer::campaign
         if (!Participant)
             return;
         Participant = 0;
-        Cadence = {};
         Voice = {};
         if (Block)
             Block->Pool.Shots = {};

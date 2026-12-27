@@ -123,6 +123,30 @@ namespace
         }
     }
 
+    /// An occupied seat keeps its firing budget across local reloads, readiness changes and weapon swaps.
+    void Sustained()
+    {
+        FireCadence cadence;
+        RUNNER_CHECK(!cadence.Accept(0, 300, .1f));
+        RUNNER_CHECK(cadence.Accept(18, 300, .1f));
+        RUNNER_CHECK(cadence.Accept(18, 300, .1f));
+        for (unsigned time = 300; time < 399; ++time)
+        {
+            RUNNER_CHECK(!cadence.Accept(18, time, .01f));
+            RUNNER_CHECK(!cadence.Accept(0, time, .1f));
+            RUNNER_CHECK(!cadence.Accept(19, time, std::numeric_limits<float>::infinity()));
+            RUNNER_CHECK(!cadence.Accept(18, time, .1f));
+        }
+        RUNNER_CHECK(cadence.Accept(18, 400, .1f));
+        RUNNER_CHECK(cadence.Accept(19, 400, .1f));
+        RUNNER_CHECK(cadence.Accept(19, 400, .1f));
+        RUNNER_CHECK(!cadence.Accept(19, 400, .1f));
+        unsigned accepted = 0;
+        for (unsigned time = 1000; time < 11000; ++time)
+            accepted += cadence.Accept(19, time, .08f);
+        RUNNER_CHECK(accepted >= 125 && accepted <= 127);
+    }
+
     /// Client-supplied flight speed, maximum reach, fire type and suppressor cannot override the server.
     void Ballistics()
     {
@@ -182,6 +206,7 @@ namespace
     }
 
     const Suite FlightRules(BRUNNER_TEST_NAME, "server-ballistics", Ballistics); ///< Stock bullet configuration.
+    const Suite Rate(BRUNNER_TEST_NAME, "sustained-fire", Sustained);            ///< Long-run rate limit and slot reuse.
     const Suite Buckshot(BRUNNER_TEST_NAME, "pellet-cones", Pellets);            ///< Inconsistent trigger pulls.
     const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);               ///< Launch transforms.
     const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);               ///< Slot reuse.

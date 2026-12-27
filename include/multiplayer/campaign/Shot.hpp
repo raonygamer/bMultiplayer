@@ -18,13 +18,15 @@ namespace multiplayer::campaign
     class MULTIPLAYER_API FireCadence
     {
     public:
+        /// @param participant Current owner assigned by the server.
         /// @param now Monotonic server time in milliseconds.
         /// @param interval Seconds between shots from the server weapon database.
         /// @return Whether this shot fits the available firing time.
-        bool Accept(std::uint64_t now, float interval) noexcept;
+        bool Accept(std::uint32_t participant, std::uint64_t now, float interval) noexcept;
 
     private:
-        double next = 0; ///< Earliest scheduled shot in milliseconds.
+        std::uint32_t owner = 0; ///< Independent of changes to the client's reported load or readiness.
+        double next = 0;         ///< Earliest scheduled shot in milliseconds.
     };
 
     /// One trigger pull with its actor and both load generations.

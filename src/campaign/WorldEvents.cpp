@@ -10,7 +10,7 @@ namespace multiplayer::campaign
         events(service),
         injuries(service, events, supplies, characters, shots),
         projectiles(service, events, characters, shots),
-        damage(service, characters, events, shots, projectiles),
+        damage(service, characters, events, shots, projectiles, injuries),
         travel(service, events),
         life(service, travel, events),
         outcome(service, events, life),

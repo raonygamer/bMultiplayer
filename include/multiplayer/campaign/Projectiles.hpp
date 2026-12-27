@@ -42,6 +42,14 @@ namespace multiplayer::campaign
         /// @return Whether to forward an accepted guest launch.
         bool Apply(const Event& event, const Player& local, Armory& supplies, std::uint64_t now);
 
+        /// @param slot Guest represented by the victim's squad actor.
+        /// @param side BLACK's source classification.
+        /// @param owner Original thrower or Unassigned for an unowned blast.
+        /// @param current Whether that thrower still belongs to this mission attempt.
+        /// @param friendly Whether this room allows team damage.
+        /// @return Whether to include this contribution before the native shock waves merge.
+        static bool HitsGuest(std::uint8_t slot, unsigned side, std::uint8_t owner, bool current, bool friendly) noexcept;
+
         /// @param victim Character whose queued explosion is taking effect.
         /// @return The issuing guest, if they are still in this attempt.
         std::uint8_t GetThrower(const black::Character& victim) const noexcept;
