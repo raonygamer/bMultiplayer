@@ -276,7 +276,7 @@ namespace multiplayer::campaign
 
     void Actors::Receive(black::World& world, std::uint64_t now)
     {
-        auto* host = network.GetPlayer(0);
+        auto* host = network.GetSample(0);
         if (!host)
         {
             // Player samples expire before the session times out. Releasing

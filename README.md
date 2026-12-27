@@ -39,6 +39,18 @@ The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"excl
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Keep the port on a trusted LAN. The peers report their own versions. The transport does not authenticate identities or encrypt traffic.
 
+## Dedicated simulation
+
+Give the server process its own storage and mods data directory. Set `mods/data/bmultiplayer/session.json` on that copy and start bRunner with its own retail game image. For example, this configuration waits for a guest on loopback and starts level 3 on difficulty 1.
+
+```json
+{"role":"dedicated","address":"127.0.0.1","port":45410,"name":"Squad","level":3,"difficulty":1}
+```
+
+For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own profile. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
+
+See [campaign decisions for review](docs/campaign-review.md) for the unattended defaults and current limits.
+
 ## Scope
 
 A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. Player and enemy poses share a 30 Hz schedule. Each send uses the current frame, with at most one update per rendered frame. The host responds to discovery, sends the roster when membership changes and releases silent slots after 15 seconds. Guests reconnect automatically. A downed guest waits for the same host during an interruption and can still be revived when play resumes. A replacement host starts a fresh load even at the same address and checkpoint. Samples expire after two seconds without updates.
@@ -150,7 +162,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
-The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
+The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
 ## Protocol credits
 

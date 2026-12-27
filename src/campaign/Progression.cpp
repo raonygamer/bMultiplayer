@@ -68,7 +68,7 @@ namespace multiplayer::campaign
         const auto current = network.GetParticipant(0);
         // Keep the attached mission across a timeout. A different host may use the
         // same endpoint, level and load number, but owns a different world.
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         if (!current || !host)
         {
             interrupted |= followed.has_value() && local.Ready;

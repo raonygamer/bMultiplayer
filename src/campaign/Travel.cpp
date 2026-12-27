@@ -102,9 +102,9 @@ namespace multiplayer::campaign
             return true;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
-            if (slot == room.Local || !(room.Members & (1 << slot)))
+            if (slot == room.Local || (slot && !(room.Members & (1 << slot))))
                 continue;
-            const auto* peer = network.GetPlayer(slot);
+            const auto* peer = network.GetSample(slot);
             // A position expires long before the session removes a silent peer.
             // Unloading the old buffer on that gap cannot be undone on reconnect.
             if (!peer)
@@ -238,7 +238,7 @@ namespace multiplayer::campaign
         bool follow = false;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
-            const auto* peer = network.GetPlayer(slot);
+            const auto* peer = network.GetSample(slot);
             if (!peer || slot == room.Local || !peer->Ready || peer->Level != local.Level || peer->Joining)
                 continue;
             if (peer->Unit == local.Unit && peer->NextActive)

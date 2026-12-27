@@ -196,6 +196,8 @@ namespace multiplayer::campaign
 
     bool WorldItems::Touch(Pickup& pickup, bool weapon)
     {
+        if (network.GetRoom().IsDedicatedServer())
+            return false;
         const auto item = Identify(pickup);
         if (!item)
         {

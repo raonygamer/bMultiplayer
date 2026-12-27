@@ -40,6 +40,7 @@ namespace multiplayer::campaign
         }
 
     private:
+        bool dedicated = false;  ///< Ignore local input on the server's streaming anchor.
         bool guest = false;      ///< An admitted guest in a loaded mission.
         bool locked = false;     ///< Host pause for this attempt.
         bool owned = false;      ///< This guest entered a native pause on behalf of the host.

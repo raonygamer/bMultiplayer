@@ -76,7 +76,7 @@ namespace multiplayer::campaign
             if (i == room.Local || (room.Mode != Role::Host && i))
                 continue;
             const auto identity = network.GetParticipant(i);
-            const auto* sample = network.GetPlayer(i);
+            const auto* sample = network.GetSample(i);
             auto& peer = peers[i];
             if (identity != peer.Identity || (sample && sample->Ready && sample->Load != peer.Load))
             {
@@ -229,7 +229,7 @@ namespace multiplayer::campaign
     {
         auto& world = *World::Get();
         const auto room = network.GetRoom();
-        const auto* local = network.GetPlayer(room.Local);
+        const auto* local = network.GetSample(room.Local);
         const auto held = Supplies::Select(world.Local, *selection);
         const auto variant = held ? held->Variant(**PickupManager::Current) : -1;
         if (!local || !held || (held->Kind == ItemKind::Weapon && held->Equipped) || variant < 0)

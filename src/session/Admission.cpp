@@ -102,7 +102,7 @@ namespace multiplayer::session
         net::NetworkProperties data;
         data.Values[owner.Identify("dedicated")] = room.Dedicated;
         data.Values[owner.Identify("members")] = std::uint64_t(room.Members);
-        data.Values[owner.Identify("local_slot")] = std::uint64_t(room.Local);
+        data.Values[owner.Identify("local_slot")] = std::uint64_t(room.GetLocalPlayer());
         data.Values[owner.Identify("admitted")] = room.Mode == Role::Host || room.Local < Capacity;
         if (room.Mode == Role::Host)
         {

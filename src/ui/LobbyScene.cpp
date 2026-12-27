@@ -295,7 +295,7 @@ namespace multiplayer::ui
         const bool hosting = room.Mode == Role::Host;
         panel.Roster = true;
         panel.Title = hosting ? std::format("HOSTING   /   UDP {}", room.Port) : std::format("{}:{}", lobby.Address, lobby.Port);
-        panel.Status = std::format("SQUAD   /   {} OF {}", std::popcount(room.Members), Capacity);
+        panel.Status = std::format("SQUAD   /   {} OF {}", std::popcount(room.Members), Capacity - unsigned(room.Dedicated));
         panel.Local = room.Local;
         if (hosting)
         {

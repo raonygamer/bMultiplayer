@@ -56,7 +56,7 @@ namespace multiplayer::campaign
 
         hooks.HookFunction(black::LookController::ReadInput, [this](auto& original, GPointer<black::LookController> controls)
         {
-            if ((!menu && !locked) || !controls || !controls->Pad || !controls->Pad->Report)
+            if ((!dedicated && !menu && !locked) || !controls || !controls->Pad || !controls->Pad->Report)
                 return original(controls);
             auto& report = *controls->Pad->Report;
             const RestoreReport restore{ report, report };
@@ -67,7 +67,7 @@ namespace multiplayer::campaign
         });
         hooks.HookInstruction(Start.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            if (menu)
+            if (dedicated || menu)
                 cpu.ContinueAt(Handled.Address);
             else if (guest && owned && locked)
                 cpu.ContinueAt(CheckPage.Address);
@@ -144,6 +144,7 @@ namespace multiplayer::campaign
     void Pause::Update(API& network, const Player& local)
     {
         const auto room = network.GetRoom();
+        dedicated = room.IsDedicatedServer();
         const auto* game = black::Game::Get();
         const bool mission = local.Ready && game && game->IsInMission() && !game->Next &&
                              game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending;
@@ -162,7 +163,7 @@ namespace multiplayer::campaign
             return;
 
         // An expired sample during a network interruption is not a resume.
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         if (!host)
             return;
         if (!host->Ready || host->Level != local.Level)

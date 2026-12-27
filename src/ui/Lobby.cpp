@@ -96,7 +96,7 @@ namespace multiplayer::ui
         Failure = foundry::GetRuntime().GetEvents().Subscribe<MissionFailedBuilding>([this](MissionFailedBuilding& menu)
         {
             const auto room = Network.GetRoom();
-            if (room.Mode != Role::Guest || room.Local >= Capacity || !Network.GetPlayer(0))
+            if (room.Mode != Role::Guest || room.Local >= Capacity || !Network.GetSample(0))
                 return;
             std::erase_if(menu.Buttons, [](const MenuButton& button)
             {

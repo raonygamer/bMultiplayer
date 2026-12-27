@@ -219,7 +219,7 @@ namespace multiplayer::campaign
                 return;
         }
         auto& body = world->Local;
-        if (room.Local >= Capacity)
+        if (room.GetLocalPlayer() >= Capacity)
         {
             const bool release = down;
             Reset();

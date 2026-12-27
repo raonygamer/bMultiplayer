@@ -393,7 +393,7 @@ namespace multiplayer::campaign
         if (!sample.Encode(local, pose, lastUpdate))
             return;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
-            if (slot != room.Local && (!slot || room.Mode == Role::Host) && (room.Members & (1u << slot)))
+            if (room.Mode == Role::Guest ? slot == 0 : slot != room.Local && (room.Members & (1u << slot)))
                 network.Send(slot, Stream::Arms, { reinterpret_cast<const std::uint8_t*>(&sample), sizeof(sample) });
     }
 

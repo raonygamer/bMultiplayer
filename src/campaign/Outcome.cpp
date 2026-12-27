@@ -92,7 +92,7 @@ namespace multiplayer::campaign
         // Retain the outcome until that copy can leave the level safely.
         if (request == Request::Quit || request == Request::Complete || request == Request::Fail)
         {
-            if (const auto* host = network.GetPlayer(0))
+            if (const auto* host = network.GetSample(0))
             {
                 std::array<std::uint8_t, 3 + sizeof(report)> state = { host->LoadLevel, host->Load, static_cast<std::uint8_t>(request) };
                 protocol::Write(state, 3, report);
@@ -182,7 +182,7 @@ namespace multiplayer::campaign
         }
         if (game.Next || !game.IsInMission() || network.GetRoom().Mode != Role::Guest)
             return;
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         const auto state = host && !host->Playing ? network.GetValue(protocol::FlowChannel) : Bytes{};
         const bool reported = state.size() == 3 + sizeof(protocol::MissionReport);
         if ((state.size() == 3 || reported) && state[0] == local.Level && state[1] == host->Load)

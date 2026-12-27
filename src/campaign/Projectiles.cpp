@@ -162,7 +162,7 @@ namespace multiplayer::campaign
             if (room.Mode != Role::Host || side > ProjectilePool::Ally)
                 return true;
         }
-        if (room.Members == (1u << room.Local))
+        if (!room.HasGuests())
             return true;
         if (entry)
         {
@@ -175,7 +175,7 @@ namespace multiplayer::campaign
             Event event(Operation::Projectile);
             if (rocket ? rocketUpdates : grenadeReports)
             {
-                const auto* host = network.GetPlayer(0);
+                const auto* host = network.GetSample(0);
                 if (host && (host->Stance & Player::ImpactReports))
                 {
                     const auto id = (std::uint64_t{ network.GetParticipant(room.Local) } << 32) | ++sequence;

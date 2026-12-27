@@ -45,6 +45,7 @@ add_library(bMultiplayer SHARED
     src/campaign/Ammunition.cpp
     src/campaign/AreaHistory.cpp
     src/campaign/ActorPool.cpp
+    src/campaign/Dedicated.cpp
     src/campaign/EnemyWaves.cpp
     src/campaign/Actors.cpp
     src/campaign/Combat.cpp

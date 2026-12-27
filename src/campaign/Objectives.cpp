@@ -201,7 +201,7 @@ namespace multiplayer::campaign
     {
         const auto room = network.GetRoom();
         const auto session = network.GetParticipant(0);
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         const bool guest = room.Mode == Role::Guest && room.Local < Capacity;
         if (owner != session || local.Load != generation || (guest && host && host->Ready && host->Load != hostLoad))
         {

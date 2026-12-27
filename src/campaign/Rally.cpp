@@ -190,6 +190,20 @@ namespace multiplayer::campaign
         if (room.Mode != Role::Guest || room.Local >= Capacity)
             return;
         const auto* host = network.GetPlayer(0);
+        if (room.Dedicated)
+        {
+            // The first guest owns the starting position. Later arrivals form up
+            // beside a living player in this unit, never beside a server camera.
+            for (std::uint8_t slot = 1; slot < room.Local; ++slot)
+            {
+                const auto* member = network.GetPlayer(slot);
+                if (member && member->Ready && !member->Joining && !member->Down && member->Level == local.Level && member->Unit == local.Unit)
+                {
+                    host = member;
+                    break;
+                }
+            }
+        }
         if (!host || !host->Ready || host->Level != local.Level || host->Unit != local.Unit)
             return;
         const auto identity = network.GetParticipant(0);

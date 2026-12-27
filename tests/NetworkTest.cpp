@@ -1343,6 +1343,9 @@ namespace
         }
         REQUIRE(host->Campaign.GetRoom().Members == 6 && first->Campaign.GetRoom().Members == 6);
         REQUIRE(first->Campaign.GetRoom().Dedicated && first->Campaign.GetRoom().Local == 1);
+        REQUIRE(host->Campaign.GetRoom().GetLocalPlayer() == Unassigned);
+        REQUIRE(!host->Campaign.GetPlayer(0) && !first->Campaign.GetPlayer(0));
+        REQUIRE(host->Campaign.GetSample(0) && first->Campaign.GetSample(0));
         REQUIRE(second->Campaign.GetRoom().Local == 2);
         const auto sender = first->Service.GetContexts().GetContext("multiplayer:campaign").GetLocalClient();
         const auto server = host->Campaign.GetParticipant(0);

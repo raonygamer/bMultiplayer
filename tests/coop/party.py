@@ -177,7 +177,7 @@ class Client:
         settings = {"bfoundry/settings.json": config}
         if not lobby:
             settings["bmultiplayer/session.json"] = {
-                **(rules or {}), "role": "host" if host else "guest", "address": "127.0.0.1", "port": port, "name": self.name,
+                "role": "host" if host else "guest", **(rules or {}), "address": "127.0.0.1", "port": port, "name": self.name,
             }
         for relative, data in settings.items():
             path = mods / "data" / relative

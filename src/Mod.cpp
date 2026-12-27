@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Ammunition.hpp>
 #include <multiplayer/campaign/Combat.hpp>
+#include <multiplayer/campaign/Dedicated.hpp>
 #include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/Progression.hpp>
@@ -78,7 +79,8 @@ namespace multiplayer
                     if (mode == "offline")
                         return;
                     ServerRules rules;
-                    if (mode == "host")
+                    const bool server = mode == "dedicated";
+                    if (server || mode == "host")
                     {
                         const auto toggle = [&](const char* key)
                         {
@@ -102,13 +104,20 @@ namespace multiplayer
                     }
                     const auto address = options.value("address", "127.0.0.1");
                     const auto port = options.value("port", nlohmann::json(DefaultPort));
-                    if ((mode != "host" && mode != "guest") || !port.is_number_unsigned() || port == 0 || port > 65535 ||
-                        !Network.Start(mode == "host" ? Role::Host : Role::Guest, address, port.get<std::uint16_t>(), options.value("name", "Player")))
+                    if ((!server && mode != "host" && mode != "guest") || !port.is_number_unsigned() || port == 0 || port > 65535)
+                        throw std::invalid_argument("role or port");
+                    const auto name = options.value("name", "Player");
+                    const auto servicePort = port.get<std::uint16_t>();
+                    if (server)
+                        dedicated.emplace(options.value("level", 0u), options.value("difficulty", 0u));
+                    const bool started = server ? Network.StartDedicated(address, servicePort, name)
+                                                : Network.Start(mode == "host" ? Role::Host : Role::Guest, address, servicePort, name);
+                    if (!started)
                     {
                         foundry::Logger::Warn("multiplayer: session unavailable, check address and port");
                         return;
                     }
-                    if (mode == "host")
+                    if (server || mode == "host")
                         Settings.Set(Network, rules);
                     lobby.Name = ui::Caption(options.value("name", "Player"));
                     if (mode == "guest")
@@ -137,6 +146,8 @@ namespace multiplayer
                     }
                 }
                 const auto mode = Network.GetRoom().Mode;
+                if (!Network.GetRoom().IsDedicatedServer())
+                    dedicated.reset();
                 if (mode == Role::Host || mode == Role::Guest)
                 {
                     if (!background)
@@ -153,6 +164,8 @@ namespace multiplayer
                 const bool sample = Network.IsSampleDue(now);
                 if (sample)
                     local = sampler.Sample();
+                if (dedicated)
+                    dedicated->Update(Network, local, now);
                 if (Pause.HasMenu() || Pause.IsLocked())
                     local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
@@ -161,11 +174,14 @@ namespace multiplayer
                 Reserves.SetOverride(Settings.Unlimited());
                 Pause.Update(Network, local);
                 Missions.Update(Network, local, now);
-                lobby.Update();
+                if (!dedicated)
+                    lobby.Update();
                 Characters.Update(local, now, sample);
                 Shots.Update(local, now);
                 Effects.Update(local, now);
                 Network.EndFrame();
+                if (dedicated)
+                    return;
                 const auto room = Network.GetRoom();
                 auto& scenes = foundry::GetRuntime().GetScenes();
                 if (hud && !scenes.Contains(hud))
@@ -219,6 +235,7 @@ namespace multiplayer
             ui::Backpack backpack;                                   ///< In-world item inspection and sharing.
             ui::HUD* hud = nullptr;                                  ///< Scene stack owns the party overlay.
             ui::Lobby lobby{ Network, Effects.GetLife(), Settings }; ///< Native multiplayer pages.
+            std::optional<campaign::Dedicated> dedicated;            ///< Unattended retail mission driver.
             campaign::PlayerSampler sampler;                         ///< Reads local state at the wire cadence.
             Player local;                                            ///< Most recent sample.
             std::uint8_t members = 0;                                ///< Last reported membership.

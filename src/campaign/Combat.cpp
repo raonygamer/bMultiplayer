@@ -186,7 +186,7 @@ namespace multiplayer::campaign
         {
             if (i == room.Local || i == shot.Shooter || (i && room.Mode == Role::Guest))
                 continue;
-            const auto* peer = network.GetPlayer(i);
+            const auto* peer = network.GetSample(i);
             if (!peer || !peer->Ready || peer->Level != shot.Level)
                 continue;
             shot.Target = peer->Load;
@@ -300,7 +300,7 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         auto* game = Game::Get();
         auto* world = sample.Ready && game && game->IsInMission() && !game->Next ? World::Get() : nullptr;
-        const bool play = world && world->LoadState == UnitSlot::Ready && room.Local < Capacity && std::popcount(room.Members) > 1;
+        const bool play = world && world->LoadState == UnitSlot::Ready && room.Local < Capacity && room.HasGuests();
         if (enabled && (!play || load != sample.Load))
             for (auto& shooter : shooters)
                 shooter.Reset();
@@ -322,7 +322,7 @@ namespace multiplayer::campaign
     void Combat::Advance()
     {
         const auto room = network.GetRoom();
-        const auto* local = network.GetPlayer(room.Local);
+        const auto* local = network.GetSample(room.Local);
         const auto* game = Game::Get();
         if (!local || !local->Ready || !game || !game->IsInMission() || game->Next || game->Paused || game->Stalled)
             return;

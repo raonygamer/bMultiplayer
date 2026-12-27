@@ -92,7 +92,7 @@ namespace multiplayer::session
         return slot < Capacity ? peers[slot].ID : 0;
     }
 
-    const Player* Session::GetPlayer(std::uint8_t slot) const noexcept
+    const Player* Session::GetSample(std::uint8_t slot) const noexcept
     {
         if (slot >= Capacity || !peers[slot].Sample || now - peers[slot].Sampled > Stale)
             return nullptr;

@@ -203,7 +203,7 @@ namespace multiplayer::campaign
 
     void Damage::Send(Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
     {
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         if (!host || !host->Ready)
             return;
         if (pending == key)

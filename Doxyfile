@@ -2,7 +2,7 @@
 # Only settings that differ from Doxygen's defaults are here.
 PROJECT_NAME           = bMultiplayer
 OUTPUT_DIRECTORY       = out/docs
-INPUT                  = include src README.md
+INPUT                  = include src docs README.md
 RECURSIVE              = YES
 FILE_PATTERNS          = *.hpp *.cpp *.md
 USE_MDFILE_AS_MAINPAGE = README.md

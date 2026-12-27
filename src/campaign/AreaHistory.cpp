@@ -132,7 +132,7 @@ namespace multiplayer::campaign
 
     void AreaHistory::Record(const AreaTrigger& area)
     {
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         const auto* objects = MissionObjects::Get();
         const auto* world = World::Get();
         if (!host || !host->Ready || !objects || !world || world->Level != host->Level || world->LoadState != UnitSlot::Ready)

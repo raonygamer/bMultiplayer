@@ -36,7 +36,7 @@ namespace multiplayer::campaign
         }
         if (!crossings)
             crossings = std::ranges::equal(network.GetValue(protocol::CrossingChannel), CrossingFormat);
-        if (const auto* host = network.GetPlayer(0))
+        if (const auto* host = network.GetSample(0))
         {
             attached = host->Ready && local.Ready && !local.Joining && host->Level == local.Level;
             hostLoad = host->Load;
@@ -46,7 +46,7 @@ namespace multiplayer::campaign
     void Events::Post(Event event, bool relay)
     {
         const auto room = network.GetRoom();
-        const auto* local = network.GetPlayer(room.Local);
+        const auto* local = network.GetSample(room.Local);
         if (!local || !local->Ready || (relay && room.Mode != Role::Host))
             return;
         if (event.Type() == Operation::Crossing && (room.Mode != Role::Guest || !crossings || local->Joining))
@@ -60,7 +60,7 @@ namespace multiplayer::campaign
         {
             if (slot == room.Local || slot == event.Actor() || (slot && room.Mode != Role::Host))
                 continue;
-            const auto* peer = network.GetPlayer(slot);
+            const auto* peer = network.GetSample(slot);
             if (event.Type() == Operation::Impact && (!peer || !(peer->Stance & Player::ImpactReports)))
                 continue;
             if (peer && peer->Ready && peer->Level == local->Level)
@@ -82,8 +82,8 @@ namespace multiplayer::campaign
     bool Events::SendTo(std::uint8_t slot, Event event)
     {
         const auto room = network.GetRoom();
-        const auto* local = network.GetPlayer(room.Local);
-        const auto* target = network.GetPlayer(slot);
+        const auto* local = network.GetSample(room.Local);
+        const auto* target = network.GetSample(slot);
         if (!local || !target || !local->Ready || !target->Ready || target->Level != local->Level || target->Joining)
             return false;
         event.Data[5] = local->Level;
@@ -98,7 +98,7 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (source == room.Local || (room.Mode != Role::Host && source))
             return false;
-        const auto* sender = network.GetPlayer(source);
+        const auto* sender = network.GetSample(source);
         if (!sender)
             return false;
         for (unsigned attempt = 0; attempt < 32; ++attempt)

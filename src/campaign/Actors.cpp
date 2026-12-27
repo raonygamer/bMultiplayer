@@ -405,7 +405,7 @@ namespace multiplayer::campaign
             // The loading screen places every guest at the same campaign
             // spawn. Do not create a soldier through the local camera.
             const auto& p = player->Feet;
-            if (player->Joining || Distance(world.Local.Position, { p[0], p[1], p[2], 0 }) < .25f)
+            if (player->Joining || (!network.GetRoom().IsDedicatedServer() && Distance(world.Local.Position, { p[0], p[1], p[2], 0 }) < .25f))
                 return;
             state.Retry = now + 1000;
             Spawn(world, slot, *player);
@@ -592,17 +592,17 @@ namespace multiplayer::campaign
             load = local.Load;
         }
         active = true;
-        if (sample && room.Local < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))
+        if (sample && room.GetLocalPlayer() < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))
             SendArms(local, world->Local, room);
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
             if (slot != room.Local && (partners[slot].Body || (room.Members & (1 << slot))))
                 Track(*world, slot, network.GetPlayer(slot), now);
         active = room.Mode == Role::Host || room.Mode == Role::Guest;
-        if (!active || std::has_single_bit(static_cast<unsigned>(room.Members)))
+        if (!active || !room.HasGuests())
             reserve.Restore();
         if (!waves.Empty() && room.Mode == Role::Host && local.Playing && now >= nextWave)
             Reinforce(*world);
-        if (sample && room.Mode == Role::Host && room.Members != 1)
+        if (sample && room.Mode == Role::Host && room.HasGuests())
             Send(local);
         if (room.Mode == Role::Guest)
             Receive(*world, now);

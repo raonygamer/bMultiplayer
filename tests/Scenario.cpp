@@ -49,7 +49,7 @@ namespace multiplayer::tests
         const auto room = service.GetRoom();
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
-        JSON result = { { "slot", room.Local }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
         if (action == "rules")
         {
             const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));

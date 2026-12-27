@@ -128,12 +128,12 @@ namespace multiplayer::campaign
     void Travel::Walk(MissionObjects& objects, World& world)
     {
         const auto room = network.GetRoom();
-        const auto* local = network.GetPlayer(room.Local);
+        const auto* local = network.GetSample(room.Local);
         if (!local || !local->Ready || local->Joining || local->Level != world.Level || world.Transition || world.LoadState != UnitSlot::Ready || !world.Definition)
             return;
         if (room.Mode == Role::Guest)
         {
-            if (const auto* owner = network.GetPlayer(0); owner && owner->Ready && owner->Level == local->Level)
+            if (const auto* owner = network.GetSample(0); owner && owner->Ready && owner->Level == local->Level)
                 history.CatchUp(objects, world, *owner);
             if (world.Transition || world.LoadState != UnitSlot::Ready)
                 return;

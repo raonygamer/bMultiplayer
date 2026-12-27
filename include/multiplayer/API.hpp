@@ -51,11 +51,29 @@ namespace multiplayer
     struct Room
     {
         Role Mode = Role::Offline;         ///< Local role.
-        std::uint8_t Local = Unassigned;   ///< Slot to use for this instance.
+        std::uint8_t Local = Unassigned;   ///< Routing address. Zero belongs to the server.
         std::uint8_t Members = 0;          ///< One bit per connected slot.
-        std::uint16_t Port = 0;            ///< Bound UDP port.
+        std::uint16_t Port = 0;            ///< Shared TCP and UDP port.
         bool Dedicated = false;            ///< Server runs without a local player.
         JoinError Error = JoinError::None; ///< Current guest admission issue.
+
+        /// @return True only on a dedicated simulation process.
+        constexpr bool IsDedicatedServer() const noexcept
+        {
+            return Dedicated && Mode == Role::Host;
+        }
+
+        /// @return Playing seat, or Unassigned for a dedicated server or pending connection.
+        constexpr std::uint8_t GetLocalPlayer() const noexcept
+        {
+            return IsDedicatedServer() ? Unassigned : Local;
+        }
+
+        /// @return Whether any guest has joined the simulation.
+        constexpr bool HasGuests() const noexcept
+        {
+            return (Members & 0xFE) != 0;
+        }
     };
 
     /// Sample of one participant, in the sender's campaign.
@@ -138,9 +156,16 @@ namespace multiplayer
         /// @return First differing installation component, borrowed until the next update.
         virtual std::string_view GetMismatch() const noexcept = 0;
 
-        /// @param slot Participant to inspect.
+        /// @param slot Logical route. Route zero always describes the server simulation.
         /// @return Latest sample, null if absent or stale. Valid until the next tick or Stop.
-        virtual const Player* GetPlayer(std::uint8_t slot) const noexcept = 0;
+        virtual const Player* GetSample(std::uint8_t slot) const noexcept = 0;
+
+        /// @param slot Playing seat.
+        /// @return Current human sample, excluding any dedicated streaming anchor.
+        const Player* GetPlayer(std::uint8_t slot) const noexcept
+        {
+            return slot < Capacity && (GetRoom().Members & (1u << slot)) ? GetSample(slot) : nullptr;
+        }
 
         /// @param slot Remote participant.
         /// @return Readable steps until the next tick, null for local, absent or stale participants.
@@ -151,7 +176,7 @@ namespace multiplayer
         virtual std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept = 0;
 
         /// @param slot Lobby position.
-        /// @return Session ID for this occupant or zero when the slot is empty.
+        /// @return Session identity for this route. Zero if absent. Route zero identifies the server.
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
         /// Publishes a replacement host value. Guests receive a baseline on join and changes over TCP.
