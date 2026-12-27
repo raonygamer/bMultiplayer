@@ -171,6 +171,8 @@ The server checks travel against elapsed time and the last accepted position. It
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
+An exclusive pickup goes to one player at a time. The server checks the participant, reach and item before reserving it. The receipt must match the server's ticket, item, variant, unit, owner and quantity. A partially collected ammo box keeps the unclaimed rounds. Guests abandon unanswered requests after four seconds. The server reclaims abandoned reservations after ten seconds.
+
 ## Protocol credits
 
 The original campaign records and routing draw on [BLACK-XBEMultiplayer, revision 646bf86](https://github.com/Peterson047/BLACK-XBEMultiplayer/tree/646bf860be6d7cfa8611f817df3a59ad59f26183/src/game/seamless) by Peterson Alves and [black-seamless-coop](https://github.com/MuriloDagustin/black-seamless-coop) by Murilo D'agustin. Their MIT notices ship under [licenses](licenses/). The current bFoundry transport uses a different wire protocol.

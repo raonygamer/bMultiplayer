@@ -75,6 +75,9 @@ namespace multiplayer::campaign
     /// Messages travel in the ordered world stream, tagged by both mission generations.
     struct MULTIPLAYER_API Transfer
     {
+        static constexpr std::uint64_t ReplyTimeout = 4000; ///< Milliseconds a guest may wait before abandoning a request.
+        static constexpr std::uint64_t HoldTimeout = 10000; ///< Milliseconds reserved for a round trip and native collection.
+
         Exchange Action = Exchange::Ready; ///< Protocol step.
         std::uint32_t Ticket = 0;          ///< Per-peer monotonically increasing request number.
         Parcel Item;                       ///< Item referenced by this operation.
@@ -84,6 +87,13 @@ namespace multiplayer::campaign
         {
             return (Action == Exchange::Claim || Action == Exchange::Grant) && Item.Kind != ItemKind::Weapon;
         }
+
+        /// @param source Assigned route within the current room.
+        /// @return Whether the sender owns this step of the transaction.
+        bool Allows(std::uint8_t source) const noexcept;
+        /// @param receipt Guest's receipt for this host reservation.
+        /// @return True for an exact grant, allowing uncollected rounds to remain in a dropped ammo box.
+        bool Accepts(const Transfer& receipt) const noexcept;
 
         /// @return Reliable record before recipient addressing.
         Event Encode() const noexcept;

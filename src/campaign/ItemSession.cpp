@@ -85,6 +85,12 @@ namespace multiplayer::campaign
                 peer.Identity = identity;
                 peer.Load = sample ? sample->Load : 0;
             }
+            if (peer.Held && now >= peer.Expires)
+            {
+                const auto ticket = peer.Held->Ticket;
+                Cancel(i);
+                Send(i, { Exchange::Reject, ticket, {} });
+            }
             if (!identity || !sample || !sample->Ready || sample->Joining || sample->Level != level)
                 continue;
             if (room.Mode == Role::Guest && !peer.Ready)
@@ -161,10 +167,10 @@ namespace multiplayer::campaign
             }
             return;
         }
+        if (request && now >= until)
+            Finish(false);
         if (!player.Playing)
             return;
-        if (request && request->Action == Exchange::Grant && now >= until)
-            Finish(false);
         if (selection && !request)
         {
             if (now > until)
@@ -242,6 +248,7 @@ namespace multiplayer::campaign
         if (room.Mode == Role::Guest)
         {
             request = Transfer{ Exchange::Offer, ++sequence, item };
+            until = clock + Transfer::ReplyTimeout;
             return Send(0, *request);
         }
         item.Key = ++serial;

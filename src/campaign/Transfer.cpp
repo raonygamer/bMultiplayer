@@ -40,6 +40,49 @@ namespace multiplayer::campaign
         };
     }
 
+    bool Transfer::Allows(std::uint8_t source) const noexcept
+    {
+        if (source >= Capacity)
+            return false;
+        switch (Action)
+        {
+        case Exchange::Ready:
+            return source && !Ticket;
+        case Exchange::Offer:
+        case Exchange::Swap:
+            return source && Item.Owner == source && !Item.Key && Item.Dropped && Item.Unit &&
+                   (Action == Exchange::Offer || Item.Kind == ItemKind::Weapon);
+        case Exchange::Claim:
+        case Exchange::Commit:
+            return source && Item.Key && Item.Unit;
+        case Exchange::Cancel:
+            return source != 0;
+        case Exchange::Grant:
+            return !source && Item.Key && Item.Unit;
+        case Exchange::Reject:
+            return !source;
+        case Exchange::Place:
+            return !source && !Ticket && Item.Key && Item.Dropped && Item.Unit;
+        case Exchange::Remove:
+        case Exchange::Move:
+            return !source && !Ticket && Item.Key;
+        case Exchange::Synced:
+            return !source && !Ticket;
+        }
+        return false;
+    }
+
+    bool Transfer::Accepts(const Transfer& receipt) const noexcept
+    {
+        const auto& item = receipt.Item;
+        if ((Action != Exchange::Offer && Action != Exchange::Claim) || receipt.Action != Exchange::Commit ||
+            Ticket != receipt.Ticket || !Item.Same(item) || Item.Owner != item.Owner || Item.Unit != item.Unit)
+            return false;
+        if (Action == Exchange::Claim && Item.Dropped && Item.Kind == ItemKind::Ammo)
+            return item.Amount < Item.Amount;
+        return item.Amount == Item.Amount;
+    }
+
     Event Transfer::Encode() const noexcept
     {
         Event record(Operation::Item);

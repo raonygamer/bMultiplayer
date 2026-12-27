@@ -76,7 +76,8 @@ namespace multiplayer::campaign
             Send(source, { Exchange::Reject, offer.Ticket, {} });
         };
         auto& item = offer.Item;
-        if (peer.Held || actor->Down || actor->Joining || !actor->InMission || !actor->Ready || !actor->Unit || item.Unit != actor->Unit)
+        if (peer.Held || actor->Down || actor->Joining || !actor->InMission || !actor->Ready || !actor->Unit || item.Unit != actor->Unit ||
+            network.GetSampleAge(source) > 500)
             return reject();
         auto& manager = **PickupManager::Current;
         if (offer.Action == Exchange::Claim)
@@ -111,6 +112,7 @@ namespace multiplayer::campaign
                 return Publish(Exchange::Place, item);
         }
         peer.Held = offer;
+        peer.Expires = clock + Transfer::HoldTimeout;
         Send(source, { Exchange::Grant, offer.Ticket, item });
     }
 
@@ -131,6 +133,7 @@ namespace multiplayer::campaign
             const auto& item = message.Item;
             const auto& asked = request->Item;
             const bool matches = item.Dropped && item.Key && item.Kind == asked.Kind && item.Variant == asked.Variant && item.Amount == asked.Amount && item.Owner == network.GetRoom().Local;
+            request = message;
             return Finish(matches && selection && Supplies::Give(World::Get()->Local, *selection));
         }
         if (!request->Item.Same(message.Item))
@@ -174,7 +177,7 @@ namespace multiplayer::campaign
         if (!Enabled() || source >= Capacity)
             return;
         const auto message = Transfer::Decode(event);
-        if (!message)
+        if (!message || !message->Allows(source))
             return;
         auto item = message->Item;
         if (!source)
@@ -258,7 +261,7 @@ namespace multiplayer::campaign
                 Cancel(source);
             break;
         case Exchange::Commit: {
-            if (!peer.Held || peer.Held->Ticket != message->Ticket)
+            if (!peer.Held || !peer.Held->Accepts(*message))
                 return;
             const auto reserved = *peer.Held;
             peer.Held.reset();

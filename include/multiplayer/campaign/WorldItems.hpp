@@ -64,6 +64,7 @@ namespace multiplayer::campaign
             bool Ready = false;                   ///< Peer explicitly supports item events.
             std::uint32_t Last = 0;               ///< Last processed request.
             std::optional<Transfer> Held;         ///< Host reservation for this peer.
+            std::uint64_t Expires = 0;            ///< Host deadline for an unconfirmed grant.
             std::optional<std::uint8_t> Replaced; ///< Weapon allowed to emerge from a native swap.
             std::deque<Transfer> Outbox;          ///< Backpressure while draining a late-join baseline.
         };

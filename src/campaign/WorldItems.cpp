@@ -237,6 +237,7 @@ namespace multiplayer::campaign
                 if (request)
                     Finish(false);
                 request = Transfer{ Exchange::Claim, ++sequence, *item };
+                until = clock + Transfer::ReplyTimeout;
                 // A retained weapon can be collected beyond its original doorway.
                 request->Item.Unit = unit;
                 Send(0, *request);
