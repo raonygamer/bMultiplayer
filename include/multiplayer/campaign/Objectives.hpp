@@ -31,10 +31,9 @@ namespace multiplayer::campaign
         /// @return True once this participant has a baseline and can consume world events.
         bool Update(const Player& local, black::World& world, std::uint64_t now);
 
-        /// @param event An action collected by another player.
+        /// @param event An action confirmed by the server.
         /// @param world Loaded title world.
-        /// @return Whether the host should forward it to the rest of the party.
-        bool Apply(const Event& event, black::World& world);
+        void Apply(const Event& event, black::World& world);
 
         /// Applies the host's clear flag and totals before BLACK opens its results.
         ///
@@ -48,11 +47,23 @@ namespace multiplayer::campaign
             std::uint32_t Participant = 0; ///< Occupant of this slot.
             std::uint8_t Load = 0;         ///< Occupant's mission generation.
             std::uint64_t Retry = 0;       ///< Earliest time to repeat an unaccepted baseline.
+            std::size_t Next = 0;          ///< First change outside the accepted baseline and reliable stream.
         };
+
+        /// @param slot Destination guest.
+        /// @param local Authoritative mission sample.
+        /// @param world Loaded mission.
+        /// @param scores Current mission counts.
+        /// @param now Monotonic milliseconds.
+        void Replicate(std::uint8_t slot, const Player& local, const black::World& world, const black::MissionStatistics& scores, std::uint64_t now);
 
         /// @param action Native script event.
         /// @return True if the native action must be suppressed.
         bool Collect(const black::ObjectiveAction& action);
+
+        /// Test remote contacts against the server's live scripted pickups.
+        /// @param local Server's current level and unit.
+        void CheckContacts(const Player& local);
 
         /// @param world Loaded world to snapshot.
         /// @param scores Current mission totals.
@@ -71,6 +82,7 @@ namespace multiplayer::campaign
         API& network;                                   ///< Session transport.
         Events& events;                                 ///< Campaign delivery.
         protocol::Mission state;                        ///< Persistent action and pickup sets.
+        std::vector<Event> changes;                     ///< One record per unique action in this attempt.
         std::array<Transfer, Capacity> recipients = {}; ///< Pending guest baselines.
         std::uint64_t pickup = 0;                       ///< Pickup whose links are running.
         std::uint32_t owner = 0;                        ///< Current host incarnation.

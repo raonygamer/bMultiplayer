@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/Objectives.hpp>
 
+#include <multiplayer/campaign/Contact.hpp>
+
 #include <foundry/Logger.hpp>
 #include <foundry/black/PickupManager.hpp>
 
@@ -86,7 +88,7 @@ namespace multiplayer::campaign
         }
         if (!(row->Definition->Flags & Secondary))
             return false;
-        if (awaiting || state.Actions.contains(id))
+        if (network.GetRoom().Mode == Role::Guest || awaiting || state.Actions.contains(id))
             return true;
         if ((row->State != 1 && row->State != 2) || state.Actions.size() >= protocol::Mission::Limit)
             return false;
@@ -98,18 +100,45 @@ namespace multiplayer::campaign
         Write(event.Data, 22, data->ID());
         Write(event.Data, 30, data->Message);
         Write(event.Data, 34, pickup);
-        events.Post(event);
+        changes.push_back(event);
         foundry::Logger::Info("multiplayer: collected action {:x} pickup {:x}", id, pickup);
         return false;
     }
 
-    bool Objectives::Apply(const Event& event, World& world)
+    void Objectives::CheckContacts(const Player& local)
     {
+        const auto manager = *PickupManager::Current;
+        if (!manager || !local.Playing || state.Actions.size() >= protocol::Mission::Limit)
+            return;
+        // The server owns the pickup, script key, message and advancement. A guest
+        // contributes only its latest accepted feet and never dispatches a script.
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        {
+            const auto* peer = network.GetPlayer(slot);
+            if (!peer || !Contact::Eligible(*peer, local, network.GetSampleAge(slot)))
+                continue;
+            for (std::size_t i = 0; i < manager->Items.size(); ++i)
+            {
+                auto& item = manager->Items[i];
+                if (!manager->Occupied[i] || !item.Active || item.Removing || item.Kind != 3 ||
+                    !Contact::Touches(peer->Feet, item.Position) || !item.Object.ID() || state.Pickups.contains(item.Object.ID()))
+                    continue;
+                // USA 0x1EAF0E queues removal for an objective contact. Pickup::Update
+                // then dispatches the level's collection actions at 0x1E4678.
+                PickupManager::Remove(manager, GPointer<Pickup>::Of(&item), 1);
+            }
+        }
+    }
+
+    void Objectives::Apply(const Event& event, World& world)
+    {
+        if (network.GetRoom().Mode != Role::Guest)
+            return;
         auto* row = Find(world, Read<std::uint64_t>(event.Data, 22));
         const auto id = event.ID();
         if (!id || !row || !(row->Definition->Flags & Secondary) || (row->Definition->Flags & Terminal) ||
             state.Actions.size() >= protocol::Mission::Limit || !state.Actions.insert(id).second)
-            return false;
+            return;
         const auto item = Read<std::uint64_t>(event.Data, 34);
         if (item)
             dirty |= state.Pickups.insert(item).second;
@@ -120,7 +149,6 @@ namespace multiplayer::campaign
             Objective::Advance(GPointer<Objective>::Of(row), Read<std::uint32_t>(event.Data, 30));
         }
         foundry::Logger::Info("multiplayer: shared action {:x} pickup {:x}", id, item);
-        return true;
     }
 
     std::vector<std::uint8_t> Objectives::Capture(const World& world, const MissionStatistics& scores)
@@ -206,6 +234,7 @@ namespace multiplayer::campaign
         if (owner != session || local.Load != generation || (guest && host && host->Ready && host->Load != hostLoad))
         {
             state = {};
+            changes.clear();
             recipients = {};
             owner = session;
             generation = local.Load;
@@ -223,6 +252,44 @@ namespace multiplayer::campaign
             local.Joining = 2;
     }
 
+    void Objectives::Replicate(std::uint8_t slot, const Player& local, const World& world, const MissionStatistics& scores, std::uint64_t now)
+    {
+        auto& target = recipients[slot];
+        const auto participant = network.GetParticipant(slot);
+        if (target.Participant != participant)
+            target = {};
+        const auto* peer = network.GetPlayer(slot);
+        // Keep the cursor when only the UDP pose expires. The same occupant can
+        // return to this attempt without requesting another baseline.
+        if (!peer || !peer->Ready || peer->Level != local.Level || peer->Difficulty != local.Difficulty)
+            return;
+        if (target.Load != peer->Load)
+            target = {};
+        if (peer->Joining == 2)
+        {
+            if (now < target.Retry)
+                return;
+            const auto data = Capture(world, scores);
+            if (data.empty() || !network.Send(slot, Stream::Mission, data))
+            {
+                target = { participant, peer->Load, now + 1000, 0 };
+                foundry::Logger::Warn("multiplayer: cannot capture {} objective rows", world.ObjectiveCount);
+                return;
+            }
+            target = { participant, peer->Load, now + 15000, changes.size() };
+            foundry::Logger::Info("multiplayer: baseline for slot {} load {} with {} objectives, {} actions, {} pickups", slot, peer->Load, state.Rows.size(), state.Actions.size(), state.Pickups.size());
+            return;
+        }
+        if (peer->Joining || !target.Participant)
+            return;
+        for (unsigned budget = 0; budget < 8 && target.Next < changes.size(); ++budget)
+        {
+            if (!events.SendTo(slot, changes[target.Next]))
+                break;
+            ++target.Next;
+        }
+    }
+
     bool Objectives::Update(const Player& local, World& world, std::uint64_t now)
     {
         const auto room = network.GetRoom();
@@ -231,28 +298,9 @@ namespace multiplayer::campaign
             return false;
         if (room.Mode == Role::Host)
         {
+            CheckContacts(local);
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
-            {
-                const auto* peer = network.GetPlayer(slot);
-                auto& target = recipients[slot];
-                if (!peer || !peer->Ready || peer->Joining != 2 || peer->Level != local.Level || peer->Difficulty != local.Difficulty)
-                {
-                    target = {};
-                    continue;
-                }
-                const auto participant = network.GetParticipant(slot);
-                if (target.Participant == participant && target.Load == peer->Load && now < target.Retry)
-                    continue;
-                target = { participant, peer->Load, now + 15000 };
-                const auto data = Capture(world, *score->Values);
-                if (data.empty() || !network.Send(slot, Stream::Mission, data))
-                {
-                    target.Retry = now + 1000;
-                    foundry::Logger::Warn("multiplayer: cannot capture {} objective rows", world.ObjectiveCount);
-                }
-                else
-                    foundry::Logger::Info("multiplayer: baseline for slot {} load {} with {} objectives, {} actions, {} pickups", slot, peer->Load, state.Rows.size(), state.Actions.size(), state.Pickups.size());
-            }
+                Replicate(slot, local, world, *score->Values, now);
         }
         else if (awaiting)
         {

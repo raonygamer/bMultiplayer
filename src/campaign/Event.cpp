@@ -63,6 +63,30 @@ namespace multiplayer::campaign
         return false;
     }
 
+    bool Event::Authorized(std::uint8_t source, std::uint8_t receiver) const noexcept
+    {
+        if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || Actor() == receiver)
+            return false;
+        if (source)
+        {
+            if (receiver || Actor() != source)
+                return false;
+            switch (Type())
+            {
+            case Operation::Item:
+            case Operation::Prop:
+            case Operation::Crossing:
+            case Operation::Melee:
+            case Operation::Projectile:
+                return true;
+            default:
+                return false;
+            }
+        }
+        // The server preserves a guest's slot when it forwards an accepted action.
+        return Type() >= Operation::Death && Type() <= Operation::Item && Type() != Operation::Crossing;
+    }
+
     std::uint8_t Event::Actor() const noexcept
     {
         return Data[8];

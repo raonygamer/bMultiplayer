@@ -1,7 +1,9 @@
+#include <multiplayer/campaign/Contact.hpp>
 #include <multiplayer/campaign/Events.hpp>
 
 #include <runner/tests/Suite.hpp>
 
+#include <algorithm>
 #include <limits>
 
 namespace
@@ -148,6 +150,66 @@ namespace
         }
     }
 
+    /// Every guest may act only as itself, and only server decisions may reach the other guests.
+    void Authority()
+    {
+        for (unsigned code = 0; code <= 255; ++code)
+        {
+            const auto type = static_cast<Operation>(code);
+            Event event(type);
+            const bool request = type == Operation::Item || type == Operation::Prop || type == Operation::Crossing ||
+                                 type == Operation::Melee || type == Operation::Projectile;
+            for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+            {
+                for (std::uint8_t actor = 0; actor <= Capacity; ++actor)
+                {
+                    event.Data[8] = actor;
+                    RUNNER_CHECK(event.Authorized(slot, 0) == (request && actor == slot));
+                    RUNNER_CHECK(!event.Authorized(slot, slot));
+                    RUNNER_CHECK(!event.Authorized(slot, slot == 1 ? 2 : 1));
+                    RUNNER_CHECK(!event.Authorized(Unassigned, slot));
+                    RUNNER_CHECK(!event.Authorized(0, Unassigned));
+                }
+                event.Data[8] = 0;
+                const bool decision = type >= Operation::Death && type <= Operation::Item && type != Operation::Crossing;
+                RUNNER_CHECK(event.Authorized(0, slot) == decision);
+            }
+        }
+    }
+
+    /// Lost, paused, loading and incapacitated players cannot collect objectives from an old sample.
+    void Collectors()
+    {
+        using campaign::Contact;
+        Player server;
+        Receipts receipts;
+        RUNNER_CHECK(DecodeState(Crossing(), server, receipts));
+        RUNNER_CHECK(Contact::Eligible(server, server, 250));
+        RUNNER_CHECK(!Contact::Eligible(server, server, 251));
+        RUNNER_CHECK(!Contact::Eligible(server, server, UINT64_MAX));
+        for (auto field : { &Player::Ready, &Player::InMission, &Player::Playing, &Player::Joining, &Player::Down,
+                            &Player::Level, &Player::Difficulty, &Player::Unit })
+        {
+            auto guest = server;
+            guest.*field ^= 1;
+            RUNNER_CHECK(!Contact::Eligible(guest, server, 0));
+        }
+    }
+
+    /// Pickups directly overhead or below a floor must stay where they are.
+    void PickupReach()
+    {
+        using campaign::Contact;
+        const Vector feet = { 4, 0, -6 };
+        RUNNER_CHECK(Contact::Touches(feet, { 4, 0, -6, 1 }));
+        RUNNER_CHECK(Contact::Touches(feet, { 5.25f, 1.8f, -6, 1 }));
+        RUNNER_CHECK(!Contact::Touches(feet, { 5.26f, 0, -6, 1 }));
+        RUNNER_CHECK(!Contact::Touches(feet, { 4, 0, -7.26f, 1 }));
+        RUNNER_CHECK(!Contact::Touches(feet, { 4.9f, 0, -6.9f, 1 }));
+        RUNNER_CHECK(!Contact::Touches(feet, { 4, 1.81f, -6, 1 }));
+        RUNNER_CHECK(!Contact::Touches(feet, { 4, -1.81f, -6, 1 }));
+    }
+
     /// Old unaddressed formats must never stand in for an active load.
     void Unaddressed()
     {
@@ -166,6 +228,9 @@ namespace
         }
     }
 
+    const Suite Routes(BRUNNER_TEST_NAME, "world-authority", Authority);        ///< Every opcode, sender and claimed actor.
+    const Suite Intel(BRUNNER_TEST_NAME, "objective-collectors", Collectors);   ///< Eligible remote contacts.
+    const Suite Reach(BRUNNER_TEST_NAME, "objective-reach", PickupReach);       ///< Pickup contact volume.
     const Suite Sizes(BRUNNER_TEST_NAME, "state-lengths", Lengths);             ///< Partial and oversized samples.
     const Suite Gates(BRUNNER_TEST_NAME, "streaming-transitions", Transitions); ///< Invalid gate requests.
     const Suite Stances(BRUNNER_TEST_NAME, "action-combinations", Actions);     ///< All stance bytes.

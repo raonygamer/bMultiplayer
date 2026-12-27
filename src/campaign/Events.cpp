@@ -70,7 +70,7 @@ namespace multiplayer::campaign
                 // The reliable stream survives a stale position. Only queue durable
                 // actions for the same host and load, never delayed shots or strikes.
                 if (peer || slot || !attached || network.GetParticipant(0) != participant || local->Load != load ||
-                    (event.Type() != Operation::Crossing && event.Type() != Operation::Objective && event.Type() != Operation::Prop))
+                    (event.Type() != Operation::Crossing && event.Type() != Operation::Prop))
                     continue;
                 event.Address(slot, hostLoad);
             }
@@ -112,13 +112,7 @@ namespace multiplayer::campaign
             if (size != (event.Type() == Operation::Projectile ? event.Data.size() : Event::Short) ||
                 (!flow && (!sender->Ready || sender->Level != local.Level)) ||
                 event.Data[5] != local.Level || event.Data[6] != sender->Load ||
-                event.Actor() >= Capacity || event.Actor() == room.Local || (source && source != event.Actor()))
-                continue;
-            if (!event.Targets(local.Load))
-                continue;
-            if (!source && event.Type() == Operation::Crossing)
-                continue;
-            if (source && (event.Type() == Operation::Death || event.Type() == Operation::Flow || event.Type() == Operation::Impact))
+                !event.Authorized(source, room.Local) || !event.Targets(local.Load))
                 continue;
             return true;
         }

@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 import time
 
-from collection import collection
+from collection import collection, missed_intel
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
 from dedicated import dedicated
 from focus import focus
@@ -159,7 +159,7 @@ def main():
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "boundary-loss", "door-regroup", "scripts", "late", "quit", "abandon", "results", "wait",
-        "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
+        "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
@@ -214,6 +214,10 @@ def main():
                 return
             if args.scenario == "squad":
                 squad(party, host, ready)
+                return
+            if args.scenario == "missed-intel":
+                with Link(party.port) as link:
+                    missed_intel(party, host, link)
                 return
             if args.scenario == "collection":
                 with Link(party.port) as link:

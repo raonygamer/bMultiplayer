@@ -134,7 +134,9 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `link` | Lose, reorder and duplicate packets, resume a downed player and recover a missing completion message. |
 | `silence` | Delay the first enemy snapshot until the guest opens a menu under host pause. Check that new actors stay still, then interrupt enemy updates and all downstream traffic separately. |
 | `replacement` | Restart the host on the same port while a guest is down. |
-| `collection`, `crossing` | Collect intel or enter and leave the exit during an outage. Verify the recovered event and check the intel with a fresh profile. |
+| `collection` | Walk over intel while disconnected. Return once the server can observe contact and verify both items on a fresh profile in the same slot. |
+| `missed-intel` | Collect two items on the host while a guest's position is stale. Check that the guest receives each once without a new baseline. |
+| `crossing` | Check a mission exit across a connection outage. |
 
 Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time. These tests use LAN discovery on UDP port 45410. The `first-run`, `campaign-link` and `full-room` tests host through the menu on an available port and connect over loopback.
 
@@ -163,6 +165,8 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
 The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
+
+Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
 ## Protocol credits
 

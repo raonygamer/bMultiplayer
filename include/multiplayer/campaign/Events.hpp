@@ -43,6 +43,11 @@ namespace multiplayer::campaign
         /// @return Whether the operation is still valid for this attempt.
         bool Targets(std::uint8_t load) const noexcept;
 
+        /// @param source Transport-assigned sender slot, zero for the server.
+        /// @param receiver Local route.
+        /// @return Whether this route can originate the operation and claim its actor.
+        bool Authorized(std::uint8_t source, std::uint8_t receiver) const noexcept;
+
         /// @param generation Occupant of the target spawn at the time of a death or strike.
         void SetGeneration(std::uint8_t generation) noexcept
         {

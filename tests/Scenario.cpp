@@ -273,10 +273,16 @@ namespace multiplayer::tests
                 return { { "error", "objectives not ready" } };
             result["counts"] = score->Values->Counts;
             result["items"] = JSON::array();
+            result["collectibles"] = JSON::array();
             result["rows"] = JSON::array();
             for (const auto& item : manager->Items)
-                if (item.Active && !item.Removing)
-                    result["items"].push_back(item.Object.ID());
+            {
+                if (!item.Active || item.Removing)
+                    continue;
+                result["items"].push_back(item.Object.ID());
+                if (item.Kind == 3)
+                    result["collectibles"].push_back({ { "key", item.Object.ID() }, { "position", item.Position } });
+            }
             for (const auto& row : std::span(world->Objectives.Get(), world->ObjectiveCount))
                 if (row.Definition)
                     result["rows"].push_back({ row.Definition->ID(), row.Progress, row.State });

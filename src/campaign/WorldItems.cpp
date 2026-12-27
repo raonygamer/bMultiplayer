@@ -196,7 +196,8 @@ namespace multiplayer::campaign
 
     bool WorldItems::Touch(Pickup& pickup, bool weapon)
     {
-        if (network.GetRoom().IsDedicatedServer())
+        const auto room = network.GetRoom();
+        if (room.IsDedicatedServer() || (pickup.Kind == 3 && room.Mode == Role::Guest))
             return false;
         const auto item = Identify(pickup);
         if (!item)
@@ -209,7 +210,6 @@ namespace multiplayer::campaign
         if (World::Get()->Local.LifeState != black::Character::Alive)
             return false;
         auto& manager = **PickupManager::Current;
-        const auto room = network.GetRoom();
         if (item->Dropped)
         {
             const auto index = Slot(manager, pickup);

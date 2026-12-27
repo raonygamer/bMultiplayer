@@ -85,8 +85,7 @@ namespace multiplayer::campaign
                         return;
                     break;
                 case Operation::Objective:
-                    if (objectives.Apply(event, *world) && room.Mode == Role::Host)
-                        events.Post(event, true);
+                    objectives.Apply(event, *world);
                     break;
                 default:
                     break;
