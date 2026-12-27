@@ -21,6 +21,9 @@ namespace multiplayer::session
         auto& replication = traffic[source];
         switch (type)
         {
+        case Kind::Correction:
+            Correct(body);
+            break;
         case Kind::Roster:
         case Kind::Value:
             Control(header, body);
@@ -37,6 +40,8 @@ namespace multiplayer::session
             Player sample;
             Receipts receipts;
             if ((peer.Sample && !IsNewer(header.Sequence, peer.Serial)) || !DecodeState(body, sample, receipts))
+                return;
+            if (room.Mode == Role::Host && !AcceptPosition(source, sample))
                 return;
             const bool changed = peer.Pose.Load != sample.Load || !sample.Ready;
             if (changed)
@@ -171,6 +176,16 @@ namespace multiplayer::session
             const bool changed = sample.Load != local.Pose.Load || (local.Pose.Ready && !sample.Ready);
             if (changed || sample.Level != local.Pose.Level || sample.Unit != local.Pose.Unit)
             {
+                correction.reset();
+                for (auto& peer : peers)
+                {
+                    peer.Expires = 0;
+                    if (changed || sample.Level != local.Pose.Level)
+                    {
+                        peer.Motion = {};
+                        peer.Corrected = peer.Regroup = 0;
+                    }
+                }
                 for (auto& peer : traffic)
                 {
                     if (changed)

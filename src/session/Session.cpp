@@ -57,6 +57,7 @@ namespace multiplayer::session
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
         pending = {};
+        correction.reset();
         mismatch.clear();
         attempted = retry = 0;
         matched = false;

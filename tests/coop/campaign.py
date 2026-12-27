@@ -9,7 +9,7 @@ import time
 
 from collection import collection, missed_intel
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
-from dedicated import dedicated, patrol
+from dedicated import correction, dedicated, patrol
 from focus import focus
 from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-patrol", "recovery", "rules", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "dedicated", "dedicated-patrol", "correction", "recovery", "rules", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -174,6 +174,9 @@ def main():
                    release=args.scenario == "release") as party:
             if party.release:
                 release(party)
+                return
+            if args.scenario == "correction":
+                correction(party)
                 return
             if args.scenario == "dedicated-patrol":
                 patrol(party)

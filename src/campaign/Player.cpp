@@ -1,7 +1,10 @@
 #include <multiplayer/campaign/Player.hpp>
 
+#include <foundry/GAllocator.hpp>
+#include <foundry/Logger.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Muzzle.hpp>
+#include <foundry/black/Physics.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/input/controls/ControllerPorts.hpp>
 
@@ -21,6 +24,27 @@ namespace multiplayer::campaign
             if (&pads->Ports[port] == game->Pad.Get())
                 return foundry::input::ControllerPorts::GetActions(port);
         return 0;
+    }
+
+    void PlayerSampler::Correct(const Vector& position, Player& local)
+    {
+        using namespace black;
+        auto* world = World::Get();
+        if (!Character::Place || !world || world->LoadState != UnitSlot::Ready || world->Transition ||
+            local.Unit != world->Unit || local.Level != world->Level || world->Local.LifeState != Character::Alive)
+            return;
+        const auto allocation = foundry::GAllocator::Allocate(sizeof(Vector4) + 15);
+        if (!allocation)
+            return;
+        const GPointer<Vector4> point((allocation.GetAddress() + 15) & ~15u);
+        *point = { position[0], position[1], position[2], local.Yaw };
+        auto& body = world->Local;
+        Character::Place(GPointer<Character>::Of(&body), point);
+        body.PreviousPosition = body.Position;
+        foundry::GAllocator::Free(allocation);
+        previous.Feet = position;
+        local = Sample();
+        foundry::Logger::Info("multiplayer: position corrected in unit {}", world->Unit);
     }
 
     Player PlayerSampler::Sample() noexcept

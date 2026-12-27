@@ -2,8 +2,6 @@
 
 #include <utility>
 
-#include <utility>
-
 namespace multiplayer::session
 {
     using namespace protocol;

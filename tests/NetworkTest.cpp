@@ -127,7 +127,7 @@ namespace
         packages.Runner = "1.1.2";
         packages.Kernel = packages.JIT = "1.0.0";
         packages.Runtime = { "7c37cc81-34cb-4d7f-a735-c9ff2c4ae7fd", "bfoundry", "foundry", "1.4.5", 66 };
-        packages.Mods.push_back({ "db196f8c-a167-409e-90fd-be46fad97684", "bmultiplayer", "multiplayer", "0.2.1", 66 });
+        packages.Mods.push_back({ "db196f8c-a167-409e-90fd-be46fad97684", "bmultiplayer", "multiplayer", "0.2.2", 66 });
         return packages;
     }
 
@@ -1337,7 +1337,7 @@ namespace
         for (unsigned i = 0; i < 10; ++i)
         {
             const auto now = 250 + 34 * i;
-            Tick(*host, now, {});
+            Tick(*host, now, Pose());
             Tick(*first, now, Pose());
             Tick(*second, now, Pose());
         }
@@ -1385,6 +1385,74 @@ namespace
         REQUIRE(host->Campaign.GetRoom().Members == 4 && room.GetLocalServer()->GetClients().size() == 1);
         host->Campaign.Stop();
         REQUIRE(!room && !host->Service.GetContexts().GetContext("multiplayer:campaign"));
+    }
+
+    /// Check authorized placement, expiry and mission changes through both real transports.
+    void TestCorrections()
+    {
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.StartDedicated(Loopback, 0, "Server"));
+        REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, host->Campaign.GetRoom().Port, "One"));
+        auto local = Pose();
+        auto remote = Pose();
+        std::uint64_t now = 0;
+        const auto advance = [&](unsigned ticks)
+        {
+            for (unsigned tick = 0; tick < ticks; ++tick)
+            {
+                now += 34;
+                Tick(*host, now, local);
+                Tick(*guest, now, remote);
+            }
+        };
+        advance(20);
+        REQUIRE(host->Campaign.GetPlayer(1));
+        REQUIRE(!guest->Campaign.AllowPlacement(1, {}));
+        REQUIRE(!host->Campaign.AllowPlacement(0, {}));
+        REQUIRE(!host->Campaign.AllowPlacement(2, {}));
+        REQUIRE(!host->Campaign.AllowPlacement(Unassigned, {}));
+        REQUIRE(!host->Campaign.AllowPlacement(1, { std::numeric_limits<float>::infinity(), 0, 0 }));
+        remote.Feet[0] = 110;
+        advance(5);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet == Vector{});
+        REQUIRE(guest->Campaign.TakeCorrection() == Vector{});
+        REQUIRE(!guest->Campaign.TakeCorrection());
+        REQUIRE(!host->Campaign.TakeCorrection());
+        REQUIRE(host->Campaign.AllowPlacement(1, remote.Feet));
+        advance(3);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet == remote.Feet);
+        const auto* path = host->Campaign.GetPath(1);
+        REQUIRE(path && path->End > path->First && path->Points[path->First % path->Points.size()] == remote.Feet);
+        // A client-side load change cannot authorize returning to the origin.
+        ++remote.Load;
+        remote.Feet = {};
+        advance(10);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet[0] == 110);
+        const auto correction = guest->Campaign.TakeCorrection();
+        REQUIRE(correction && correction->at(0) == 110);
+        // An unused destination expires even with normal traffic.
+        remote.Feet[0] = 110;
+        advance(5);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet == remote.Feet);
+        REQUIRE(host->Campaign.AllowPlacement(1, {}));
+        advance(55);
+        remote.Feet = {};
+        advance(4);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet[0] == 110);
+        REQUIRE(guest->Campaign.TakeCorrection().has_value());
+        // A real server retry establishes a new spawn and clears the old allowance.
+        ++local.Load;
+        advance(10);
+        REQUIRE(host->Campaign.GetPlayer(1)->Feet == Vector{});
+        REQUIRE(!guest->Campaign.TakeCorrection());
+        remote.Unit = 2;
+        advance(3);
+        REQUIRE(host->Campaign.GetPlayer(1)->Unit == 1);
+        remote.Unit = 1;
+        ++remote.Difficulty;
+        advance(3);
+        REQUIRE(host->Campaign.GetPlayer(1)->Difficulty == local.Difficulty);
     }
 
     /// Verifies admission at capacity and recovery after the first guest leaves.
@@ -1451,18 +1519,18 @@ namespace
         REQUIRE(!host->Campaign.GetPath(0) && !first->Campaign.GetPath(1) && !host->Campaign.GetPath(3));
         for (unsigned i = 1; i <= 68; ++i)
         {
-            pose.Feet[0] = static_cast<float>(i);
+            pose.Feet[0] = static_cast<float>(i) * .125f;
             advance();
         }
         const auto* path = host->Campaign.GetPath(1);
         REQUIRE(path && path->End - path->First == path->Points.size());
-        REQUIRE(path->Points[path->First % path->Points.size()][0] == 5);
-        REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 68);
+        REQUIRE(path->Points[path->First % path->Points.size()][0] == .625f);
+        REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 8.5f);
         pose.Down = 1;
         advance();
         REQUIRE(path->First == path->End);
         pose.Down = 0;
-        pose.Feet[0] = 0;
+        pose.Feet[0] = 8.4f;
         advance();
         REQUIRE(path->First + 1 == path->End);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
@@ -1651,6 +1719,7 @@ static int Run()
     TestRevision();
     TestCompatibility();
     TestIsolation();
+    TestCorrections();
     TestAdmission();
     TestRoom();
     return 0;

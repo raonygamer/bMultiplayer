@@ -1,6 +1,7 @@
 #pragma once
 
 #include <multiplayer/campaign/WorldEvents.hpp>
+#include <multiplayer/session/Session.hpp>
 
 #include <foundry/black/ProjectilePool.hpp>
 #include <foundry/debug/http/ModCommand.hpp>
@@ -20,7 +21,7 @@ namespace multiplayer::tests
         /// @param service Live instance.
         /// @param campaign World and recovery state.
         /// @param hooks Session hook group for observing native title operations.
-        Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks);
+        Scenario(session::Session& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks);
 
     private:
         /// @param id Local actor around which to run both enemy searches.

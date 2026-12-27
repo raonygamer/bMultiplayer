@@ -38,7 +38,7 @@ namespace multiplayer::tests
     using namespace black;
     using namespace foundry::debug::http;
 
-    Scenario::Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
+    Scenario::Scenario(session::Session& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
         preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
     {
         difficulty = event.Choice.Button.ID;
@@ -99,6 +99,11 @@ namespace multiplayer::tests
         }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
+        if (action == "placement")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            return { { "ok", slot < Capacity && service.AllowPlacement(static_cast<std::uint8_t>(slot), request.Arguments.at("point").get<Vector>()) } };
+        }
         if (action == "stop")
         {
             service.Stop();

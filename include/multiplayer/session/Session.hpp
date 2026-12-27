@@ -4,6 +4,7 @@
 
 #include <foundry/Network.hpp>
 #include <multiplayer/platform/Endpoint.hpp>
+#include <multiplayer/session/Movement.hpp>
 #include <multiplayer/session/Replication.hpp>
 
 namespace multiplayer::session
@@ -67,6 +68,15 @@ namespace multiplayer::session
         /// Publishes the current poses, receipts and events after the campaign has run.
         void EndFrame();
 
+        /// Authorize one server-directed placement in the active unit.
+        /// @param slot Occupied human seat.
+        /// @param point Feet chosen by the server.
+        /// @return Whether a pending destination was established.
+        bool AllowPlacement(std::uint8_t slot, const Vector& point) noexcept;
+
+        /// @return The most recent applicable server correction once, or no value on a host.
+        std::optional<Vector> TakeCorrection() noexcept;
+
     private:
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
@@ -82,6 +92,11 @@ namespace multiplayer::session
             std::uint64_t Sampled = 0;           ///< Arrival of last pose.
             Path Steps = {};                     ///< Positions still available to consumers.
             Player Pose = {};                    ///< Latest participant sample.
+            Movement Motion;                     ///< Server's per-seat movement allowance.
+            Vector Destination = {};             ///< Authorized deployment, scoped to one server unit.
+            std::uint64_t Expires = 0;           ///< Expiration of the pending placement.
+            std::uint64_t Corrected = 0;         ///< Earliest next correction to a divergent guest.
+            std::uint64_t Regroup = 0;           ///< Earliest jump to an observed teammate.
             bool PoseChanged = false;            ///< Unpublished player sample accepted by the server.
             bool ArmsChanged = false;            ///< Unpublished animation sample accepted by the server.
             bool Sample = false;                 ///< A state has arrived.
@@ -148,6 +163,12 @@ namespace multiplayer::session
         bool Transmit(std::uint8_t index, protocol::Kind type, std::size_t size);
         /// Publishes accepted peer poses once per tick, without forwarding their private receipts.
         void ReplicatePeers();
+        /// @param slot Authenticated guest seat.
+        /// @param sample Structurally valid player state.
+        /// @return Whether this position may enter replication, script sweeps and combat.
+        bool AcceptPosition(std::uint8_t slot, const Player& sample);
+        /// @param body Reliable position correction from route zero.
+        void Correct(Bytes body) noexcept;
         /// @param from Physical connection.
         /// @param header Validated campaign route.
         /// @param body Typed packet contents.
@@ -191,6 +212,7 @@ namespace multiplayer::session
         std::uint64_t nextControl = 0;                ///< Roster or handshake deadline.
         std::array<char, 64> nickname = {};           ///< Local nickname.
         std::array<Participant, Capacity> peers = {}; ///< Indexed by room slot.
+        std::optional<Vector> correction;             ///< Pending correction for this local frame.
         std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
         std::array<Value, 8> values = {};             ///< Two resident script histories and six campaign controls.
         std::uint8_t rosterPending = 0;               ///< Send on admission, departure and backpressure only.

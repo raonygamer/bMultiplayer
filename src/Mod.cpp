@@ -170,6 +170,8 @@ namespace multiplayer
                     local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
                 Network.BeginFrame(now, local);
+                if (const auto point = Network.TakeCorrection())
+                    sampler.Correct(*point, local);
                 Settings.Update(Network);
                 Reserves.SetOverride(Settings.Unlimited());
                 Pause.Update(Network, local);

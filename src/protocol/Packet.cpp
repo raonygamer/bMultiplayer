@@ -54,6 +54,13 @@ namespace multiplayer::protocol
                 return body.size() == 33;
             case Kind::Arms:
                 return body.size() == ArmsSize;
+            case Kind::Correction:
+                if (body.size() != 28 || !body[1])
+                    return false;
+                for (unsigned i = 4; i < 28; i += 4)
+                    if (!(std::abs(Read<float>(body, i)) < 32768.f))
+                        return false;
+                return true;
             case Kind::State:
                 return body.size() == StateSize;
             case Kind::NPC:

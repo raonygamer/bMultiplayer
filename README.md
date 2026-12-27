@@ -167,6 +167,8 @@ Extensions can query bFoundry for the `foundry:campaign` service and subscribe t
 
 The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
+The server checks travel against elapsed time and the last accepted position. It can correct a rejected move, authorize a single placement or accept a regroup near a living teammate. This limits sudden jumps. It does not simulate client input or check the complete collision path.
+
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
 ## Protocol credits

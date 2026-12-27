@@ -1,5 +1,6 @@
 """Exercise a server without a local player, debug mission launch or menu input."""
 
+import math
 import time
 
 from link import body
@@ -121,3 +122,31 @@ def patrol(party):
     assert observed, ("no enemy fired at the guest", attacker["key"], post)
     assert server.call("enemy", action="target", slot=soldier["slot"], target=-1)["ok"]
     print(f"Enemy shooters targeting the guest {len(observed)}, targeting the server anchor 0", flush=True)
+
+
+def correction(party):
+    """A local jump onto an objective cannot teleport the server or award a pickup."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Human")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "take control", 35)
+    server.wait(lambda: body(server, 1) == 1, "see the guest", 8)
+    start = guest.probe()["position"][:3]
+    intel = next(item for item in server.probe("objectives")["collectibles"] if item["key"] == 0x72AE2D2C5039ACEA)
+    point = intel["position"][:3]
+    assert math.dist(start, point) > 100
+    assert not guest.probe("placement", slot=1, point=point)["ok"]
+    assert guest.call("player", action="move", position=point, heading=0.)["ok"]
+    guest.logged("multiplayer: position corrected", 5)
+    guest.wait(lambda: math.dist(guest.probe()["position"][:3], start) < 1, "reconcile the local player", 4)
+    time.sleep(.6)
+    assert math.dist(server.probe()["position"][:3], start) < 1
+    assert guest.lines().count("multiplayer: position corrected") == 1
+    for client in (server, guest):
+        current = client.probe("objectives")
+        assert intel["key"] in current["items"] and current["counts"][4] == 0
+    guest.move(point)
+    guest.logged("shared action", 7)
+    assert server.probe("objectives")["counts"][4] == guest.probe("objectives")["counts"][4] == 1
+    print("Rejected an unauthorized jump onto intel, corrected once and accepted the server placement", flush=True)

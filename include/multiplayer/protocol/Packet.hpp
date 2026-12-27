@@ -36,15 +36,16 @@ namespace multiplayer::protocol
     /// Campaign frame classes. bFoundry resolves the qualified name on the wire.
     enum class Kind : std::uint8_t
     {
-        State,   ///< Participant sample.
-        Shots,   ///< Trigger events.
-        World,   ///< Reliable world events.
-        NPC,     ///< Host actor samples.
-        Mission, ///< Host baseline fragment.
-        Roster,  ///< Current session IDs.
-        Value,   ///< Host-owned channel.
-        Arms,    ///< First-person pose.
-        Count,   ///< Number of registered types.
+        State,      ///< Participant sample.
+        Shots,      ///< Trigger events.
+        World,      ///< Reliable world events.
+        NPC,        ///< Host actor samples.
+        Mission,    ///< Host baseline fragment.
+        Roster,     ///< Current session IDs.
+        Value,      ///< Host-owned channel.
+        Arms,       ///< First-person pose.
+        Correction, ///< Server's accepted position for an out-of-range movement sample.
+        Count,      ///< Number of registered types.
     };
 
     /// Routing information authenticated against the connection's assigned slot.
@@ -154,6 +155,7 @@ namespace multiplayer::protocol
             "multiplayer:roster",
             "multiplayer:value",
             "multiplayer:arms",
+            "multiplayer:correction",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 
