@@ -42,6 +42,10 @@ namespace multiplayer::campaign
                 const auto& item = initial.Items[i];
                 starting.Credit(item, item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool);
             }
+            // USA 0x1EFEE7 decrements WeaponInstance::Secondary->Reserve separately.
+            for (const auto weapon : world->Local.Carried.GetSlots())
+                if (weapon && weapon->Secondary)
+                    starting.SetSecondary(weapon->ID, weapon->Secondary->Reserve);
             issued = true;
         }
         starting.Observe(*settings.Get());
@@ -58,10 +62,18 @@ namespace multiplayer::campaign
         }
     }
 
-    void Armory::Issue(std::uint8_t slot, Item item) noexcept
+    void Armory::Issue(std::uint8_t slot, Item item, std::uint32_t reserve) noexcept
     {
-        if (slot < Capacity && owners[slot])
-            held[slot].Credit(item, item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool);
+        if (slot >= Capacity || !owners[slot])
+            return;
+        held[slot].Credit(item, item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool);
+        if (item.Kind == ItemKind::Weapon && reserve)
+            held[slot].SetSecondary(item.ID, reserve);
+    }
+
+    bool Armory::FireSecondary(std::uint8_t slot, unsigned weapon) noexcept
+    {
+        return slot < Capacity && owners[slot] && held[slot].FireSecondary(weapon);
     }
 
     bool Armory::Deposit(std::uint8_t slot, Item item, bool commit) noexcept

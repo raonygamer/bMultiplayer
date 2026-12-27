@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.2.4 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.2.5 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -73,6 +73,7 @@ add_library(bMultiplayer SHARED
     src/campaign/ItemMotion.cpp
     src/campaign/ItemSession.cpp
     src/campaign/Armory.cpp
+    src/campaign/ActionWindow.cpp
     src/campaign/Stock.cpp
     src/campaign/WorldItems.cpp
     src/campaign/Pause.cpp
@@ -138,5 +139,6 @@ if(BMULTIPLAYER_BUILD_TESTS)
     brunner_add_test(campaign-movement tests/MovementTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-items tests/TransferTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-stock tests/StockTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-actions tests/ActionTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-network tests/NetworkTest.cpp LIBRARIES bMultiplayer::SDK)
 endif()

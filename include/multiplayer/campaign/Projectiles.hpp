@@ -2,6 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 
+#include <multiplayer/campaign/ActionWindow.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Flight.hpp>
@@ -12,6 +13,7 @@
 namespace multiplayer::campaign
 {
     class Combat;
+    class Armory;
 
     /// Records launches on their owner and plays them through the native pool on the other machines.
     class MULTIPLAYER_API Projectiles
@@ -35,8 +37,10 @@ namespace multiplayer::campaign
 
         /// @param event Received projectile record.
         /// @param local Current campaign sample.
+        /// @param supplies Authoritative inventory on the host.
+        /// @param now Monotonic server time in milliseconds.
         /// @return Whether to forward an accepted guest launch.
-        bool Apply(const Event& event, const Player& local);
+        bool Apply(const Event& event, const Player& local, Armory& supplies, std::uint64_t now);
 
         /// @param victim Character whose queued explosion is taking effect.
         /// @return The issuing guest, if they are still in this attempt.
@@ -105,6 +109,7 @@ namespace multiplayer::campaign
         /// @return Whether to perform the native launch here.
         bool Capture(Launch::Kind kind, unsigned side, foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<const black::ProjectilePool::Transform> matrix, foundry::GPointer<const black::Vector4> velocity, std::uint64_t effect);
 
+        std::array<ActionWindow, Capacity> windows = {};                                               ///< One clock per connection, retained through guest retries.
         API& network;                                                                                  ///< Participant snapshots.
         Events& events;                                                                                ///< Shared reliable order.
         Actors& actors;                                                                                ///< Ownership of local AI.

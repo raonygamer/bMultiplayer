@@ -6,6 +6,7 @@ namespace multiplayer::campaign
 
     WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules, Armory& supplies) :
         network(service),
+        armory(supplies),
         events(service),
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles),
@@ -65,7 +66,7 @@ namespace multiplayer::campaign
                     damage.Apply(event, *world);
                     break;
                 case Operation::Melee:
-                    damage.Strike(event, *world);
+                    damage.Strike(event, *world, now);
                     break;
                 case Operation::Flow:
                     outcome.Apply(event);
@@ -73,7 +74,7 @@ namespace multiplayer::campaign
                         return;
                     break;
                 case Operation::Projectile:
-                    if (projectiles.Apply(event, local) && room.Mode == Role::Host)
+                    if (projectiles.Apply(event, local, armory, now) && room.Mode == Role::Host)
                         events.Post(event, true);
                     break;
                 case Operation::Impact:

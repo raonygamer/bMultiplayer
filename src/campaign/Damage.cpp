@@ -251,12 +251,18 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Damage::Strike(const Event& event, World& world)
+    void Damage::Strike(const Event& event, World& world, std::uint64_t now)
     {
         const auto room = network.GetRoom();
         const auto* player = network.GetPlayer(event.Actor());
-        if (!player || !player->Ready || player->Down || player->Joining || player->Unit != world.Unit)
+        if (!player || !player->Ready || !player->InMission || player->Down || player->Joining || player->Unit != world.Unit ||
+            (room.Mode == Role::Host && network.GetSampleAge(event.Actor()) > 500))
             return;
+        const auto accepted = [&]
+        {
+            return Direction(Read<Vector4>(event.Data, 22)) &&
+                   (room.Mode != Role::Host || windows[event.Actor()].Accept(network.GetParticipant(event.Actor()), now, 350));
+        };
         const auto key = Read<Identity>(event.Data, 10);
         const auto slot = PartnerSlot(key);
         if (slot != Unassigned)
@@ -268,7 +274,7 @@ namespace multiplayer::campaign
                 return;
             const auto& a = victim->Feet;
             const auto& b = player->Feet;
-            if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 3.f))
+            if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 3.f) || !accepted())
                 return;
             if (slot != room.Local)
             {
@@ -277,7 +283,7 @@ namespace multiplayer::campaign
                 return;
             }
             auto* partner = actors.Partner(event.Actor());
-            if (partner && Direction(Read<Vector4>(event.Data, 22)))
+            if (partner)
             {
                 using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
                 const StrikePlayer strike(PlayerStrike.Address);
@@ -305,7 +311,7 @@ namespace multiplayer::campaign
             const float delta = target->Position[i] - player->Feet[i];
             gap += delta * delta;
         }
-        if (gap <= 9 && Direction(Read<Vector4>(event.Data, 22)))
+        if (gap <= 9 && accepted())
         {
             source = event.Actor();
             Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));

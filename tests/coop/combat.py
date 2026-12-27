@@ -40,8 +40,9 @@ def equip(shooter, weapon, rounds):
                  f"draw {weapon}", 8)
     host = next(c for c in shooter.party.clients if c.host and c.server)
     slot = shooter.probe("lobby")["slot"]
-    definition = shooter.probe("rewards")["weapon"]
-    assert host.probe("issue", slot=slot, weapon=definition, rounds=rounds)["ok"]
+    equipped = shooter.probe("rewards")
+    assert host.probe("issue", slot=slot, weapon=equipped["weapon"], rounds=rounds,
+                      secondary=equipped["secondary"])["ok"]
 
 
 def launch(shooter, observers, weapon, *, close=False):
@@ -68,7 +69,9 @@ def launch(shooter, observers, weapon, *, close=False):
 
     if close:
         # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
+        reserve = shooter.probe("rewards")["secondary"]
         shooter.key("g", .34)
+        shooter.wait(lambda: shooter.probe("rewards")["secondary"] == reserve - 1, "debit secondary reserve", 2)
         for c in clients:
             c.wait(lambda: launch_counts(c, shooter)["detonated"] > before[c]["detonated"],
                    "detonate against the wall", 2)

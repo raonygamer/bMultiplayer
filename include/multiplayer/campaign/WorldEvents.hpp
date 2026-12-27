@@ -50,6 +50,7 @@ namespace multiplayer::campaign
 
     private:
         API& network;            ///< Reliable event transport.
+        Armory& armory;          ///< Server balances for launch validation.
         Events events;           ///< Campaign event channel.
         Projectiles projectiles; ///< Native grenades and rockets.
         Damage damage;           ///< Host decisions for AI casualties.

@@ -2,6 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 
+#include <multiplayer/campaign/ActionWindow.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 
@@ -29,7 +30,8 @@ namespace multiplayer::campaign
         void Apply(const Event& event, black::World& world);
         /// @param event Guest melee request.
         /// @param world Active mission.
-        void Strike(const Event& event, black::World& world);
+        /// @param now Monotonic server time in milliseconds.
+        void Strike(const Event& event, black::World& world, std::uint64_t now);
 
     private:
         /// @param shooter Source of the fatal hit.
@@ -57,15 +59,16 @@ namespace multiplayer::campaign
         /// @return Owner of a partner strike or bullet currently in the damage handler.
         std::uint8_t GetAttacker() const noexcept;
 
-        API& network;                          ///< Live room.
-        Actors& actors;                        ///< Character ownership.
-        Events& events;                        ///< Ordered world operations.
-        foundry::GPointer<black::Vector4> ray; ///< Reusable aligned title argument.
-        const Combat& shots;                   ///< Replay context borrowed from the campaign.
-        const Projectiles& projectiles;        ///< Guest ordnance before returning from the blast.
-        std::uint8_t source = Unassigned;      ///< Partner responsible for a melee strike or delayed explosion.
-        std::uint8_t kind = 0;                 ///< Native kill category awaiting the corresponding death.
-        Identity pending = {};                 ///< Physics victim not yet reported through the normal death path.
-        bool applying = false;                 ///< Reentry guard during native death playback.
+        std::array<ActionWindow, Capacity> windows = {}; ///< One clock per connection, retained through guest retries.
+        API& network;                                    ///< Live room.
+        Actors& actors;                                  ///< Character ownership.
+        Events& events;                                  ///< Ordered world operations.
+        foundry::GPointer<black::Vector4> ray;           ///< Reusable aligned title argument.
+        const Combat& shots;                             ///< Replay context borrowed from the campaign.
+        const Projectiles& projectiles;                  ///< Guest ordnance before returning from the blast.
+        std::uint8_t source = Unassigned;                ///< Partner responsible for a melee strike or delayed explosion.
+        std::uint8_t kind = 0;                           ///< Native kill category awaiting the corresponding death.
+        Identity pending = {};                           ///< Physics victim not yet reported through the normal death path.
+        bool applying = false;                           ///< Reentry guard during native death playback.
     };
 }

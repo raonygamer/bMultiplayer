@@ -26,6 +26,10 @@ namespace multiplayer::campaign
         std::array<std::array<float, 4>, 4> Transform; ///< Local axes and origin.
         std::array<float, 4> Velocity;                 ///< Initial velocity.
 
+        /// @param key Name key from the server weapon database.
+        /// @return Whether this weapon can fire this type of projectile.
+        bool Supports(std::uint64_t key) const noexcept;
+
         /// @param shooter Snapshot of the originating player.
         /// @param actor Original network slot, zero for the host.
         /// @return True for a fresh launch at a plausible position by an authorized actor.

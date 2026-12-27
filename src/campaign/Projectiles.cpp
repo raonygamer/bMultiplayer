@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/Projectiles.hpp>
 
 #include <foundry/GAllocator.hpp>
+#include <foundry/black/ResourceKey.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 
 #include <algorithm>
@@ -189,10 +190,12 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool Projectiles::Apply(const Event& event, const Player& local)
+    bool Projectiles::Apply(const Event& event, const Player& local, Armory& supplies, std::uint64_t now)
     {
-        const auto* shooter = network.GetPlayer(event.Actor());
+        const auto slot = event.Actor();
         const auto shot = protocol::Read<Launch>(event.Data, Event::Short);
+        // The dedicated route carries native enemy launches without owning a player seat.
+        const auto* shooter = shot.Side == ProjectilePool::Player ? network.GetPlayer(slot) : network.GetSample(slot);
         const auto pool = *ProjectilePool::Current;
         if (!pool || !shooter || shooter->Unit != local.Unit || shooter->Level != local.Level || !shot.Matches(*shooter, event.Actor()))
             return false;
@@ -205,6 +208,31 @@ namespace multiplayer::campaign
             if (!memory)
                 return false;
             arguments = GPointer<Arguments>((memory.GetAddress() + 15) & ~15u);
+        }
+        if (network.GetRoom().Mode == Role::Host)
+        {
+            if (!slot || slot >= Capacity || network.GetSampleAge(slot) > 500 || !shooter->Weapon)
+                return false;
+            const auto* db = WeaponDatabase::Get();
+            const auto weapon = shooter->Weapon - 1u;
+            const auto* entry = db ? db->Definition(weapon) : nullptr;
+            const bool tracked = shot.Type == Launch::Kind::Rocket ? rocketUpdates : grenadeReports;
+            if (!entry || !shot.Supports(entry->Name) || (tracked && !event.ID()) ||
+                !windows[slot].Accept(network.GetParticipant(slot), now, 450, event.ID()))
+                return false;
+            constexpr std::uint8_t Hand = 7;
+            if (shot.Type == Launch::Kind::Hand)
+            {
+                if (!supplies.Deposit(slot, { ItemKind::Ammo, Hand, 1 }, true))
+                    return false;
+            }
+            else if (entry->Name == *ResourceKey::Encode("BG1_BNS"))
+            {
+                if (!supplies.FireSecondary(slot, weapon))
+                    return false;
+            }
+            else if (!supplies.Fire(slot, weapon, false))
+                return false;
         }
         arguments->Transform = shot.Transform;
         arguments->Velocity = shot.Velocity;

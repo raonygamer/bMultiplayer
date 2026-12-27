@@ -61,6 +61,28 @@ namespace
         RUNNER_CHECK(!held.Spend(Round, Stock::NoPool, enabled));
     }
 
+    /// A secondary reserve cannot be paid by rifle or 40 mm rounds, nor survive dropping the weapon.
+    void Secondary()
+    {
+        Stock held;
+        const Item weapon{ ItemKind::Weapon, 16, 30 };
+        held.SetSecondary(16, 2);
+        held.Credit(weapon, 3);
+        held.Credit({ ItemKind::Ammo, 5, 4 });
+        RUNNER_CHECK(!held.FireSecondary(16));
+        held.SetSecondary(16, 3);
+        RUNNER_CHECK(!held.FireSecondary(17));
+        RUNNER_CHECK(!held.FireSecondary(7));
+        for (unsigned i = 0; i < 3; ++i)
+            RUNNER_CHECK(held.FireSecondary(16));
+        RUNNER_CHECK(!held.FireSecondary(16));
+        RUNNER_CHECK(held.Spend({ ItemKind::Ammo, 5, 4 }, Stock::NoPool, Rules));
+        held.SetSecondary(16, 1);
+        RUNNER_CHECK(held.Spend(weapon, 3, Rules));
+        held.Credit(weapon, 3);
+        RUNNER_CHECK(!held.FireSecondary(16));
+    }
+
     /// Every attachment belongs to exactly one weapon and may change hands only once.
     void Attachments()
     {
@@ -113,10 +135,11 @@ namespace
         RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 0, 0 }, Stock::NoPool, local));
     }
 
-    const Suite Guns(BRUNNER_TEST_NAME, "ownership", Ownership);     ///< No duplicate drops.
-    const Suite Ammo(BRUNNER_TEST_NAME, "magazines", Magazine);      ///< Atomic magazine debit.
-    const Suite Refill(BRUNNER_TEST_NAME, "infinite", Infinite);     ///< Refill policy.
-    const Suite Gear(BRUNNER_TEST_NAME, "attachments", Attachments); ///< Compatible suppressors.
-    const Suite Changes(BRUNNER_TEST_NAME, "rules", Policy);         ///< Partial host overrides.
-    const Suite Unknown(BRUNNER_TEST_NAME, "bounds", Bounds);        ///< Invalid requests.
+    const Suite Alternate(BRUNNER_TEST_NAME, "secondary", Secondary); ///< Independent launcher reserve.
+    const Suite Guns(BRUNNER_TEST_NAME, "ownership", Ownership);      ///< No duplicate drops.
+    const Suite Ammo(BRUNNER_TEST_NAME, "magazines", Magazine);       ///< Atomic magazine debit.
+    const Suite Refill(BRUNNER_TEST_NAME, "infinite", Infinite);      ///< Refill policy.
+    const Suite Gear(BRUNNER_TEST_NAME, "attachments", Attachments);  ///< Compatible suppressors.
+    const Suite Changes(BRUNNER_TEST_NAME, "rules", Policy);          ///< Partial host overrides.
+    const Suite Unknown(BRUNNER_TEST_NAME, "bounds", Bounds);         ///< Invalid requests.
 }

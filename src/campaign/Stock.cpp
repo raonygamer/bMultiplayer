@@ -4,6 +4,20 @@
 
 namespace multiplayer::campaign
 {
+    void Stock::SetSecondary(unsigned weapon, std::uint32_t reserve) noexcept
+    {
+        if (weapon < weapons.size() && weapons[weapon])
+            secondary[weapon] = reserve;
+    }
+
+    bool Stock::FireSecondary(unsigned weapon) noexcept
+    {
+        if (weapon >= weapons.size() || !weapons[weapon] || !secondary[weapon])
+            return false;
+        --secondary[weapon];
+        return true;
+    }
+
     void Stock::Observe(const ServerRules& rules) noexcept
     {
         exclusive &= rules.Exclusive;
@@ -85,6 +99,7 @@ namespace multiplayer::campaign
             return true;
         case ItemKind::Weapon:
             weapons[item.ID] = false;
+            secondary[item.ID] = 0;
             break;
         case ItemKind::Ammo:
             pool = item.ID;

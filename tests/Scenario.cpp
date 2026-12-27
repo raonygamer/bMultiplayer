@@ -105,7 +105,7 @@ namespace multiplayer::tests
             const auto id = request.Arguments.value("weapon", unsigned(campaign::Inventory::WeaponCount));
             if (!slot || slot >= Capacity || room.Mode != Role::Host || !service.GetPlayer(slot) || id >= campaign::Inventory::WeaponCount)
                 return { { "ok", false } };
-            supplies.Issue(static_cast<std::uint8_t>(slot), { campaign::ItemKind::Weapon, static_cast<std::uint8_t>(id), request.Arguments.at("rounds").get<std::uint16_t>() });
+            supplies.Issue(static_cast<std::uint8_t>(slot), { campaign::ItemKind::Weapon, static_cast<std::uint8_t>(id), request.Arguments.at("rounds").get<std::uint16_t>() }, request.Arguments.value("secondary", 0u));
             return { { "ok", true } };
         }
         if (action == "placement")
@@ -248,7 +248,10 @@ namespace multiplayer::tests
             result["difficulty"] = game->Difficulty;
             result["ammo"] = body.Carried.Ammo;
             if (auto weapon = body.Carried.Weapon)
+            {
                 result["weapon"] = weapon->ID;
+                result["secondary"] = weapon->Secondary ? weapon->Secondary->Reserve : 0;
+            }
             const auto* database = WeaponDatabase::Get();
             result["settings"] = JSON::array();
             if (database && database->Table && database->Table->Count == 17 && database->Table->Definitions)

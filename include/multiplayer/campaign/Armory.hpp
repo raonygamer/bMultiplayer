@@ -18,7 +18,12 @@ namespace multiplayer::campaign
 
         /// @param slot Admitted guest receiving equipment.
         /// @param item Actual inventory gain.
-        void Issue(std::uint8_t slot, Item item) noexcept;
+        /// @param reserve Separate secondary fire count observed on the server.
+        void Issue(std::uint8_t slot, Item item, std::uint32_t reserve = 0) noexcept;
+        /// @param slot Admitted guest.
+        /// @param weapon Definition of the weapon providing the secondary mode.
+        /// @return Whether the independent secondary reserve could pay for this shot.
+        bool FireSecondary(std::uint8_t slot, unsigned weapon) noexcept;
         /// @param slot Admitted guest firing.
         /// @param weapon Weapon definition index.
         /// @param suppressed Whether the shot requires an owned attachment.

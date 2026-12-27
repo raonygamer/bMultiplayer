@@ -1,0 +1,131 @@
+#include <multiplayer/campaign/ActionWindow.hpp>
+#include <multiplayer/campaign/Launch.hpp>
+
+#include <foundry/black/ResourceKey.hpp>
+#include <runner/tests/Suite.hpp>
+
+#include <limits>
+
+namespace
+{
+    using namespace multiplayer;
+    using namespace multiplayer::campaign;
+    using black::ResourceKey;
+    using runner::tests::Suite;
+    constexpr std::uint64_t Owner = 82ull << 32; ///< Synthetic assigned identity.
+
+    /// Missing, stale and replayed launch tags never spend or reset another guest's allowance.
+    void Identity()
+    {
+        ActionWindow window;
+        RUNNER_CHECK(!window.Accept(0, 0, 400));
+        RUNNER_CHECK(!window.Accept(81, 0, 400, Owner | 10));
+        RUNNER_CHECK(window.Accept(82, 0, 400, Owner | 10));
+        RUNNER_CHECK(!window.Accept(82, 400, 400, Owner | 10));
+        RUNNER_CHECK(!window.Accept(82, 400, 400, Owner | 9));
+        RUNNER_CHECK(window.Accept(82, 400, 400, Owner | 11));
+        RUNNER_CHECK(window.Accept(83, 400, 400, 83ull << 32));
+        RUNNER_CHECK(!window.Accept(83, 800, 400, Owner | 12));
+    }
+
+    /// An untagged action cannot reset a tracked sequence. Check rollover and the half-range ambiguity.
+    void Sequence()
+    {
+        ActionWindow window;
+        RUNNER_CHECK(window.Accept(82, 50, 300, Owner | 0xFFFFFFFF));
+        RUNNER_CHECK(window.Accept(82, 350, 300, Owner));
+        RUNNER_CHECK(window.Accept(82, 650, 300));
+        RUNNER_CHECK(!window.Accept(82, 950, 300, Owner | 0xFFFFFFFF));
+        RUNNER_CHECK(!window.Accept(82, 950, 300, Owner | 0x80000000));
+        RUNNER_CHECK(window.Accept(82, 950, 300, Owner | 1));
+    }
+
+    /// Server time alone controls the next action regardless of packet timing.
+    void Pace()
+    {
+        ActionWindow window;
+        RUNNER_CHECK(window.Accept(82, 2000, 350));
+        for (unsigned time = 0; time < 2350; ++time)
+            RUNNER_CHECK(!window.Accept(82, time, 350));
+        RUNNER_CHECK(window.Accept(82, 2350, 350));
+        RUNNER_CHECK(window.Accept(82, 90000, 350));
+        RUNNER_CHECK(!window.Accept(82, 90000, 350));
+    }
+
+    /// A downed server's native enemies still shoot. A dead or loading player cannot.
+    void Roles()
+    {
+        Player shooter = {};
+        shooter.InMission = shooter.Ready = 1;
+        Launch shot = {};
+        shot.Transform[3][3] = 1;
+        for (unsigned side = 0; side < 256; ++side)
+        {
+            shot.Side = static_cast<std::uint8_t>(side);
+            shooter.Joining = shooter.Down = 0;
+            RUNNER_CHECK(shot.Matches(shooter, 0) == (side == 0 || side == 1 || side == 3));
+            RUNNER_CHECK(shot.Matches(shooter, 1) == (side == 3));
+            shooter.Down = 1;
+            RUNNER_CHECK(shot.Matches(shooter, 0) == (side == 0 || side == 1));
+            RUNNER_CHECK(!shot.Matches(shooter, 1));
+            shooter.Down = 0;
+            shooter.Joining = 1;
+            RUNNER_CHECK(!shot.Matches(shooter, 1));
+        }
+    }
+
+    /// The title consumes all four lanes. Reject invalid homogeneous coordinates, effect words and travel.
+    void Fields()
+    {
+        Player player = {};
+        player.Ready = player.InMission = 1;
+        Launch sample = {};
+        sample.Type = Launch::Kind::Hand;
+        sample.Side = 3;
+        sample.Transform[3][3] = 1;
+        sample.Velocity[2] = 24.f;
+        RUNNER_CHECK(sample.Matches(player, 1));
+        for (unsigned axis = 0; axis < 4; ++axis)
+        {
+            auto damaged = sample;
+            damaged.Velocity[axis] = std::numeric_limits<float>::quiet_NaN();
+            RUNNER_CHECK(!damaged.Matches(player, 1));
+            for (unsigned row = 0; row < 4; ++row)
+            {
+                damaged = sample;
+                damaged.Transform[row][axis] = std::numeric_limits<float>::infinity();
+                RUNNER_CHECK(!damaged.Matches(player, 1));
+            }
+        }
+        sample.Effect[1] = 1;
+        RUNNER_CHECK(!sample.Matches(player, 1));
+        sample.Effect = {};
+        sample.Velocity[2] = 120;
+        RUNNER_CHECK(!sample.Matches(player, 1));
+        sample.Type = Launch::Kind::Rocket;
+        RUNNER_CHECK(sample.Matches(player, 1));
+        sample.Transform[3][0] = 5;
+        RUNNER_CHECK(!sample.Matches(player, 1));
+    }
+
+    /// Keep guest launchers tied to their actual primary or underbarrel weapon.
+    void Weapons()
+    {
+        Launch shot = {};
+        for (auto name : { "BG1_RPG", "BG1_GRL", "BG1_BNS", "BG1_GK1", "BG1_SNR" })
+        {
+            const auto key = *ResourceKey::Encode(name);
+            shot.Type = Launch::Kind::Rocket;
+            RUNNER_CHECK(shot.Supports(key) == (key == *ResourceKey::Encode("BG1_RPG")));
+            shot.Type = Launch::Kind::Launcher;
+            RUNNER_CHECK(shot.Supports(key) == (key == *ResourceKey::Encode("BG1_GRL") || key == *ResourceKey::Encode("BG1_BNS")));
+        }
+    }
+
+    const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);   ///< Launch transforms.
+    const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);   ///< Slot reuse.
+    const Suite Wrap(BRUNNER_TEST_NAME, "wrap", Sequence);           ///< Unsigned rollover.
+    const Suite Flood(BRUNNER_TEST_NAME, "clock", Pace);             ///< Server pacing.
+    const Suite Sides(BRUNNER_TEST_NAME, "launch-sides", Roles);     ///< Host AI authority.
+    const Suite Tools(BRUNNER_TEST_NAME, "launch-weapons", Weapons); ///< Projectile class.
+}
