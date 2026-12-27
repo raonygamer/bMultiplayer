@@ -8,20 +8,21 @@ namespace multiplayer::campaign
         network(service),
         armory(supplies),
         events(service),
+        injuries(service, events, supplies, characters, shots),
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles),
         travel(service, events),
         life(service, travel, events),
         outcome(service, events, life),
         scenery(service, events),
-        items(service, events, rules, supplies),
+        items(service, events, rules, supplies, injuries),
         objectives(service, events)
     {
     }
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        return items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+        return injuries.Install(hooks) && items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
     }
 
     void WorldEvents::Prepare(Player& local)
@@ -36,6 +37,7 @@ namespace multiplayer::campaign
 
     void WorldEvents::Update(const Player& local, std::uint64_t now)
     {
+        injuries.Update(local);
         travel.Update(local);
         life.Update(local, now);
         auto* world = local.Ready ? World::Get() : nullptr;
@@ -56,6 +58,10 @@ namespace multiplayer::campaign
             {
                 switch (event.Type())
                 {
+                case Operation::Wound:
+                case Operation::Treat:
+                    injuries.Receive(event, *world);
+                    break;
                 case Operation::Revive:
                     life.Confirm(event);
                     break;

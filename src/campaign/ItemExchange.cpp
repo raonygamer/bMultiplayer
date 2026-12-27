@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Weapon.hpp>
@@ -295,6 +296,8 @@ namespace multiplayer::campaign
                         gain->Amount -= item.Amount;
                     armory.Issue(source, *gain);
                 }
+                else if (entry.Kind == ItemKind::Kit && entry.Variant)
+                    injuries.FirstAid(source);
                 if (entry.Dropped && entry.Kind == ItemKind::Ammo && item.Amount)
                 {
                     if (const auto index = Locate(entry))

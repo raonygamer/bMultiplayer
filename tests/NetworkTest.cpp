@@ -1546,6 +1546,22 @@ namespace
         host->Campaign.AllowRevival(1);
         advance();
         REQUIRE(!host->Campaign.GetPlayer(1)->Down);
+        // Both sockets share the fixture pose, so release the second fall as well.
+        host->Campaign.AllowRevival(2);
+        advance();
+        advance();
+        REQUIRE(!first->Campaign.GetPlayer(2)->Down);
+        first->Campaign.Incapacitate(2);
+        host->Campaign.Incapacitate(0);
+        host->Campaign.Incapacitate(Unassigned);
+        REQUIRE(!first->Campaign.GetPlayer(2)->Down && !host->Campaign.GetPlayer(0)->Down);
+        host->Campaign.Incapacitate(1);
+        REQUIRE(host->Campaign.GetPlayer(1)->Down && path->First == path->End);
+        advance();
+        REQUIRE(host->Campaign.GetPlayer(1)->Down);
+        host->Campaign.AllowRevival(1);
+        advance();
+        REQUIRE(!host->Campaign.GetPlayer(1)->Down);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
         REQUIRE(!host->Campaign.Publish(9, rules) && !first->Campaign.Publish(PauseChannel, rules));
         REQUIRE(host->Campaign.Publish(AreaSequence::Channel(1), rules));

@@ -417,6 +417,7 @@ def contact(host, guest):
     slots = host.wait(engaged, "choose the guest without a forced target", 15)
     guest.wait(lambda: guest.probe()["health"] < before["health"], "take live fire", 12)
     guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall to the patrol", 45)
+    guest.logged("multiplayer: downed by server fire", 2)
     assert host.probe()["control"]
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     guest.wait(lambda: guest.probe()["spectating"] == 0, "watch the surviving host", 8)

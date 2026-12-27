@@ -17,7 +17,7 @@ from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
 from progression import leave, page, paused_join, results, street
 from release import release
-from rules import server_rules
+from rules import server_rules, wounds
 from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-patrol", "correction", "recovery", "rules", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "dedicated", "dedicated-patrol", "correction", "recovery", "rules", "wounds", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -183,6 +183,9 @@ def main():
                 return
             if args.scenario == "dedicated":
                 dedicated(party)
+                return
+            if args.scenario == "wounds":
+                wounds(party, ready)
                 return
             if args.scenario == "rules":
                 server_rules(party, ready)

@@ -111,7 +111,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `black-ops` | Split all eight Veblensk secondary objectives and finish on Black Ops. |
 | `demolition` | Join Foundry after the targets are destroyed. Check their states, lead the exit and save all three profiles. |
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
-| `checkpoint` | Regroup a downed player at a streaming boundary while the other is waiting for another unit. |
+| `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
@@ -145,6 +145,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | --- | --- |
 | `rules` | Clear two waves of six in Foundry. Verify the last kill gates the next wave, friendly fire in both directions and host rules across unit boundaries. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
+| `wounds` | Hit a locally invulnerable guest twice. Heal with a kit from the mission, then verify that an extra kit created locally cannot heal the second hit. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
@@ -168,6 +169,8 @@ Extensions can query bFoundry for the `foundry:campaign` service and subscribe t
 The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
 The server checks travel against elapsed time and the last accepted position. It can correct a rejected move, authorize a single placement or accept a regroup near a living teammate. This limits sudden jumps. It does not simulate client input or check the complete collision path.
+
+The server resolves bullet hits on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges kits against the shared inventory and marks a lethal hit before accepting another pose. Local environmental damage can leave a guest below that health ceiling.
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 

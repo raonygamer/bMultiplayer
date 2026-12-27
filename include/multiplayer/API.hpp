@@ -180,6 +180,9 @@ namespace multiplayer
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
         /// Authorize the next transition from a downed guest to an active player.
+        /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.
+        virtual void Incapacitate(std::uint8_t slot) noexcept = 0;
+
         /// @param slot Admitted player whose recovery has been approved by the simulation.
         virtual void AllowRevival(std::uint8_t slot) noexcept = 0;
 

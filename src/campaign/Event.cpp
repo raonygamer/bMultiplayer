@@ -17,6 +17,8 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
+        case Operation::Wound:
+        case Operation::Treat:
         case Operation::Revive:
         case Operation::Crossing:
         case Operation::Impact:
@@ -48,6 +50,8 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
+        case Operation::Wound:
+        case Operation::Treat:
         case Operation::Revive:
         case Operation::Crossing:
         case Operation::Impact:
@@ -76,6 +80,7 @@ namespace multiplayer::campaign
             switch (Type())
             {
             case Operation::Item:
+            case Operation::Treat:
             case Operation::Crossing:
             case Operation::Melee:
             case Operation::Projectile:
@@ -85,7 +90,7 @@ namespace multiplayer::campaign
             }
         }
         // The server preserves a guest's slot when it forwards an accepted action.
-        if (Type() == Operation::Revive)
+        if (Type() == Operation::Revive || Type() == Operation::Wound)
             return !Actor();
         return Type() >= Operation::Death && Type() <= Operation::Item && Type() != Operation::Crossing;
     }

@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/ActionWindow.hpp>
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/Shot.hpp>
 
 #include <foundry/black/ResourceKey.hpp>
 #include <runner/tests/Suite.hpp>
@@ -122,10 +123,70 @@ namespace
         }
     }
 
-    const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);   ///< Launch transforms.
-    const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);   ///< Slot reuse.
-    const Suite Wrap(BRUNNER_TEST_NAME, "wrap", Sequence);           ///< Unsigned rollover.
-    const Suite Flood(BRUNNER_TEST_NAME, "clock", Pace);             ///< Server pacing.
-    const Suite Sides(BRUNNER_TEST_NAME, "launch-sides", Roles);     ///< Host AI authority.
-    const Suite Tools(BRUNNER_TEST_NAME, "launch-weapons", Weapons); ///< Projectile class.
+    /// Client-supplied flight speed, maximum reach, fire type and suppressor cannot override the server.
+    void Ballistics()
+    {
+        for (unsigned pool = 0; pool < 16; ++pool)
+            for (unsigned mode = 0; mode < 16; ++mode)
+                for (bool suppressed : { false, true })
+                {
+                    Shot shot = {};
+                    shot.Flags = 3;
+                    shot.Mode = 3;
+                    shot.Range = 4000;
+                    shot.Speed = 2000;
+                    shot.SetBallistics(pool, mode, 150, suppressed);
+                    RUNNER_CHECK(shot.Speed == (pool == 6 ? 288.f : 144.f));
+                    RUNNER_CHECK(shot.Range == 150);
+                    RUNNER_CHECK(shot.Mode == (mode == 4 ? 3 : 1));
+                    RUNNER_CHECK(shot.Flags == (suppressed ? 3 : 2));
+                    shot.SetBallistics(pool, mode, 200, suppressed);
+                    RUNNER_CHECK(shot.Range == 150);
+                }
+    }
+
+    /// A full packet cannot contain multiple origins, opposing directions, invalid lanes or undefined flags.
+    void Pellets()
+    {
+        Player player = {};
+        player.Ready = player.InMission = player.Weapon = 1;
+        Shot shot = {};
+        shot.Count = 16;
+        shot.Speed = 144;
+        shot.Range = 80;
+        shot.Pellets.fill({ { 0, 1.5f, 0, 1 }, { 0, 0, 1, 0 } });
+        RUNNER_CHECK(shot.Matches(sizeof(shot), player, player));
+        for (unsigned i = 0; i < shot.Count; ++i)
+        {
+            auto other = shot;
+            other.Pellets[i].Direction[2] = -1;
+            RUNNER_CHECK(!other.Matches(sizeof(shot), player, player));
+            other = shot;
+            other.Pellets[i].Origin[0] = 1;
+            RUNNER_CHECK(!other.Matches(sizeof(shot), player, player));
+            for (unsigned lane = 0; lane < 4; ++lane)
+            {
+                other = shot;
+                other.Pellets[i].Direction[lane] = std::numeric_limits<float>::quiet_NaN();
+                RUNNER_CHECK(!other.Matches(sizeof(shot), player, player));
+                other = shot;
+                other.Pellets[i].Origin[lane] = std::numeric_limits<float>::infinity();
+                RUNNER_CHECK(!other.Matches(sizeof(shot), player, player));
+            }
+        }
+        for (unsigned mode = 0; mode <= 255; ++mode)
+        {
+            shot.Mode = static_cast<std::uint8_t>(mode);
+            RUNNER_CHECK(shot.Matches(sizeof(shot), player, player) == (mode <= 3));
+        }
+    }
+
+    const Suite FlightRules(BRUNNER_TEST_NAME, "server-ballistics", Ballistics); ///< Stock bullet configuration.
+    const Suite Buckshot(BRUNNER_TEST_NAME, "pellet-cones", Pellets);            ///< Inconsistent trigger pulls.
+    const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);               ///< Launch transforms.
+    const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);               ///< Slot reuse.
+    const Suite Wrap(BRUNNER_TEST_NAME, "wrap", Sequence);                       ///< Unsigned rollover.
+    const Suite Flood(BRUNNER_TEST_NAME, "clock", Pace);                         ///< Server pacing.
+    const Suite Sides(BRUNNER_TEST_NAME, "launch-sides", Roles);                 ///< Host AI authority.
+    const Suite Tools(BRUNNER_TEST_NAME, "launch-weapons", Weapons);             ///< Projectile class.
 }

@@ -40,6 +40,8 @@ namespace multiplayer::session
         std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetParticipant
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
+        /// @copydoc API::Incapacitate
+        void Incapacitate(std::uint8_t slot) noexcept override;
         /// @copydoc API::AllowRevival
         void AllowRevival(std::uint8_t slot) noexcept override;
         /// @copydoc API::GetSample

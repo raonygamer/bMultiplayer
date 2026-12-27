@@ -44,6 +44,13 @@ namespace multiplayer::campaign
         std::uint8_t Shooter;              ///< Source seat verified by the authority.
         std::array<Pellet, 16> Pellets;    ///< One trigger pull.
 
+        /// @param pool Server weapon's ammunition category.
+        /// @param mode Server weapon's native fire type.
+        /// @param range Maximum range of the server weapon.
+        /// @param suppressed Suppressor validated by the authority.
+        /// @note BLACK selects speed from AmmoKind at 0x1DC052 and the second launch bit at 0x1DBDAB.
+        void SetBallistics(unsigned pool, unsigned mode, float range, bool suppressed) noexcept;
+
         /// @param length Received byte count.
         /// @param player Most recent shooter sample.
         /// @param local Current world.

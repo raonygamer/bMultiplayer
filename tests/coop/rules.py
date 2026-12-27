@@ -86,3 +86,46 @@ def server_rules(party, ready):
     for client in (host, guest):
         assert "world queue rejected" not in client.lines()
     print("Host rules preserved through each unit", flush=True)
+
+
+def wounds(party, ready):
+    """Confirm a server hit through local invulnerability, then consume a genuine kit exactly once."""
+    from inventory import contents
+
+    host = party.add("Host", host=True, rules={"friendly_fire": True})
+    host.enter(3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest = party.add("Guest")
+    guest.join()
+    ready(host, guest)
+    start = guest.probe()["position"][:3]
+    maximum = guest.probe()["health"]
+    kit = next(item for item in contents(host)["items"] if item["kind"] == 0 and item["variant"] == 0)
+    guest.move(kit["position"][:3])
+    guest.wait(lambda: guest.probe()["health_packs"] == 1, "take the mission kit", 6)
+    host.wait(lambda: not any(item["key"] == kit["key"] for item in contents(host)["items"]),
+              "commit the guest's kit", 5)
+    guest.move(start)
+    time.sleep(.9)
+
+    def shoot():
+        a = host.probe()["position"]
+        b = guest.probe()["position"]
+        dx, dz = b[0] - a[0], b[2] - a[2]
+        host.look(math.atan2(dx, dz), math.atan2(b[1] - a[1] - .35, math.hypot(dx, dz)))
+        # A local debug flag cannot veto the simulation's hit.
+        assert guest.call("player", action="invulnerable", enabled=True)["ok"]
+        host.key("Mouse1", .32)
+        guest.wait(lambda: guest.probe()["health"] < maximum, "receive server damage", 4)
+        time.sleep(.5)
+        return guest.probe()["health"]
+
+    first = shoot()
+    assert guest.probe("use_pack")["health_packs"] == 0
+    time.sleep(.6)
+    assert guest.probe()["health"] == maximum
+    second = shoot()
+    assert guest.probe("health_pack")["health_packs"] == 1
+    assert guest.probe("use_pack")["health"] == maximum
+    guest.wait(lambda: guest.probe()["health"] == second, "reject a locally manufactured kit", 3)
+    print(f"Server hit a locally protected guest twice ({first}, {second}). Only the acquired kit healed.", flush=True)

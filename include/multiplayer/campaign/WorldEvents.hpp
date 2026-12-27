@@ -3,6 +3,7 @@
 #include <multiplayer/Export.hpp>
 
 #include <multiplayer/campaign/Damage.hpp>
+#include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
@@ -52,6 +53,7 @@ namespace multiplayer::campaign
         API& network;            ///< Reliable event transport.
         Armory& armory;          ///< Server balances for launch validation.
         Events events;           ///< Campaign event channel.
+        Injuries injuries;       ///< Confirmed hits and player health.
         Projectiles projectiles; ///< Native grenades and rockets.
         Damage damage;           ///< Host decisions for AI casualties.
         Travel travel;           ///< Party movement across streamed areas.

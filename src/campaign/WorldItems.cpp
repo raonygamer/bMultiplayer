@@ -44,10 +44,11 @@ namespace multiplayer::campaign
         }
     }
 
-    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies) noexcept :
+    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health) noexcept :
         network(service),
         events(channel),
         settings(options),
+        injuries(health),
         armory(supplies)
     {
     }

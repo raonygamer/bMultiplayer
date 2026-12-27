@@ -19,6 +19,8 @@ namespace multiplayer::campaign
         Impact,     ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
         Item,       ///< Host-arbitrated pickup and drop requests.
         Revive,     ///< Server grants one recovery to a downed player.
+        Wound,      ///< Server health ceiling and confirmed bullet damage for one guest.
+        Treat,      ///< Guest spent one carried health kit.
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.

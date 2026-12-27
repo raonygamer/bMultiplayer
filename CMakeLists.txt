@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.2.7 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.2.8 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -13,6 +13,7 @@ set(package "${mods}/bmultiplayer")
 add_library(CampaignNetwork OBJECT
     src/campaign/ArmPose.cpp
     src/campaign/Event.cpp
+    src/campaign/Health.cpp
     src/campaign/Flight.cpp
     src/campaign/Grip.cpp
     src/campaign/LegTrack.cpp
@@ -53,6 +54,7 @@ add_library(bMultiplayer SHARED
     src/campaign/Actors.cpp
     src/campaign/Combat.cpp
     src/campaign/Damage.cpp
+    src/campaign/Injuries.cpp
     src/campaign/Events.cpp
     src/campaign/Formation.cpp
     src/campaign/Gunfire.cpp
@@ -142,5 +144,6 @@ if(BMULTIPLAYER_BUILD_TESTS)
     brunner_add_test(campaign-stock tests/StockTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-actions tests/ActionTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-recovery tests/RecoveryTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-health tests/HealthTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-network tests/NetworkTest.cpp LIBRARIES bMultiplayer::SDK)
 endif()

@@ -13,6 +13,8 @@
 
 namespace multiplayer::campaign
 {
+    class Injuries;
+
     /// Arbitrates mission pickups and player transfers on the title thread.
     class MULTIPLAYER_API WorldItems
     {
@@ -21,7 +23,8 @@ namespace multiplayer::campaign
         /// @param channel Ordered campaign messages.
         /// @param options Effective room rules.
         /// @param supplies Authoritative equipment balances.
-        WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies) noexcept;
+        /// @param health Authoritative immediate-use kit effects.
+        WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health) noexcept;
         /// @param hooks Registrations owned until mod shutdown.
         /// @return Whether the collection and swap routines matched this title.
         bool Install(foundry::HookGroup& hooks);
@@ -132,6 +135,7 @@ namespace multiplayer::campaign
         API& network;                                 ///< Session lifetime exceeds this object.
         Events& events;                               ///< World stream addressed to the target mission load.
         const RoomSettings& settings;                 ///< Established host preferences.
+        Injuries& injuries;                           ///< Committed first aid.
         Armory& armory;                               ///< Per-participant supplies.
         std::array<Peer, Capacity> peers;             ///< Per-connection state.
         std::array<std::optional<Placed>, 64> ground; ///< Native pickup pool bindings.

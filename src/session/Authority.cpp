@@ -8,6 +8,22 @@ namespace multiplayer::session
 {
     using namespace protocol;
 
+    void Session::Incapacitate(std::uint8_t slot) noexcept
+    {
+        if (room.Mode != Role::Host || !slot || slot >= Capacity || !GetPlayer(slot))
+            return;
+        auto& peer = peers[slot];
+        if (!peer.Pose.Ready || peer.Pose.Joining || peer.Fallen)
+            return;
+        peer.Fallen = true;
+        peer.Released = false;
+        peer.Pose.Down = 1;
+        peer.Pose.Weapon = 0;
+        peer.Pose.Stance &= Player::ImpactReports;
+        peer.PoseChanged = true;
+        peer.Steps.First = peer.Steps.End;
+    }
+
     void Session::AllowRevival(std::uint8_t slot) noexcept
     {
         if (room.Mode == Role::Host && slot && slot < Capacity && peers[slot].ID && peers[slot].Fallen)

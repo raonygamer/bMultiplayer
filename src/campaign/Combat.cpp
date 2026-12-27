@@ -45,7 +45,7 @@ namespace multiplayer::campaign
 
     bool Combat::Install(foundry::HookGroup& hooks)
     {
-        if (!BulletPool::Update || !BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current || !Character::TakeDamage)
+        if (!BulletPool::Update || !BulletPool::Spawn || !Bullet::Step || !FireMode::Fire || !WeaponDatabase::Current)
             return false;
         const std::array sites = { CharacterRay, CheckTeam, Falloff, CheckBurst, ApplyHit };
         if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner bullet trace", sites))
@@ -64,8 +64,8 @@ namespace multiplayer::campaign
                 if (body && body->Type == 1 && IsPartner(body->Object.Key))
                     target = 0;
             });
-        // Only the victim simulates a hit on their own player. Keep the remote
-        // shooter's body out of the ray and leave cover and sight masks alone.
+        // Keep the remote shooter's body out of its own ray. Include the native
+        // host player in friendly-fire traces without changing the cover mask.
         hooks.HookInstruction(CharacterRay.Address, [this](bjit::hook::InstructionContext& cpu)
         {
             if (source == Unassigned)
@@ -86,10 +86,14 @@ namespace multiplayer::campaign
         });
         hooks.HookInstruction(CheckTeam.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            if (source == Unassigned || !actors.FriendlyFire())
+            if (!enabled || !actors.FriendlyFire())
                 return;
             const auto target = GPointer<Character>(cpu.GetRegister(Register::ECX));
-            if (target && target->Type == Character::Player)
+            if (!target)
+                return;
+            if (source != Unassigned && target->Type == Character::Player)
+                cpu.ContinueAt(Falloff.Address);
+            else if (network.GetRoom().Mode == Role::Host && IsPartner(target->Object.Key))
                 cpu.ContinueAt(Falloff.Address);
         });
         hooks.HookInstruction(CheckBurst.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -108,10 +112,16 @@ namespace multiplayer::campaign
         });
         hooks.HookInstruction(ApplyHit.Address, [this](bjit::hook::InstructionContext& cpu)
         {
+            const auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
+            if (actors.IsFollowing() && (source != Unassigned || (hit->Shooter && Actors::IsEnemy(*hit->Shooter))))
+            {
+                // Retain the native reaction. The server delivers the health change once.
+                hit->Damage = 0;
+                return;
+            }
             const auto scale = actors.EnemyDamage();
             if (scale == 1.f || source != Unassigned)
                 return;
-            const auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
             if (hit->Shooter && Actors::IsEnemy(*hit->Shooter))
                 hit->Damage *= scale;
         });
@@ -155,26 +165,6 @@ namespace multiplayer::campaign
             pending.Speed = speed;
             pending.Mode = static_cast<std::uint8_t>(flags);
             return true;
-        });
-        hooks.HookFunction(Character::TakeDamage, [this](auto& original, GPointer<Character> target, std::uint32_t first, std::uint32_t second, float power, std::uint32_t fourth, std::uint32_t fifth, GPointer<Character> shooter, std::uint32_t last)
-        {
-            if (enabled && target)
-            {
-                if (actors.IsRemote(*target))
-                {
-                    if (!IsPartner(target->Object.Key))
-                        target->Hit = 1;
-                    return 0u;
-                }
-                if (source != Unassigned)
-                {
-                    if (target->Type == Character::Player)
-                        return 0u;
-                    if (auto* body = actors.Partner(source))
-                        shooter = GPointer<Character>::Of(body);
-                }
-            }
-            return original(target, first, second, power, fourth, fifth, shooter, last);
         });
         return true;
     }
@@ -223,8 +213,7 @@ namespace multiplayer::campaign
                         network.GetSampleAge(slot) > 500 || !shooters[slot].Cadence.Accept(clock, entry->Optics->Player.ShotInterval) ||
                         !armory.Fire(slot, shot.Type, player->Stance & Player::Suppressed))
                         continue;
-                    shot.Flags = (shot.Flags & 2) | ((player->Stance & Player::Suppressed) != 0);
-                    shot.Range = std::min(shot.Range, entry->Optics->Player.Range);
+                    shot.SetBallistics(entry->Optics->AmmoKind, entry->Optics->FireType, entry->Optics->Player.Range, player->Stance & Player::Suppressed);
                     Send(shot);
                 }
                 source = slot;

@@ -554,6 +554,8 @@ namespace multiplayer::tests
             body.Health = 0;
             LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
         }
+        else if (action == "use_pack" && body.LifeState == Character::Alive)
+            Character::UseHealthPack(GPointer<Character>::Of(&body), Character::CarriedPack);
         else if (action == "health_pack" && body.LifeState == Character::Alive)
         {
             if (!body.HealthPacks && !Character::TakeHealthPack(GPointer<Character>::Of(&body)))
