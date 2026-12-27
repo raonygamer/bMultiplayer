@@ -173,6 +173,7 @@ namespace multiplayer
                 if (const auto point = Network.TakeCorrection())
                     sampler.Correct(*point, local);
                 Settings.Update(Network);
+                Supplies.Update(Network, local);
                 Reserves.SetOverride(Settings.Unlimited());
                 Pause.Update(Network, local);
                 Missions.Update(Network, local, now);
@@ -217,16 +218,17 @@ namespace multiplayer
             std::unique_ptr<foundry::I18n::Source> texts; ///< Owned until all lobby and input callbacks are gone.
 
         public:
-            campaign::Pause Pause;                                                 ///< Host simulation lock and guest menus.
-            campaign::RoomSettings Settings;                                       ///< Rules elected by the host.
-            campaign::Ammunition Reserves;                                         ///< Shared reserve and HUD decisions.
-            campaign::Progression Missions;                                        ///< Guest mission transitions.
-            session::Validation validation;                                        ///< Tracks changes since the last admission.
-            std::filesystem::path configuration;                                   ///< Consumed only after the loader has finished startup.
-            session::Session Network;                                              ///< Shared service.
-            campaign::Actors Characters{ Network, Settings };                      ///< Native partner and AI controllers.
-            campaign::Combat Shots{ Network, Characters };                         ///< Native shot replay.
-            campaign::WorldEvents Effects{ Network, Characters, Shots, Settings }; ///< Host-confirmed world events.
+            campaign::Pause Pause;                                                           ///< Host simulation lock and guest menus.
+            campaign::RoomSettings Settings;                                                 ///< Rules elected by the host.
+            campaign::Ammunition Reserves;                                                   ///< Shared reserve and HUD decisions.
+            campaign::Progression Missions;                                                  ///< Guest mission transitions.
+            session::Validation validation;                                                  ///< Tracks changes since the last admission.
+            std::filesystem::path configuration;                                             ///< Consumed only after the loader has finished startup.
+            session::Session Network;                                                        ///< Shared service.
+            campaign::Actors Characters{ Network, Settings };                                ///< Native partner and AI controllers.
+            campaign::Armory Supplies{ Settings };                                           ///< Server equipment balances.
+            campaign::Combat Shots{ Network, Characters, Supplies };                         ///< Native shot replay.
+            campaign::WorldEvents Effects{ Network, Characters, Shots, Settings, Supplies }; ///< Host-confirmed world events.
 
 #if defined(MULTIPLAYER_SCENARIOS)
             std::optional<tests::Scenario> Probe; ///< Private debugger test driver.
@@ -260,7 +262,7 @@ namespace multiplayer
 #if defined(MULTIPLAYER_SCENARIOS)
             // Install the observer first so it sees the final arguments that
             // reach BLACK after the campaign hooks have run.
-            campaign->Probe.emplace(campaign->Network, campaign->Effects, context.Hooks);
+            campaign->Probe.emplace(campaign->Network, campaign->Effects, campaign->Supplies, context.Hooks);
 #endif
             if (!campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {

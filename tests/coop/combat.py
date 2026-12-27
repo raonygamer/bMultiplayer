@@ -31,10 +31,23 @@ def single_launch(client, before, after, category):
     assert after["other"] == before["other"], (client.name, before, after)
 
 
+def equip(shooter, weapon, rounds):
+    """Stage a weapon at the server and on the owner for native firing tests."""
+    assert shooter.call("player", action="weapon", weapon=weapon, rounds=rounds)["ok"]
+    if shooter.host:
+        return
+    shooter.wait(lambda: shooter.call("mission")["player"].get("weapon") == weapon,
+                 f"draw {weapon}", 8)
+    host = next(c for c in shooter.party.clients if c.host and c.server)
+    slot = shooter.probe("lobby")["slot"]
+    definition = shooter.probe("rewards")["weapon"]
+    assert host.probe("issue", slot=slot, weapon=definition, rounds=rounds)["ok"]
+
+
 def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
     if weapon and (weapon != "BG1_BNS" or shooter.call("mission")["player"]["weapon"] != weapon):
-        assert shooter.call("player", action="weapon", weapon=weapon, rounds=1).get("ok")
+        equip(shooter, weapon, 1)
         time.sleep(3)  # The native equip animation owns the fire control.
     rocket = weapon == "BG1_RPG"
     clients = (shooter, *observers)
@@ -209,7 +222,7 @@ def explosives(host, guest, link=None, *, debris=False):
             host.move([x + .5, y, z + 1])
             guest.move(position, heading)
             time.sleep(.5)
-        assert shooter.call("player", action="weapon", weapon="BG1_RPG", rounds=1)["ok"]
+        equip(shooter, "BG1_RPG", 1)
 
         def armed():
             player = shooter.call("mission")["player"]
@@ -634,7 +647,7 @@ def gestures(host, guest):
     bearing = math.atan2(gx - hx, gz - hz)
     host.look(bearing, -.18)
     guest.look(math.remainder(bearing + math.pi * .5, math.tau))
-    assert guest.call("player", action="weapon", weapon="BG1_AK1", rounds=18)["ok"]
+    equip(guest, "BG1_AK1", 18)
     host.wait(lambda: (partner() or {}).get("drawn") == "BG1_AK1" and partner()["posed"],
               "raise the guest's AK on both rigs", 12)
     rounds = partner()["rounds"]
@@ -715,6 +728,34 @@ def gunfire(host, guest, ally):
         print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)
 
 
+    # A locally injected weapon must never reach the authoritative bullet pool.
+    assert guest.call("player", action="weapon", weapon="BG1_MGN", rounds=6)["ok"]
+    guest.wait(lambda: guest.call("mission")["player"].get("weapon") == "BG1_MGN"
+               and not guest.call("mission")["player"].get("switching", True)
+               and guest.probe()["animation"] == 0 and guest.probe().get("weapon_state") == 0,
+               "raise test revolver", 8)
+    guest.look(guest.call("mission")["camera"]["heading"], .65)
+    time.sleep(.6)
+    slot = guest.probe("lobby")["slot"]
+    weapon = guest.probe("rewards")["weapon"]
+    before = {client: client.probe("gunfire") for client in (host, ally)}
+    for allowed in (False, True):
+        guest.wait(lambda: guest.probe()["animation"] == 0 and guest.probe()["weapon_state"] == 0,
+                   "finish the native cocking cycle", 6)
+        if allowed:
+            assert host.probe("issue", slot=slot, weapon=weapon, rounds=5)["ok"]
+        rounds = guest.probe()["rounds"]
+        print("Local revolver before firing", allowed, rounds, guest.probe()["animation"], flush=True)
+        guest.key("Mouse1", .27)
+        guest.wait(lambda: guest.probe()["rounds"] == rounds - 1, "fire the local revolver", 3)
+        time.sleep(1)
+        for client in (host, ally):
+            after = client.probe("gunfire")
+            for field in ("sounds", "flashes"):
+                assert after[field] - before[client][field] == int(allowed), (client.name, allowed, after)
+    print("Server rejected guest-only equipment and relayed one shot after issuing the weapon", flush=True)
+
+
 WEAPONS = ("PST", "GK1", "MGN", "SHG", "RM1", "SMG", "SM3", "MP1", "P90", "ASR",
            "AK1", "M16", "BNS", "HVY", "SNR", "RPG", "GRL")
 
@@ -740,7 +781,7 @@ def loadouts(host, guest):
         name = "BG1_" + tag
         previous = model()
         rounds = 1 if tag in ("RPG", "GRL") else 10
-        assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+        equip(guest, name, rounds)
         guest.wait(equipped, f"equip {name}", 8)
         host.wait(lambda: model() and model() != previous, f"change partner model to {name}", 4)
         time.sleep(.3)
@@ -851,7 +892,7 @@ def voices(host, guest, squad):
         for tag in WEAPONS:
             name = "BG1_" + tag
             rounds = 1 if tag in ("RPG", "GRL") else 10
-            assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+            equip(guest, name, rounds)
 
             def equipped():
                 player = guest.call("mission").get("player", {})

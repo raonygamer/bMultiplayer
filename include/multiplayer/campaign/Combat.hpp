@@ -5,6 +5,7 @@
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Armory.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 
@@ -16,7 +17,8 @@ namespace multiplayer::campaign
     public:
         /// @param service Session owned by this mod.
         /// @param characters Partner identities used for attribution.
-        Combat(API& service, Actors& characters);
+        /// @param supplies Host's equipment records for guest fire.
+        Combat(API& service, Actors& characters, Armory& supplies);
         /// @param hooks Permanent hook group.
         /// @return False if the retail bullet path is unavailable.
         bool Install(foundry::HookGroup& hooks);
@@ -114,6 +116,7 @@ namespace multiplayer::campaign
 
         API& network;                                ///< Borrowed title-thread session.
         Actors& actors;                              ///< Native body ownership.
+        Armory& armory;                              ///< Shared balances for shots and world transfers.
         std::array<Shooter, Capacity> shooters = {}; ///< Reusable state for remote shooters.
         Shot pending{};                              ///< Pellets captured during a local fire call.
         std::uint64_t clock = 0;                     ///< Timestamp of the current frame.

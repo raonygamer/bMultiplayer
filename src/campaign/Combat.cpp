@@ -36,9 +36,10 @@ namespace multiplayer::campaign
         constinit const foundry::game::CodeSite CharacterRay = { { 0x001E2779 }, "E8 72 88 FF FF 84 C0 74 0D 8D 44 24 30 8B CE E8" };
     }
 
-    Combat::Combat(API& service, Actors& characters) :
+    Combat::Combat(API& service, Actors& characters, Armory& supplies) :
         network(service),
-        actors(characters)
+        actors(characters),
+        armory(supplies)
     {
     }
 
@@ -219,7 +220,8 @@ namespace multiplayer::campaign
                     const auto* entry = database ? database->Definition(shot.Type) : nullptr;
                     if (!entry || !entry->Optics || entry->Name != std::bit_cast<std::uint64_t>(shot.Name) ||
                         shot.Count > std::max(1, entry->Optics->Player.Pellets) ||
-                        !shooters[slot].Cadence.Accept(clock, entry->Optics->Player.ShotInterval))
+                        network.GetSampleAge(slot) > 500 || !shooters[slot].Cadence.Accept(clock, entry->Optics->Player.ShotInterval) ||
+                        !armory.Fire(slot, shot.Type, player->Stance & Player::Suppressed))
                         continue;
                     shot.Flags = (shot.Flags & 2) | ((player->Stance & Player::Suppressed) != 0);
                     shot.Range = std::min(shot.Range, entry->Optics->Player.Range);
@@ -263,7 +265,7 @@ namespace multiplayer::campaign
             weapon.Definition = GPointer<const WeaponDefinition>::Of(entry);
             weapon.Optics = entry->Optics.As<WeaponOptics>();
             weapon.Owner = GPointer<Character>::Of(&world.Local);
-            weapon.InventoryOwner = GPointer<Inventory>::Of(&world.Local.Carried);
+            weapon.InventoryOwner = GPointer<black::Inventory>::Of(&world.Local.Carried);
             weapon.Primary = GPointer<FireMode>::Of(&gun);
             weapon.SpreadScale = 1;
             weapon.Suppressed = shot.Flags & 1;

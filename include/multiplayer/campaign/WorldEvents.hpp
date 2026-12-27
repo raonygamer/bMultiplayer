@@ -19,7 +19,8 @@ namespace multiplayer::campaign
         /// @param characters Actor ownership and lookup.
         /// @param shots Partner weapon reports and attribution of incoming bullets.
         /// @param rules Settings shared by the host.
-        WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules);
+        /// @param supplies Per-player equipment and ammunition.
+        WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules, Armory& supplies);
         /// @param hooks Hooks held until shutdown.
         /// @return False when death handling is unavailable.
         bool Install(foundry::HookGroup& hooks);

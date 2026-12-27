@@ -2,7 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 
-#include <multiplayer/campaign/RoomSettings.hpp>
+#include <multiplayer/campaign/Armory.hpp>
 #include <multiplayer/campaign/Supplies.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -20,7 +20,8 @@ namespace multiplayer::campaign
         /// @param service Active party.
         /// @param channel Ordered campaign messages.
         /// @param options Effective room rules.
-        WorldItems(API& service, Events& channel, const RoomSettings& options) noexcept;
+        /// @param supplies Authoritative equipment balances.
+        WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies) noexcept;
         /// @param hooks Registrations owned until mod shutdown.
         /// @return Whether the collection and swap routines matched this title.
         bool Install(foundry::HookGroup& hooks);
@@ -131,6 +132,7 @@ namespace multiplayer::campaign
         API& network;                                 ///< Session lifetime exceeds this object.
         Events& events;                               ///< World stream addressed to the target mission load.
         const RoomSettings& settings;                 ///< Established host preferences.
+        Armory& armory;                               ///< Per-participant supplies.
         std::array<Peer, Capacity> peers;             ///< Per-connection state.
         std::array<std::optional<Placed>, 64> ground; ///< Native pickup pool bindings.
         std::vector<Parcel> taken;                    ///< Consumed script keys retained through unit changes.

@@ -98,6 +98,9 @@ namespace multiplayer::campaign
             item.Owner = source;
             if (!Supplies::Valid(manager, item) || actor->Unit != unit)
                 return reject();
+            const auto cost = Armory::Contents(item);
+            if (!cost || !armory.Deposit(source, *cost, false))
+                return reject();
             if (offer.Action == Exchange::Swap)
             {
                 if (!peer.Replaced || item.Kind != ItemKind::Weapon || manager.Catalog->Equipment[item.Variant].Weapon != *peer.Replaced)
@@ -109,7 +112,11 @@ namespace multiplayer::campaign
             if (!Place(item, offer.Action == Exchange::Offer, actor))
                 return reject();
             if (offer.Action == Exchange::Swap)
+            {
+                if (!armory.Deposit(source, *cost, true))
+                    return Remove(item);
                 return Publish(Exchange::Place, item);
+            }
         }
         peer.Held = offer;
         peer.Expires = clock + Transfer::HoldTimeout;
@@ -270,6 +277,9 @@ namespace multiplayer::campaign
             {
                 if (const auto slot = Locate(entry))
                 {
+                    const auto cost = Armory::Contents(entry);
+                    if (!cost || !armory.Deposit(source, *cost, true))
+                        return Remove(entry);
                     ground[*slot]->Reserved = false;
                     const auto& placed = ground[*slot]->Item;
                     Publish(Exchange::Place, placed);
@@ -279,7 +289,13 @@ namespace multiplayer::campaign
             }
             else
             {
-                if (entry.Dropped && entry.Kind == ItemKind::Ammo && item.Amount && item.Amount <= entry.Amount)
+                if (auto gain = Armory::Contents(entry))
+                {
+                    if (entry.Dropped && entry.Kind == ItemKind::Ammo)
+                        gain->Amount -= item.Amount;
+                    armory.Issue(source, *gain);
+                }
+                if (entry.Dropped && entry.Kind == ItemKind::Ammo && item.Amount)
                 {
                     if (const auto index = Locate(entry))
                     {

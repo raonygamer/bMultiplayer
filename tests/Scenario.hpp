@@ -20,8 +20,9 @@ namespace multiplayer::tests
     public:
         /// @param service Live instance.
         /// @param campaign World and recovery state.
+        /// @param supplies Server loadout for controlled equipment changes.
         /// @param hooks Session hook group for observing native title operations.
-        Scenario(session::Session& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks);
+        Scenario(session::Session& service, const campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks);
 
     private:
         /// @param id Local actor around which to run both enemy searches.

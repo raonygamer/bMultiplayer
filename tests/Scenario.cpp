@@ -38,12 +38,12 @@ namespace multiplayer::tests
     using namespace black;
     using namespace foundry::debug::http;
 
-    Scenario::Scenario(session::Session& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
+    Scenario::Scenario(session::Session& service, const campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks) :
         preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
     {
         difficulty = event.Choice.Button.ID;
     })),
-        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign](const Command& request) -> JSON
+        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign, &supplies](const Command& request) -> JSON
     {
         const auto action = request.Arguments.value("action", "status");
         const auto room = service.GetRoom();
@@ -99,6 +99,15 @@ namespace multiplayer::tests
         }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
+        if (action == "issue")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            const auto id = request.Arguments.value("weapon", unsigned(campaign::Inventory::WeaponCount));
+            if (!slot || slot >= Capacity || room.Mode != Role::Host || !service.GetPlayer(slot) || id >= campaign::Inventory::WeaponCount)
+                return { { "ok", false } };
+            supplies.Issue(static_cast<std::uint8_t>(slot), { campaign::ItemKind::Weapon, static_cast<std::uint8_t>(id), request.Arguments.at("rounds").get<std::uint16_t>() });
+            return { { "ok", true } };
+        }
         if (action == "placement")
         {
             const auto slot = request.Arguments.value("slot", unsigned(Capacity));
