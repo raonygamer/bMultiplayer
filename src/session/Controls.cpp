@@ -7,12 +7,6 @@ namespace multiplayer::session
 {
     using namespace protocol;
 
-    namespace
-    {
-        /// Stop applying held movement and interaction if input delivery stops.
-        constexpr std::uint64_t HoldTime = 150;
-    }
-
     void Session::SetControls(const Controls& pad) noexcept
     {
         controls = pad;
@@ -25,7 +19,7 @@ namespace multiplayer::session
         const auto& peer = peers[slot];
         const auto& input = peer.Command;
         const auto& host = peers[0].Pose;
-        if (!host.Ready || peer.Pose.Down || peer.Pose.Joining || GetSampleAge(slot) > HoldTime ||
+        if (!host.Ready || peer.Pose.Down || peer.Pose.Joining || GetSampleAge(slot) > InputLifetime ||
             input.Phase != Readiness::Active || input.Load != peer.Pose.Load || input.Unit != host.Unit ||
             input.Placement != peer.Placement || input.Attempt != attempt)
             return nullptr;
@@ -41,7 +35,11 @@ namespace multiplayer::session
         if (!local.Ready || !local.Playing || local.Joining || local.Down || !press.Valid())
             return false;
         Write(outgoing, 0, press);
-        return Transmit(0, Kind::Press, sizeof(press));
+        if (!Transmit(0, Kind::Press, sizeof(press)))
+            return false;
+        peers[0].LastPress = sequence;
+        peers[0].Pressed = true;
+        return true;
     }
 
     void Session::AcceptPress(std::uint8_t slot, std::uint32_t serial, const Press& press) noexcept
@@ -69,7 +67,7 @@ namespace multiplayer::session
             return false;
         const auto* pad = GetControls(slot);
         if (!pad || (pad->Buttons & Controls::Menu) || !peer.Pose.Playing || !peers[0].Pose.Playing ||
-            now - edge.Received > HoldTime || press.Attempt != attempt || press.Placement != peer.Placement || press.Unit != peer.Pose.Unit)
+            now - edge.Received > InputLifetime || press.Attempt != attempt || press.Placement != peer.Placement || press.Unit != peer.Pose.Unit)
         {
             edge = {};
             return false;
@@ -91,7 +89,7 @@ namespace multiplayer::session
                     break;
                 }
             }
-            if (!prior || now - prior->Received > HoldTime || (press.Weapon && prior->Pad.Weapon != press.Weapon))
+            if (!prior || now - prior->Received > InputLifetime || (press.Weapon && prior->Pad.Weapon != press.Weapon))
                 return false;
             *sampled = prior->Pad;
         }

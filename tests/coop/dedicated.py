@@ -95,6 +95,9 @@ def dedicated(party):
     for client in (server, first, second):
         client.wait(lambda: settled(client, 2), "advance only when both humans reach the gate", 25)
         assert body(client, 0) == 0
+    one = server.probe("balance", slot=1)
+    two = server.probe("balance", slot=2)
+    assert one["slots"] != two["slots"], (one, two)
     print("Dedicated campaign held the first guest and advanced both together to unit 2", flush=True)
     activate(first, second, 2)
     wait_at_door(first, second, 2)
@@ -115,6 +118,15 @@ def dedicated(party):
                     "join the new load exactly once", 60)
     for client in (server, first, second, late):
         assert client.probe()["unit"] == 2, (client.name, client.probe()["unit"])
+    for client, slot, issue in ((first, 1, one), (second, 2, two), (late, 3, two)):
+        expected = sorted(gun[:2] for gun in issue["slots"])
+        def restored():
+            inventory = client.probe("inventory")
+            return sorted(inventory["slots"]) == expected and inventory["ammo"] == issue["ammo"]
+        client.wait(restored, "receive personal checkpoint ammo and magazines", 6)
+        actual = server.probe("balance", slot=slot)
+        assert actual["slots"] == issue["slots"], (slot, actual, issue)
+        assert actual["ammo"] == issue["ammo"], (slot, actual, issue)
     print("Three guests including a late joiner returned from unit 3 to checkpoint 2", flush=True)
 
 

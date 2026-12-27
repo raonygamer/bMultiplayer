@@ -5,12 +5,18 @@
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stock.hpp>
 #include <multiplayer/campaign/Transfer.hpp>
+#include <multiplayer/protocol/Equipment.hpp>
 
 #include <foundry/HookGroup.hpp>
 
 namespace black
 {
     struct Loadout;
+}
+
+namespace multiplayer::session
+{
+    class Session;
 }
 
 namespace multiplayer::campaign
@@ -25,11 +31,17 @@ namespace multiplayer::campaign
         /// @param actions Shared native timing data, owned by the actor system.
         Armory(const RoomSettings& options, const WeaponLibrary& actions) noexcept;
         /// @param hooks Startup bindings that observe mission issue and checkpoints.
+        /// @param network Connection owning any restored inventory.
         /// @return Whether the native inventory boundaries are available.
-        bool Install(foundry::HookGroup& hooks);
+        bool Install(foundry::HookGroup& hooks, session::Session& network);
         /// @param network Current room and admitted participants.
         /// @param local Server's own mission generation and load state.
         void Update(const API& network, const Player& local) noexcept;
+
+        /// @param network Private transport for equipment confirmations.
+        /// @param local This machine's current player.
+        /// @param transferring Whether a local pickup or drop is awaiting its server receipt.
+        void Synchronize(session::Session& network, const Player& local, bool transferring);
 
         /// @param slot Seat assigned by the server.
         /// @return Current authoritative inventory, or null outside this mission.
@@ -84,9 +96,18 @@ namespace multiplayer::campaign
         /// @param launch True for an automatic reload embedded in a shot.
         void StartReload(std::uint8_t slot, bool launch) noexcept;
 
+        /// @param issue Local BLACK checkpoint, before either weapon is loaded.
+        /// @param state Individual server-authorized equipment.
+        /// @return Whether the two native slots were prepared for the retry.
+        static bool Restore(black::Loadout& issue, const protocol::Equipment& state) noexcept;
+
         /// One issued inventory and its selected weapon.
         struct Equipment
         {
+            /// @return Pointer-free quantities for this equipment's owner.
+            protocol::Equipment Report() const noexcept;
+
+            std::uint32_t Fitted = 0;                       ///< Suppressor state per weapon.
             Stock Items;                                    ///< Weapon instances and ammunition issued by the simulation.
             std::uint8_t Equipped = Inventory::WeaponCount; ///< Definition, or the catalogue limit for none.
         };
@@ -96,18 +117,23 @@ namespace multiplayer::campaign
         /// @param bonus The mission includes the bonus attachment.
         void MakeKit(const black::Loadout& issue, std::uint8_t primary, bool bonus) noexcept;
 
-        const WeaponLibrary& library;                    ///< Immutable authored shot and reload actions.
-        const RoomSettings& settings;                    ///< Server ammunition policy.
-        std::array<Reload, Capacity> reloads = {};       ///< One reload at a time, reset on a new owner or attempt.
-        std::array<Equipment, Capacity> held = {};       ///< Per-seat balances.
-        std::array<std::uint32_t, Capacity> owners = {}; ///< Admitted participant identities.
-        std::array<FireCadence, Capacity> clocks = {};   ///< One recovery per seat across attack types.
-        std::uint64_t time = 0;                          ///< Pauses with the simulation.
-        bool running = false;                            ///< Valid simulation clock and game state.
-        bool retry = false;                              ///< BLACK is resuming a checkpoint.
-        Equipment starting;                              ///< Issued by the mission before anyone can collect supplies.
-        std::uint32_t host = 0;                          ///< Server incarnation.
-        std::uint32_t spawn = 0;                         ///< Advances at BLACK's respawn boundary, independent of streaming.
-        std::uint32_t issued = 0;                        ///< Last issue applied to these participants.
+        const WeaponLibrary& library;                         ///< Immutable authored shot and reload actions.
+        const RoomSettings& settings;                         ///< Server ammunition policy.
+        std::array<Reload, Capacity> reloads = {};            ///< One reload at a time, reset on a new owner or attempt.
+        std::array<Equipment, Capacity> held = {};            ///< Per-seat balances.
+        std::array<Equipment, Capacity> saved = {};           ///< Individual equipment at the last checkpoint.
+        std::array<std::uint32_t, Capacity> savedOwners = {}; ///< Only the same participant may restore a saved kit.
+        std::array<std::uint32_t, Capacity> owners = {};      ///< Admitted participant identities.
+        std::array<FireCadence, Capacity> clocks = {};        ///< One recovery per seat across attack types.
+        std::uint64_t time = 0;                               ///< Pauses with the simulation.
+        bool running = false;                                 ///< Valid simulation clock and game state.
+        bool restoring = false;                               ///< Keep the server's checkpoint weapon selection through both native bonus branches.
+        protocol::Equipment applied;                          ///< Last receipt applied to the local native inventory.
+        std::uint8_t startLevel = 255;                        ///< Level that supplied the original mission kit.
+        bool retry = false;                                   ///< BLACK is resuming a checkpoint.
+        Equipment starting;                                   ///< Issued by the mission before anyone can collect supplies.
+        std::uint32_t host = 0;                               ///< Server incarnation.
+        std::uint32_t spawn = 0;                              ///< Advances at BLACK's respawn boundary, independent of streaming.
+        std::uint32_t issued = 0;                             ///< Last issue applied to these participants.
     };
 }

@@ -11,6 +11,8 @@ namespace multiplayer::session
     void Session::ResetAttempt(const Player& sample) noexcept
     {
         prediction = {};
+        if (room.Mode == Role::Guest)
+            peers[0].Pressed = false;
         if (room.Mode != Role::Host)
             return;
         if (sample.Ready && !++attempt)

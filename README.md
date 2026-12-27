@@ -178,6 +178,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
+| `magazines` | Compare six guest reloads against the dedicated server, including individual shells and both launcher actions. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
@@ -201,7 +202,7 @@ The server tests each player's swept path against the resident script volumes us
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
-The server records the starting equipment for each connection. It credits confirmed pickups and checks weapon ownership, attachments and shared ammunition before forwarding shots or allowing a drop. A reload cannot increase the total across magazines and reserves. Infinite ammo refills the applicable pool after a shot. A category made non-exclusive can also be collected locally, so the server cannot enforce an exact balance for that category until the next mission attempt.
+BLACK issues the mission’s starting equipment before any pickups. The server tracks ammunition in each magazine, separate reserves, suppressors and kits for each participant. Reload timing comes from the disc’s animation markers. Shotguns insert individual shells and launchers can reload during the firing action. The server sends each player private confirmations and restores their own equipment at a checkpoint. A late arrival starts with the mission issue.
 
 The server checks launcher type, reserves, launch position and cadence. The M16A2 consumes its own secondary reserve. Each tagged projectile carries the assigned participant ID and a sequence number. Enemy launches on a dedicated server use the simulation route. Guests can damage permanent scenery through the shots the host accepts. Only the server publishes changes to those placements.
 

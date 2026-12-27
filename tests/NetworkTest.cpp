@@ -1494,6 +1494,61 @@ namespace
         REQUIRE(!room && !host->Service.GetContexts().GetContext("multiplayer:campaign"));
     }
 
+    /// Reject malformed private receipts before interpreting any inventory data.
+    void TestEquipment()
+    {
+        Equipment kit;
+        Buffer body = {};
+        const auto valid = [&]
+        {
+            Write(body, 0, kit);
+            REQUIRE(!Validate(Kind::Equipment, Bytes(body).first(sizeof(kit) - 1)));
+            REQUIRE(!Validate(Kind::Equipment, Bytes(body).first(sizeof(kit) + 1)));
+            return Validate(Kind::Equipment, Bytes(body).first(sizeof(kit)));
+        };
+        REQUIRE(!valid());
+        kit.Attempt = 5;
+        REQUIRE(valid());
+        for (unsigned i = 0; i < 32; ++i)
+        {
+            kit.Weapons = 1u << i;
+            kit.Selected = i + 1;
+            REQUIRE(valid() == (i < Equipment::WeaponCount));
+            kit.Fitted = kit.Weapons;
+            REQUIRE(!valid());
+            kit.Owned = kit.Fitted;
+            REQUIRE(valid() == (i < Equipment::WeaponCount));
+            kit.Fitted = kit.Owned = 0;
+        }
+        kit.Selected = 0;
+        kit.Weapons = 0;
+        for (unsigned i = 0; i < Equipment::WeaponCount; ++i)
+        {
+            kit.Loaded[i] = 3;
+            REQUIRE(!valid());
+            kit.Loaded[i] = 0;
+            kit.Alternate[i] = 1;
+            REQUIRE(!valid());
+            kit.Alternate[i] = 0;
+        }
+        for (unsigned i = 0; i < 256; ++i)
+        {
+            kit.Selected = static_cast<std::uint8_t>(i);
+            REQUIRE(valid() == (i == 0));
+            kit.Selected = 0;
+            kit.Packs = static_cast<std::uint8_t>(i);
+            REQUIRE(valid() == (i <= 3));
+            kit.Packs = 0;
+            kit.Flags = static_cast<std::uint8_t>(i);
+            REQUIRE(valid() == (i <= 8));
+            kit.Flags = 0;
+        }
+        kit.Press = UINT32_MAX;
+        REQUIRE(!valid());
+        kit.Flags = Equipment::Confirmed;
+        REQUIRE(valid());
+    }
+
     /// Check authorized placement, expiry and mission changes through both real transports.
     void TestCorrections()
     {
@@ -1583,17 +1638,36 @@ namespace
         placed.Weapon = 1;
         server.Resolve(1, placed);
         advance(3);
+        Equipment issue;
+        issue.Weapons = issue.Selected = 1;
+        issue.Loaded[0] = 12;
+        issue.Loose[0] = 24;
+        REQUIRE(!client.PublishEquipment(1, issue) && !server.PublishEquipment(0, issue));
+        REQUIRE(!server.PublishEquipment(Unassigned, issue));
+        REQUIRE(server.PublishEquipment(1, issue));
+        REQUIRE(server.PublishEquipment(1, issue, true));
+        advance(2);
+        REQUIRE(client.EquipmentForLoad() && client.EquipmentForLoad(true));
+        REQUIRE(!server.EquipmentForLoad());
+        REQUIRE(client.EquipmentForPlay() && client.EquipmentForPlay()->Loaded[0] == 12);
         REQUIRE(client.RequestAction(Action::Fire, 1));
+        REQUIRE(!client.EquipmentForPlay());
         REQUIRE(client.RequestAction(Action::Fire, 1));
         const auto prior = pad;
         pad.Pitch += 8.f;
         client.SetControls(pad);
         advance(3);
         REQUIRE(!server.TakeAction(1, Action::Strike));
+        REQUIRE(!server.PublishEquipment(1, issue));
         protocol::Controls aim;
         REQUIRE(server.TakeAction(1, Action::Fire, &aim));
         REQUIRE(aim.Pitch == prior.Pitch && server.GetControls(1)->Pitch == pad.Pitch);
         REQUIRE(!server.TakeAction(1, Action::Fire));
+        --issue.Loaded[0];
+        REQUIRE(server.PublishEquipment(1, issue));
+        advance(2);
+        REQUIRE(client.EquipmentForPlay() && client.EquipmentForPlay()->Loaded[0] == 11);
+        REQUIRE(client.EquipmentForLoad(true)->Loaded[0] == 12);
         REQUIRE(client.RequestAction(Action::Fire, 2));
         advance(2);
         REQUIRE(!server.TakeAction(1, Action::Fire));
@@ -1964,6 +2038,7 @@ static int Run()
     TestCompatibility();
     TestOperators();
     TestIsolation();
+    TestEquipment();
     TestCorrections();
     TestAdmission(false);
     TestAdmission(true);

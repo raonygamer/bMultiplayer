@@ -41,6 +41,12 @@ namespace multiplayer::campaign
         /// @return Brief in-inventory response to the most recent request.
         std::string_view Status() const noexcept;
 
+        /// @return Whether a predicted inventory change has yet to settle.
+        bool Transferring() const noexcept
+        {
+            return request.has_value() || selection.has_value() || exchanging;
+        }
+
     private:
         /// One ground object bound to a slot in the title's 64-element pool.
         struct Placed

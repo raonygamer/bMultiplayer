@@ -190,7 +190,8 @@ namespace multiplayer
                 Supplies.Update(Network, local);
                 Reserves.SetOverride(Settings.Unlimited());
                 Pause.Update(Network, local);
-                Missions.Update(Network, local, now);
+                if (mode != Role::Guest || Network.EquipmentForLoad())
+                    Missions.Update(Network, local, now);
                 if (!dedicated)
                     lobby.Update();
                 simulation.Update(local, now);
@@ -207,6 +208,7 @@ namespace multiplayer
                         Network.RequestAction(protocol::Action::Reload, reload);
                     reloading = reload;
                 }
+                Supplies.Synchronize(Network, local, Effects.GetItems().Transferring());
                 Network.EndFrame();
                 if (dedicated)
                     return;
@@ -291,7 +293,7 @@ namespace multiplayer
             // reach BLACK after the campaign hooks have run.
             campaign->Probe.emplace(campaign->Network, campaign->Effects, campaign->Supplies, context.Hooks);
 #endif
-            if (!campaign->Supplies.Install(context.Hooks) || !campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Supplies.Install(context.Hooks, campaign->Network) || !campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;

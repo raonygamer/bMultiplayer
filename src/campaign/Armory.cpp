@@ -21,6 +21,9 @@ namespace multiplayer::campaign
         const auto owner = network.GetRoom().Mode == Role::Host ? network.GetParticipant(0) : 0;
         if (owner != host || issued != spawn)
         {
+            if (owner != host || !retry)
+                savedOwners = {};
+            applied = {};
             owners = {};
             clocks = {};
             time = 0;
@@ -47,9 +50,22 @@ namespace multiplayer::campaign
             if (peer != owners[i])
             {
                 owners[i] = peer;
-                held[i] = starting;
+                if (peer != savedOwners[i])
+                    savedOwners[i] = 0;
+                held[i] = peer && retry && savedOwners[i] == peer ? saved[i] : starting;
                 reloads[i] = {};
                 clocks[i] = {};
+            }
+            if (peer)
+            {
+                if (const auto* player = network.GetPlayer(i); player && player->Playing && player->Weapon && player->Weapon - 1u == held[i].Equipped)
+                {
+                    const auto bit = 1u << held[i].Equipped;
+                    if (player->Stance & Player::Suppressed)
+                        held[i].Fitted |= bit;
+                    else
+                        held[i].Fitted &= ~bit;
+                }
             }
             if (!peer || !reloads[i].Active())
                 continue;
@@ -182,6 +198,8 @@ namespace multiplayer::campaign
             return gear.Items.Has(item);
         if (!gear.Items.Spend(item))
             return false;
+        if (item.Kind == ItemKind::Weapon || item.Kind == ItemKind::Suppressor)
+            gear.Fitted &= ~(1u << item.ID);
         if (item.Kind == ItemKind::Weapon && gear.Equipped == item.ID)
         {
             reloads[slot] = {};

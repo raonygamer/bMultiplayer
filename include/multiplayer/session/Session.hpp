@@ -96,6 +96,17 @@ namespace multiplayer::session
         /// @param slot Admitted guest.
         /// @return Current accepted input on the server, null for stale or inhibited controls.
         const protocol::Controls* GetControls(std::uint8_t slot) const noexcept override;
+        /// @param slot Receiving participant.
+        /// @param record Server inventory without session metadata.
+        /// @param checkpoint Keep a checkpoint for the next native retry.
+        /// @return Whether the state was sent or already current.
+        bool PublishEquipment(std::uint8_t slot, protocol::Equipment record, bool checkpoint = false);
+        /// @param checkpoint Request the last saved equipment for a native retry.
+        /// @return Owner-only loadout, absent before the initial issue.
+        const protocol::Equipment* EquipmentForLoad(bool checkpoint = false) const noexcept;
+        /// @return Owner-only correction after the last outstanding weapon request.
+        const protocol::Equipment* EquipmentForPlay() const noexcept;
+
         /// @copydoc API::RequestAction
         bool RequestAction(protocol::Action action, std::uint8_t weapon = 0) override;
         /// @copydoc API::TakeAction
@@ -127,6 +138,8 @@ namespace multiplayer::session
         void Corrected(const Correction& step) noexcept;
 
     private:
+        static constexpr std::uint64_t InputLifetime = 150; ///< Milliseconds before held input or an unresolved button expires.
+
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
         /// Six commands cover the accepted 150 ms input window at 30 Hz.
@@ -161,6 +174,8 @@ namespace multiplayer::session
             std::uint8_t Count = 0;                                                        ///< Number of valid look samples.
             std::uint8_t Cursor = 0;                                                       ///< Next slot to write.
             std::array<Edge, static_cast<unsigned>(protocol::Action::Count)> Buttons = {}; ///< Edges accepted for this body.
+            protocol::Equipment Equipment;                                                 ///< Latest live state, private to its owner.
+            protocol::Equipment Saved;                                                     ///< Last recorded checkpoint, never a different occupant's kit.
             std::uint32_t LastPress = 0;                                                   ///< Reliable input serial, independent of UDP controls.
             bool Pressed = false;                                                          ///< Includes a valid serial of zero after wrap.
             protocol::Input Command = {};                                                  ///< Latest accepted pad intent.

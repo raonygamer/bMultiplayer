@@ -5,6 +5,7 @@
 #include <foundry/network/Transport.hpp>
 #include <multiplayer/protocol/Admission.hpp>
 #include <multiplayer/protocol/Control.hpp>
+#include <multiplayer/protocol/Equipment.hpp>
 
 #include <bit>
 #include <cstring>
@@ -66,6 +67,7 @@ namespace multiplayer::protocol
         Controls,   ///< Pad input and acknowledgements from a guest.
         Name,       ///< One reliable callsign per connection.
         Press,      ///< Guest button edge on the reliable connection.
+        Equipment,  ///< Owner's server-confirmed inventory, never relayed.
         Count,      ///< Number of registered types.
     };
 
@@ -182,6 +184,7 @@ namespace multiplayer::protocol
             "multiplayer:controls",
             "multiplayer:name",
             "multiplayer:press",
+            "multiplayer:equipment",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 

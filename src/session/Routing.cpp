@@ -31,6 +31,14 @@ namespace multiplayer::session
             std::copy(body.begin(), body.end(), peer.Pose.Name.begin());
             peer.PoseChanged = true;
             break;
+        case Kind::Equipment: {
+            const auto state = Read<Equipment>(body, 0);
+            if (state.Flags & Equipment::Saved)
+                peer.Saved = state;
+            else
+                peer.Equipment = state;
+            break;
+        }
         case Kind::Press:
             AcceptPress(source, header.Sequence, Read<Press>(body, 0));
             break;

@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Armory.hpp>
+#include <multiplayer/session/Session.hpp>
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Runner.hpp>
@@ -23,6 +24,13 @@ namespace multiplayer::campaign
 
         /// AL selects a checkpoint. Otherwise BLACK calls Loadout::SetDefault on the level start at EBP+8.
         constexpr CodeSite Respawn = { { 0x001DECD2 }, "84 C0 75 0F 8B 4D 08 51 8D B3 C0 03 00 00 E8" };
+        /// Loadout::SetDefault has either returned or been skipped. EBX owns the first-person character.
+        constexpr CodeSite Prepared = { { 0x001DECE5 }, "C7 83 E8 08 00 00 00 00 00 00 C7 83 E4 08 00 00 02 00 00 00" };
+        /// First the resource check, then the actual allocation can replace the mission primary with a bonus.
+        constexpr CodeSite CheckBonus = { { 0x001DED13 }, "74 16 8A 0D ? ? ? ? 84 C9 75 2C B8 00 80 9D 3E" };
+        constexpr CodeSite CheckWeapon = { { 0x001DED4B }, "8B D0 0B D6 74 27 56 50 A1 ? ? ? ? E8" };            ///< Check ESI:EAX as selected.
+        constexpr CodeSite ApplyBonus = { { 0x001DEE54 }, "80 BA B1 5C 00 00 00 74 1B 8A 15 ? ? ? ? 84 D2" };    ///< Re-select the bonus primary.
+        constexpr CodeSite ApplyWeapon = { { 0x001DEE95 }, "8B 3D ? ? ? ? 51 50 8B CF E8 ? ? ? ? 88 44 24 14" }; ///< Resolve ECX:EAX unchanged.
         /// AL holds the primary definition, including the replacement at USA 0x1DEE67, before either weapon exists.
         constexpr CodeSite Primary = { { 0x001DEEA4 }, "88 44 24 14 8B 44 24 14 6A 00 50 53 C6 44 24 1C FF E8" };
 
@@ -39,21 +47,43 @@ namespace multiplayer::campaign
         }
     }
 
-    bool Armory::Install(foundry::HookGroup& hooks)
+    bool Armory::Install(foundry::HookGroup& hooks, session::Session& network)
     {
-        constexpr std::array Sites = { Respawn, Primary };
-        if (!black::Loadout::SetDefault || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
+        constexpr std::array Sites = { Respawn, Prepared, CheckBonus, CheckWeapon, ApplyBonus, ApplyWeapon, Primary };
+        if (!black::Loadout::SetDefault || !black::Loadout::Save || !black::WeaponInstance::SetRounds || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "mission supplies", Sites))
             return false;
-        hooks.HookInstruction(Respawn.Address, [this](InstructionContext& cpu)
+        hooks.HookFunction(black::Loadout::Save, [this, &network](auto& original, GPointer<black::Loadout> loadout, std::uint32_t checkpoint)
+        {
+            original(loadout, checkpoint);
+            const auto* world = black::World::Get();
+            if (!world || !host || host != network.GetParticipant(0) || network.GetRoom().Mode != Role::Host ||
+                loadout.Get() != &world->Local.Checkpoint || issued != spawn)
+                return;
+            for (std::uint8_t i = 1; i < Capacity; ++i)
+            {
+                savedOwners[i] = 0;
+                if (owners[i] && network.GetParticipant(i) == owners[i])
+                {
+                    savedOwners[i] = owners[i];
+                    saved[i] = held[i];
+                }
+            }
+        });
+        hooks.HookInstruction(Respawn.Address, [this, &network](InstructionContext& cpu)
         {
             retry = (cpu.GetRegister(Register::EAX) & 255u) != 0;
+            restoring = false;
+            const auto* world = black::World::Get();
+            if (retry && world && host && network.GetRoom().Mode == Role::Host &&
+                network.GetParticipant(0) == host && startLevel == world->Level && starting.Items.Count())
+                return;
             starting = {};
-            if (!retry)
+            startLevel = world ? world->Level : 255;
+            if (!retry || network.GetRoom().Mode == Role::Guest)
                 return;
             // A checkpoint can be the first mission opened in this process. Ask
             // BLACK for the original issue, independent of the host's saved gear.
-            const auto* world = black::World::Get();
             const auto start = *GPointer<GPointer<const void>>(cpu.GetRegister(Register::EBP) + 8);
             if (!world || !start)
                 return;
@@ -65,6 +95,31 @@ namespace multiplayer::campaign
             const auto primary = world->BonusM16A2 ? *black::ResourceKey::Encode("BG1_BNS") : issue->Weapons[0];
             MakeKit(*issue, Definition(primary), world->BonusM16A2);
             foundry::GAllocator::Free(issue);
+        });
+        hooks.HookInstruction(Prepared.Address, [this, &network](InstructionContext& cpu)
+        {
+            if (network.GetRoom().Mode != Role::Guest)
+                return;
+            const auto* state = network.EquipmentForLoad();
+            // A guest can reach Continue before the new attempt is published.
+            // In that case use only the last saved issue for this connection.
+            if (retry && (!state || !(state->Flags & protocol::Equipment::Restored)))
+                state = network.EquipmentForLoad(true);
+            const auto* world = black::World::Get();
+            const GPointer<black::Character> actor(cpu.GetRegister(Register::EBX));
+            if (state && world && actor && actor.Get() == &world->Local &&
+                (state->Flags & (protocol::Equipment::Saved | protocol::Equipment::Restored)))
+                restoring = Restore(actor->Checkpoint, *state);
+        });
+        hooks.HookInstruction(CheckBonus.Address, [this](InstructionContext& cpu)
+        {
+            if (restoring)
+                cpu.ContinueAt(CheckWeapon.Address);
+        });
+        hooks.HookInstruction(ApplyBonus.Address, [this](InstructionContext& cpu)
+        {
+            if (restoring)
+                cpu.ContinueAt(ApplyWeapon.Address);
         });
         hooks.HookInstruction(Primary.Address, [this](InstructionContext& cpu)
         {
@@ -107,7 +162,11 @@ namespace multiplayer::campaign
             if (entry->Optics->Secondary)
                 kit.SetSecondary(id, entry->Optics->Secondary->Burst);
             if (issue.Owned[i] || (!i && bonus))
+            {
                 kit.Credit({ ItemKind::Suppressor, id, 1 });
+                if (issue.Suppressed[i])
+                    starting.Fitted |= 1u << id;
+            }
         }
     }
 }
