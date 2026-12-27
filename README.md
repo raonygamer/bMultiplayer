@@ -113,6 +113,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
+| `dedicated-rotation` | Finish a mission and save the guest's result. Rejoin the configured mission without input on the server. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |

@@ -4,6 +4,7 @@ import math
 import time
 
 from link import body
+from progression import final_counts, save, skip_ending
 from travel import activate, enter, settled, wait_at_door
 
 
@@ -59,6 +60,31 @@ def dedicated(party):
         client.wait(lambda: client.lines().count("multiplayer: restored ") == 2 and client.probe().get("control"),
                     "join the new load exactly once", 60)
     print("Both players followed one automatic squad retry", flush=True)
+
+
+def rotation(party):
+    """Finish a mission and save on the guest while the server has no human at the results screen."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Human")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "play the first mission", 35)
+    server.wait(lambda: body(server, 1) == 1, "create the guest actor", 8)
+    storage = guest.root / "storage"
+    before = {p: p.stat().st_mtime_ns for p in storage.rglob("Profile")}
+    server.probe("victory")
+    totals = final_counts(server, guest, 6)
+    skip_ending(guest)
+    time.sleep(2)
+    save(guest)
+    server.wait(lambda: server.lines().count("multiplayer: dedicated mission") == 2,
+                "restart from results without local input", 30)
+    guest.wait(lambda: guest.lines().count("multiplayer: restored ") == 2 and guest.probe().get("control"),
+               "follow the next load after saving", 40)
+    assert guest.probe()["level"] == 0 and not guest.probe("objectives")["counts"][0]
+    assert server.probe()["members"] == guest.probe()["members"] == 2
+    assert any(p.stat().st_size and p.stat().st_mtime_ns > before.get(p, 0) for p in storage.rglob("Profile"))
+    print(f"Guest saved {totals} and rejoined the next attempt without server input", flush=True)
 
 
 def patrol(party):
