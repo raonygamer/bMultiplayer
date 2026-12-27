@@ -90,8 +90,8 @@ namespace multiplayer::campaign
         }
         case CommandType::Bans:
             Logger::Info("multiplayer: {} banned keys", network.GetBans().size());
-            for (const auto& key : network.GetBans())
-                Logger::Info("multiplayer: banned key {}", key.Text());
+            for (const auto& player : network.GetBans())
+                Logger::Info("multiplayer: banned key {} {}", player.Key.Text(), player.Name);
             break;
         case CommandType::Unban:
             if (!network.Unban(command->Key))

@@ -3,9 +3,11 @@
 #include <multiplayer/Export.hpp>
 
 #include <multiplayer/Rules.hpp>
+#include <multiplayer/session/Invitation.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/LobbyView.hpp>
 
+#include <foundry/host/platform/Clipboard.hpp>
 #include <foundry/ui/PageScene.hpp>
 
 #include <vector>
@@ -18,10 +20,14 @@ namespace multiplayer::ui
     enum class LobbyPage
     {
         Main,     ///< Host, search, connect or change callsign.
-        Host,     ///< Select a listening port.
+        Host,     ///< Choose access and endpoint.
         Browse,   ///< Discovered LAN games.
         Direct,   ///< Enter an IPv4 endpoint.
         Room,     ///< Live roster.
+        Players,  ///< Guests and server moderation.
+        Player,   ///< Confirm removal of a particular participant.
+        Bans,     ///< Blocked installation keys.
+        Unban,    ///< Confirm restoring access to one key.
         Operator, ///< Delegated mission controls.
         Rules     ///< Authoritative server settings.
     };
@@ -58,6 +64,26 @@ namespace multiplayer::ui
         void Confirm(black::FrontEnd& frontEnd);
         /// @param mode Network operation.
         void Connect(Role mode);
+        /// @param direction Cycle between LAN, private and public hosting.
+        void ChooseAccess(int direction);
+        /// @param panel Host access and address choices.
+        void ShowHost(LobbyPanel& panel) const;
+        /// @return Whether this page accepts pasting an invitation from the keyboard.
+        bool CanPaste() const noexcept;
+        /// @param copy Send the active host link to the clipboard or join a pasted link.
+        void Transfer(bool copy);
+        /// Handle a completed asynchronous clipboard request.
+        void CompleteTransfer();
+        /// @return True if the draft is valid for the current editor.
+        bool ApplyDraft();
+        /// @return Index of the player management action in the host room.
+        std::size_t PlayersRow() const;
+        /// @return Number of options on the current management page.
+        std::size_t ManagementCount() const;
+        /// @param panel Guest management or confirmation page.
+        void ShowManagement(LobbyPanel& panel);
+        /// @param frontEnd Pause or title menu to return to.
+        void Manage(black::FrontEnd& frontEnd);
         /// @param direction Scroll direction.
         void Step(int direction);
         /// @return Number of menu entries.
@@ -79,7 +105,7 @@ namespace multiplayer::ui
 
         /// @param field Requested setting.
         /// @return Stored value before editing.
-        std::string& Value(Field field) const;
+        std::string& Value(Field field);
         /// @param field Setting to edit.
         void Edit(Field field);
         /// @param apply Whether to validate and save the draft.
@@ -89,25 +115,36 @@ namespace multiplayer::ui
         /// @param command Controller key or typed control character.
         void Command(char command);
 
-        Lobby& lobby;                                          ///< Settings and transport outlive the page.
-        LobbyView view;                                        ///< Native scene controls.
-        LobbyPage page;                                        ///< Current step.
-        std::optional<EndpointEntry> entry;                    ///< Captured field.
-        std::size_t selected = 0;                              ///< Focused row.
-        std::size_t first = 0;                                 ///< Scroll offset.
-        std::size_t key = 0;                                   ///< Focused keypad button.
-        std::string_view error;                                ///< Validation or transport feedback.
-        std::vector<Offer> servers;                            ///< Snapshot displayed to the operator.
-        Callsigns names;                                       ///< Stable party labels.
-        bool fromPause = false;                                ///< Return to the in-mission menu without closing the room.
-        std::optional<ServerRules> rules;                      ///< Last rendered host settings.
-        Room room;                                             ///< Last rendered room state.
-        std::uint8_t level = 0;                                ///< Selected disc resource on the operator page.
-        std::uint8_t difficulty = 0;                           ///< Selected retail difficulty on the operator page.
-        std::array<std::uint32_t, Capacity> participants = {}; ///< Last displayed slot owners.
-        float elapsed = 0.f;                                   ///< Time since polling the room.
-        float opacity = 1.f;                                   ///< Menu fade.
-        bool leaving = false;                                  ///< Releasing the title movie.
-        bool dragging = false;                                 ///< Mouse selection began in the draft.
+        Lobby& lobby;                                                  ///< Settings and transport outlive the page.
+        LobbyView view;                                                ///< Native scene controls.
+        LobbyPage page;                                                ///< Current step.
+        session::Hosting hosting;                                      ///< Options for the room being created.
+        std::string advertised;                                        ///< Link address with optional forwarded port.
+        std::shared_ptr<foundry::host::platform::Clipboard> clipboard; ///< Canceled when the scene changes.
+        bool pasteHeld = false;                                        ///< Suppress the native Back action until the paste chord releases.
+        bool copying = false;                                          ///< Distinguish a copy result from pasted input.
+        bool focusOffer = false;                                       ///< Focus the first available room until the user navigates.
+        std::string_view notice;                                       ///< Non-error status after a clipboard or server action.
+        std::uint8_t targetSlot = Unassigned;                          ///< Seat selected on the players page.
+        std::uint32_t targetID = 0;                                    ///< Confirm only for this connection incarnation.
+        std::string targetName;                                        ///< Callsign as shown before entering the confirmation page.
+        std::optional<foundry::network::Fingerprint> targetKey;        ///< Full key for ban confirmation.
+        std::optional<EndpointEntry> entry;                            ///< Captured field.
+        std::size_t selected = 0;                                      ///< Focused row.
+        std::size_t first = 0;                                         ///< Scroll offset.
+        std::size_t key = 0;                                           ///< Focused keypad button.
+        std::string_view error;                                        ///< Validation or transport feedback.
+        std::vector<Offer> servers;                                    ///< Snapshot displayed to the operator.
+        Callsigns names;                                               ///< Stable party labels.
+        bool fromPause = false;                                        ///< Return to the in-mission menu without closing the room.
+        std::optional<ServerRules> rules;                              ///< Last rendered host settings.
+        Room room;                                                     ///< Last rendered room state.
+        std::uint8_t level = 0;                                        ///< Selected disc resource on the operator page.
+        std::uint8_t difficulty = 0;                                   ///< Selected retail difficulty on the operator page.
+        std::array<std::uint32_t, Capacity> participants = {};         ///< Last displayed slot owners.
+        float elapsed = 0.f;                                           ///< Time since polling the room.
+        float opacity = 1.f;                                           ///< Menu fade.
+        bool leaving = false;                                          ///< Releasing the title movie.
+        bool dragging = false;                                         ///< Mouse selection began in the draft.
     };
 }

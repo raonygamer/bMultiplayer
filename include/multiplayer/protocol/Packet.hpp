@@ -165,35 +165,37 @@ namespace multiplayer::protocol
         return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms ? Transport::UDP : Transport::TCP;
     }
 
+    /// Qualified identities shared by the frame specializations in Kind order.
+    inline constexpr std::array<std::string_view, static_cast<std::size_t>(Kind::Count)> FrameNames = {
+        "multiplayer:player",
+        "multiplayer:shots",
+        "multiplayer:world",
+        "multiplayer:population",
+        "multiplayer:mission",
+        "multiplayer:roster",
+        "multiplayer:value",
+        "multiplayer:arms",
+        "multiplayer:correction",
+        "multiplayer:authority",
+        "multiplayer:order",
+        "multiplayer:controls",
+        "multiplayer:name",
+        "multiplayer:press",
+        "multiplayer:equipment",
+        "multiplayer:item",
+    };
+
     /// Namespaced packet with a bounded payload. Outgoing frames borrow the session's scratch buffer.
     /// @tparam Type Gameplay frame format.
     template <Kind Type>
     class Frame final : public foundry::network::PacketOf<Frame<Type>, CampaignVersion>
     {
-        static constexpr std::string_view Names[] = {
-            "multiplayer:player",
-            "multiplayer:shots",
-            "multiplayer:world",
-            "multiplayer:population",
-            "multiplayer:mission",
-            "multiplayer:roster",
-            "multiplayer:value",
-            "multiplayer:arms",
-            "multiplayer:correction",
-            "multiplayer:authority",
-            "multiplayer:order",
-            "multiplayer:controls",
-            "multiplayer:name",
-            "multiplayer:press",
-            "multiplayer:equipment",
-            "multiplayer:item",
-        }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 
     public:
-        static constexpr std::string_view Name = Names[static_cast<unsigned>(Type)]; ///< Stable packet identity.
-        Header Routing = { Type, 0, 0, 0, 0 };                                       ///< Validated by the session before use.
-        Bytes Payload;                                                               ///< Borrowed until synchronous delivery or serialization returns.
+        static constexpr std::string_view Name = FrameNames[static_cast<std::size_t>(Type)]; ///< Stable packet identity.
+        Header Routing = { Type, 0, 0, 0, 0 };                                               ///< Validated by the session before use.
+        Bytes Payload;                                                                       ///< Borrowed until synchronous delivery or serialization returns.
 
         /// @param reader Bounded input after the packet header.
         /// @return False for a malformed or incomplete payload.

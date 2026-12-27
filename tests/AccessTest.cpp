@@ -208,7 +208,7 @@ namespace
         auto again = std::make_unique<Node>(Image, Key(), file);
         auto& reopened = again->Campaign;
         RUNNER_CHECK(reopened.Host(Loopback, 0, "Other", options));
-        RUNNER_CHECK(reopened.GetBans().size() == 1 && reopened.GetBans().front() == blocked);
+        RUNNER_CHECK(reopened.GetBans().size() == 1 && reopened.GetBans().front().Key == blocked && reopened.GetBans().front().Name == "Guest");
         guest->Campaign.Stop();
         RUNNER_CHECK(guest->Campaign.Join(*reopened.GetInvitation(), "Different"));
         Exchange(*again, *guest, 2000);
@@ -219,8 +219,15 @@ namespace
         Exchange(*again, *guest, 2100);
         RUNNER_CHECK(guest->Campaign.GetRoom().Local == 1);
         reopened.Stop();
-        std::ofstream(file) << "broken\n";
-        RUNNER_CHECK(!reopened.Host(Loopback, 0, "Other", options));
+        for (const auto& invalid : { std::string("broken"), blocked.Text() + "\tbad\tname", blocked.Text() + "\t" + std::string(64, 'a'), blocked.Text() + "\n" + blocked.Text() + "\tother" })
+        {
+            std::ofstream(file) << invalid << '\n';
+            RUNNER_CHECK(!reopened.Host(Loopback, 0, "Other", options));
+        }
+        std::ofstream(file) << blocked.Text() << '\n';
+        RUNNER_CHECK(reopened.Host(Loopback, 0, "Other", options));
+        RUNNER_CHECK(reopened.GetBans().size() == 1 && reopened.GetBans().front().Name.empty());
+        reopened.Stop();
         RUNNER_CHECK(std::filesystem::remove(file));
     }
 

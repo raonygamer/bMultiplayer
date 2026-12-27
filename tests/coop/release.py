@@ -34,7 +34,7 @@ def connect(host, guest, by_address=False):
         time.sleep(.5)
         press(guest, "Down", "Return")
         time.sleep(3.4)
-        press(guest, "Down", "Down", "Return")
+        press(guest, "Return")
     for client in (host, guest):
         client.wait(lambda: "members 0x03" in membership(client), "join through MULTIPLAYER", 8)
 
@@ -71,7 +71,7 @@ def release(party):
     multiplayer(host)
     press(host, "Return")
     time.sleep(1.9)
-    press(host, "Return", *str(party.port), "Return", "Down", "Return")
+    press(host, "Down", "Down", "Return", *str(party.port), "Return", "Up", "Up", "Return")
     host.wait(lambda: "members 0x01" in membership(host), "create a server", 7)
     connect(host, guest)
     time.sleep(3)
@@ -118,7 +118,7 @@ def release(party):
                                                    [s for s in client.lines().splitlines() if "multiplayer:" in s][-12:])
     press(guest, "Return")
     host.wait(lambda: "members 0x01" in membership(host), "leave the room as guest", 8)
-    press(host, "Down", "Down", "Return")
+    press(host, "Up", "Return")
     for client in (host, guest):
         client.wait(lambda: "members 0x00" in membership(client), "leave the room")
     print("The host brought both players back to the room and both left", flush=True)

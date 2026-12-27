@@ -12,6 +12,13 @@ namespace multiplayer::session
 {
     namespace net = foundry::network; ///< Runtime-owned transport.
 
+    /// Persistent local moderation entry. Only the authenticated key governs admission.
+    struct BlockedPlayer
+    {
+        net::Fingerprint Key; ///< Identity presented when the host issued the ban.
+        std::string Name;     ///< Printable callsign at removal, if already received.
+    };
+
     /// Host-routed eight-player session. All network work is bounded and nonblocking.
     class MULTIPLAYER_API Session final : public API
     {
@@ -56,7 +63,7 @@ namespace multiplayer::session
         /// @return True if the host lifted the ban and saved the new list.
         bool Unban(const net::Fingerprint& key);
         /// @return Current server's blocked player keys.
-        std::span<const net::Fingerprint> GetBans() const noexcept;
+        std::span<const BlockedPlayer> GetBans() const noexcept;
         /// Closes the transport and informs peers.
         ~Session();
 
@@ -302,7 +309,7 @@ namespace multiplayer::session
         bool ReadBans();
         /// @param proposed Validated replacement list.
         /// @return True after committing the entire change.
-        bool SaveBans(std::vector<net::Fingerprint> proposed);
+        bool SaveBans(std::vector<BlockedPlayer> proposed);
         /// @param peer Peer excluded from all campaign routes.
         /// @param reason Private terminal decision.
         void Deny(const net::Connection& peer, JoinError reason);
@@ -389,7 +396,7 @@ namespace multiplayer::session
         std::filesystem::path banPath;                    ///< Private list outside game saves and package files.
         std::optional<net::NetworkIdentity> credential;   ///< Reused across sessions on this installation.
         std::optional<Invitation> invitation;             ///< Host only, expires with this room.
-        std::vector<net::Fingerprint> bans;               ///< Enforced before the server describes its installation.
+        std::vector<BlockedPlayer> bans;                  ///< Enforced before the server describes its installation.
         Access access = Access::LAN;                      ///< Remains unchanged until the connection is closed.
         net::NetworkRegistration registration;            ///< Lifetime of the current campaign context.
         std::vector<net::Subscription> subscriptions;     ///< Removed before closing the context.

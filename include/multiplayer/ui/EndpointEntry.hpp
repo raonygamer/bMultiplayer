@@ -17,7 +17,7 @@ namespace multiplayer::ui
         enum class Field
         {
             Address, ///< IPv4 with an optional port suffix.
-            Port,    ///< UDP port.
+            Port,    ///< TCP and UDP port.
             Name     ///< Campaign callsign.
         };
 
@@ -63,12 +63,12 @@ namespace multiplayer::ui
         /// @param extend Extend the selection.
         void Move(bool right, bool extend = false) noexcept;
         /// @param target Value to replace on success.
-        /// @param port UDP port to update when supplied with an address.
+        /// @param port TCP and UDP port to update when supplied with an address.
         /// @return True only for a complete and usable value.
         bool Apply(std::string& target, std::string& port) const;
 
         /// @param text Decimal port.
-        /// @return A nonzero UDP port or no value.
+        /// @return A nonzero TCP and UDP port or no value.
         static std::optional<std::uint16_t> Port(std::string_view text) noexcept;
 
     private:

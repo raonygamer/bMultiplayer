@@ -158,7 +158,7 @@ namespace multiplayer::session
                     registration.Disconnect(link);
                     return;
                 }
-                if (std::ranges::find(bans, *identity) != bans.end())
+                if (std::ranges::find(bans, *identity, &BlockedPlayer::Key) != bans.end())
                 {
                     Deny(link, JoinError::Banned);
                     return;

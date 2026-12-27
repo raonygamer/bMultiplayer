@@ -13,15 +13,15 @@ jobs:
   formatting:
     uses: ./.github/workflows/format.yml
   native:
-    uses: raonygamer/bRunner/.github/workflows/native.yml@614ef2b47778dceb91ce3b80d728b830a5bf7df8
+    uses: raonygamer/bRunner/.github/workflows/native.yml@aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
     with:
-      sdk: 614ef2b47778dceb91ce3b80d728b830a5bf7df8
+      sdk: aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
 
   package:
     needs: native
-    uses: raonygamer/bRunner/.github/workflows/package.yml@614ef2b47778dceb91ce3b80d728b830a5bf7df8
+    uses: raonygamer/bRunner/.github/workflows/package.yml@aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
     with:
-      sdk: 614ef2b47778dceb91ce3b80d728b830a5bf7df8
+      sdk: aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
 
   verify:
     if: always()
@@ -38,10 +38,10 @@ jobs:
     needs: [verify, package]
     permissions:
       contents: write
-    uses: raonygamer/bRunner/.github/workflows/publish.yml@614ef2b47778dceb91ce3b80d728b830a5bf7df8
+    uses: raonygamer/bRunner/.github/workflows/publish.yml@aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
     secrets: inherit
     with:
-      sdk: 614ef2b47778dceb91ce3b80d728b830a5bf7df8
+      sdk: aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
       version: ${{ needs.package.outputs.version }}
 
   retention:
@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: raonygamer/bRunner
-          ref: 614ef2b47778dceb91ce3b80d728b830a5bf7df8
+          ref: aebf577f73bd31d5f7b4ece5fed4f2e1c2562f89
           sparse-checkout: tools/ci
           persist-credentials: false
       - name: Retain this branch's newest verified artifacts

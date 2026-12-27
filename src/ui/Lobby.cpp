@@ -46,7 +46,7 @@ namespace multiplayer::ui
         return {};
     }
 
-    Lobby::Lobby(API& service, campaign::Life& life, campaign::RoomSettings& settings) :
+    Lobby::Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings) :
         Settings(settings),
         Network(service)
     {
@@ -88,12 +88,17 @@ namespace multiplayer::ui
                 return;
             if (room.Mode == Role::Host)
             {
-                MenuButton rules{ "bmultiplayer-rules", MenuLabel::Literal("SERVER RULES"), MenuCallback([this](black::FrontEnd& front)
+                const auto add = [&](std::string_view id, std::string_view label, LobbyPage page)
                 {
-                    auto* shown = foundry::GetRuntime().GetPages().Shown();
-                    return Network.GetRoom().Mode == Role::Host && front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, LobbyPage::Rules));
-                }) };
-                menu.Buttons.insert(std::ranges::find(menu.Buttons, "quit", &MenuButton::ID), std::move(rules));
+                    MenuButton button{ std::string(id), MenuLabel::Literal(std::string(label)), MenuCallback([this, page](black::FrontEnd& front)
+                    {
+                        auto* shown = foundry::GetRuntime().GetPages().Shown();
+                        return Network.GetRoom().Mode == Role::Host && front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, page));
+                    }) };
+                    menu.Buttons.insert(std::ranges::find(menu.Buttons, "quit", &MenuButton::ID), std::move(button));
+                };
+                add("bmultiplayer-rules", "SERVER RULES", LobbyPage::Rules);
+                add("bmultiplayer-players", "MANAGE PLAYERS", LobbyPage::Players);
             }
             auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
             if (room.Mode == Role::Guest && restart != menu.Buttons.end())

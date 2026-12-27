@@ -98,8 +98,8 @@ def host_room(host, port=None):
     press(host, "Return")
     time.sleep(1.6)
     if port is not None:
-        press(host, "Return", *str(port), "Return")
-    press(host, "Down", "Return")
+        press(host, "Down", "Down", "Return", *str(port), "Return", "Up", "Up")
+    press(host, "Return")
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
     assert host.probe("lobby")["port"] == (port or 45410)
 
@@ -156,7 +156,7 @@ def discover(party):
     time.sleep(3.2)  # Exercise multiple LAN and loopback discovery rounds.
     offers = guest.probe("lobby")["offers"]
     assert len(offers) == 1 and not offers[0]["full"], offers
-    press(guest, "Down", "Down", "Return")
+    press(guest, "Return")
     guest.wait(lambda: guest.probe()["members"] == 3, "connect by discovery", 6)
     time.sleep(3.5)
     return host, guest
@@ -199,6 +199,48 @@ def idle(party):
                "restore the idle film after leaving MULTIPLAYER", 65)
     assert host.call("pages")["current"].lower().startswith("blacktitlemenu")
     print("Room stayed open and the title demo resumed only after leaving", flush=True)
+
+
+def invitations(party):
+    """Use the real menu, clipboard and two installations without a session file."""
+    from clipboard import copied, paste
+
+    host = party.add("Host", host=True, lobby=True)
+    open_lobby(host)
+    press(host, "Return", "Down", "Right")
+    press(host, "Down", "Return", *str(party.port), "Return", "Down")
+    press(host, "Return", *"127", "period", "0", "period", "0", "period", "1", "Return")
+    press(host, "Down", "Return")
+    host.wait(lambda: host.probe()["members"] == 1, "open a private room", 6)
+    press(host, "Down", "Down", "Return")
+    time.sleep(.35)
+    link = copied(host)
+    assert link.startswith(f"black://invite/127.0.0.1:{party.port}/")
+    guest = party.add("Guest", lobby=True)
+    open_lobby(guest)
+    press(guest, "Down", "Down", "Down")
+    for bad in (link[:-1], "x" * 161):
+        paste(guest, bad)
+        assert not guest.probe()["members"] and host.probe()["members"] == 1
+    paste(guest, link)
+
+    def together():
+        return guest.probe()["members"] == host.probe()["members"] == 3
+
+    guest.wait(together, "join by clipboard", 8)
+    print("Copied an invite, rejected two invalid pastes and admitted the guest", flush=True)
+
+    press(host, "Down", "Return", "Return", "Down", "Down", "Return")
+    guest.wait(lambda: guest.probe("lobby").get("admission") == "BANNED BY HOST", "display a ban", 7)
+    bans = host.root / "mods/data/bmultiplayer/bans.txt"
+    assert host.probe()["members"] == 1 and len(bans.read_text().split("\t")[0]) == 64
+    press(host, "Return", "Return", "Down", "Return")
+    assert not bans.read_text()
+    press(guest, "Return")
+    paste(guest, link, ("Control_L", "v"))
+    guest.wait(together, "rejoin after the ban was lifted", 8)
+    assert all(link.split("#")[1] not in c.lines() for c in (guest, host))
+    print("Banned the guest, lifted the ban and rejoined with Ctrl+V", flush=True)
 
 
 def lobby(party):

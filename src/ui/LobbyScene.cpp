@@ -2,7 +2,9 @@
 
 #include <multiplayer/ui/Lobby.hpp>
 
+#include <foundry/Runner.hpp>
 #include <foundry/black/Black.hpp>
+#include <foundry/host/Input.hpp>
 
 #include <foundry/input/desktop/DesktopKeys.hpp>
 #include <foundry/interface/MenuTiming.hpp>
@@ -47,6 +49,7 @@ namespace multiplayer::ui
             return std::format("{:.2f}X", ServerRules::Scale(quarters));
         }
 
+        constexpr unsigned PasteKey = 0x19;       ///< Keyboard V usage, also mapped to the native Back action.
         constexpr float FadeMilliseconds = 180.f; ///< Match the native fullscreen pages.
 
         /// @param a First snapshot of a host.
@@ -71,7 +74,7 @@ namespace multiplayer::ui
         lobby(state),
         view(GetNodes()),
         page(destination),
-        fromPause(destination == LobbyPage::Rules || destination == LobbyPage::Operator)
+        fromPause(destination == LobbyPage::Rules || destination == LobbyPage::Operator || destination == LobbyPage::Players)
     {
         Open(destination);
     }
@@ -87,6 +90,7 @@ namespace multiplayer::ui
     bool LobbyScene::Release()
     {
         leaving = true;
+        clipboard.reset();
         SetWantsText(false);
         entry.reset();
         if (page == LobbyPage::Browse && lobby.Network.GetRoom().Mode == Role::Discover)
@@ -104,8 +108,15 @@ namespace multiplayer::ui
     {
         page = destination;
         selected = first = 0;
-        error = {};
+        error = notice = {};
+        clipboard.reset();
+        focusOffer = page == LobbyPage::Browse;
         servers.clear();
+        if (page == LobbyPage::Host)
+        {
+            hosting = {};
+            advertised.clear();
+        }
         if (page == LobbyPage::Operator)
         {
             room = lobby.Network.GetRoom();
@@ -118,14 +129,21 @@ namespace multiplayer::ui
 
     void LobbyScene::GoBack(FrontEnd& frontEnd)
     {
-        if (page == LobbyPage::Rules || page == LobbyPage::Operator)
+        if (page == LobbyPage::Player || page == LobbyPage::Bans || page == LobbyPage::Unban)
+        {
+            Open(page == LobbyPage::Unban ? LobbyPage::Bans : LobbyPage::Players);
+            Play(Sound::Back);
+            return;
+        }
+        if (page == LobbyPage::Rules || page == LobbyPage::Operator || page == LobbyPage::Players)
         {
             if (fromPause)
                 frontEnd.Open(page == LobbyPage::Operator ? lobby.Return : foundry::ui::screens::PauseMenuScene::Movie);
             else
             {
+                const std::size_t row = page == LobbyPage::Players ? PlayersRow() : 1;
                 Open(LobbyPage::Room);
-                selected = std::min<std::size_t>(1, Count() - 1);
+                selected = std::min(row, Count() - 1);
                 Refresh();
                 Play(Sound::Back);
             }
@@ -141,38 +159,22 @@ namespace multiplayer::ui
         Play(Sound::Back);
     }
 
-    void LobbyScene::Connect(Role mode)
-    {
-        const auto port = EndpointEntry::Port(lobby.Port);
-        if (mode == Role::Guest && lobby.Address.empty())
-        {
-            error = "ENTER A SERVER ADDRESS";
-            selected = 0;
-        }
-        else
-        {
-            if (lobby.Network.GetRoom().Mode == Role::Discover)
-                lobby.Network.Stop();
-            const std::string_view address = mode == Role::Host ? "0.0.0.0" : mode == Role::Discover ? "255.255.255.255"
-                                                                                                     : std::string_view(lobby.Address);
-            if (port && lobby.Network.Start(mode, address, *port, lobby.Name))
-            {
-                Open(mode == Role::Discover ? LobbyPage::Browse : LobbyPage::Room);
-                return;
-            }
-            if (page == LobbyPage::Browse)
-                Open(LobbyPage::Direct);
-            error = mode == Role::Host ? "CANNOT OPEN THIS PORT" : mode == Role::Discover ? "LAN SEARCH UNAVAILABLE"
-                                                                                          : "CANNOT CONNECT";
-        }
-        Play(Sound::Cancel);
-        Refresh();
-    }
-
     void LobbyScene::Confirm(FrontEnd& frontEnd)
     {
-        if (page == LobbyPage::Room && selected != 1 && (selected || (room.Mode != Role::Host && !room.Control.Operator)))
-            return GoBack(frontEnd);
+        if (page == LobbyPage::Room)
+        {
+            const auto live = lobby.Network.GetRoom();
+            const bool hostingRoom = live.Mode == Role::Host;
+            if (live.Control.Operator != room.Control.Operator || live.Local != room.Local)
+            {
+                Poll();
+                Refresh();
+                return;
+            }
+            if ((hostingRoom && selected > PlayersRow()) || (!hostingRoom && selected != 1 && (selected || !live.Control.Operator)))
+                return GoBack(frontEnd);
+        }
+        error = notice = {};
         Play(Sound::Proceed);
         switch (page)
         {
@@ -183,6 +185,8 @@ namespace multiplayer::ui
                 Connect(Role::Discover);
             else if (selected == 2)
                 Open(LobbyPage::Direct);
+            else if (selected == 3)
+                Transfer(false);
             else
                 Edit(Field::Name);
             break;
@@ -221,18 +225,30 @@ namespace multiplayer::ui
                 Edit(selected ? Field::Port : Field::Address);
             break;
         case LobbyPage::Host:
-            if (selected)
+            if (!selected)
                 Connect(Role::Host);
+            else if (selected == 1)
+                ChooseAccess(1);
             else
-                Edit(Field::Port);
+                Edit(selected == 2 ? Field::Port : Field::Address);
             break;
         case LobbyPage::Room:
             if (!selected && lobby.Network.GetRoom().Mode == Role::Host)
                 frontEnd.Open(lobby.Mission);
             else if (!selected && lobby.Network.GetRoom().Control.Operator)
                 Open(LobbyPage::Operator);
-            else
+            else if (selected == 1)
                 Open(LobbyPage::Rules);
+            else if (selected == PlayersRow())
+                Open(LobbyPage::Players);
+            else
+                Transfer(true);
+            break;
+        case LobbyPage::Players:
+        case LobbyPage::Bans:
+        case LobbyPage::Unban:
+        case LobbyPage::Player:
+            Manage(frontEnd);
             break;
         case LobbyPage::Operator:
             OperatorAction(0);
@@ -248,15 +264,22 @@ namespace multiplayer::ui
         switch (page)
         {
         case LobbyPage::Main:
-            return 4;
+            return 5;
         case LobbyPage::Browse:
             return 2 + servers.size();
         case LobbyPage::Host:
-            return 2;
+            return hosting.Mode == session::Access::LAN ? 3 : 4;
         case LobbyPage::Direct:
             return 3;
+        case LobbyPage::Players:
+        case LobbyPage::Bans:
+        case LobbyPage::Unban:
+        case LobbyPage::Player:
+            return ManagementCount();
         case LobbyPage::Room:
-            if (room.Mode == Role::Host || room.Control.Operator)
+            if (room.Mode == Role::Host)
+                return PlayersRow() + 2;
+            if (room.Control.Operator)
                 return 3;
             return room.Local < Capacity ? 2 : 1;
         case LobbyPage::Operator:
@@ -271,8 +294,9 @@ namespace multiplayer::ui
     {
         if (Count() <= 1)
             return;
+        focusOffer = false;
         selected = Adjacent(selected, Count(), direction);
-        error = {};
+        error = notice = {};
         Play(Sound::Scroll);
         Refresh();
     }
@@ -287,7 +311,19 @@ namespace multiplayer::ui
                 return SameServer(a, b) && a.Full == b.Full && a.Different == b.Different;
             }))
                 return false;
-            if (selected >= 2)
+            if (focusOffer)
+            {
+                const auto firstOpen = std::ranges::find_if(live, [](const auto& item)
+                {
+                    return !item.Full && !item.Different;
+                });
+                if (firstOpen != live.end())
+                {
+                    selected = 2 + static_cast<std::size_t>(firstOpen - live.begin());
+                    focusOffer = false;
+                }
+            }
+            else if (selected >= 2)
             {
                 const auto& focus = servers[selected - 2];
                 const auto match = std::ranges::find_if(live, [&](const auto& item)
@@ -318,7 +354,7 @@ namespace multiplayer::ui
             difficulty = room.Control.Difficulty;
             return true;
         }
-        if (page != LobbyPage::Room)
+        if (page != LobbyPage::Room && page != LobbyPage::Players && page != LobbyPage::Player)
             return false;
         const auto next = lobby.Network.GetRoom();
         bool changed = room.Mode != next.Mode || room.Members != next.Members || room.Local != next.Local || room.Error != next.Error || room.Port != next.Port || room.Control != next.Control;
@@ -334,17 +370,32 @@ namespace multiplayer::ui
 
     void LobbyScene::Roster(LobbyPanel& panel)
     {
-        const bool hosting = room.Mode == Role::Host;
+        const bool localHost = room.Mode == Role::Host;
         panel.Roster = true;
-        panel.Title = hosting ? std::format("HOSTING   /   UDP {}", room.Port) : std::format("{}:{}", lobby.Address, lobby.Port);
+        if (localHost)
+            panel.Title = std::format("HOSTING   /   PORT {}", room.Port);
+        else
+            panel.Title = std::format("{}:{}", lobby.Address, lobby.Port);
         panel.Status = std::format("SQUAD   /   {} OF {}", std::popcount(room.Members), PlayerLimit);
         panel.Local = room.Local == Unassigned ? Unassigned : room.Local - room.FirstPlayer();
-        if (hosting)
+        if (localHost)
         {
             panel.Rows[0].Label = "SELECT MISSION";
             panel.Rows[1].Label = "SERVER RULES";
-            panel.Rows[2].Label = "CLOSE SERVER";
+            const auto players = PlayersRow();
+            panel.Rows[players].Label = "MANAGE PLAYERS";
+            panel.Rows[players + 1].Label = "CLOSE SERVER";
             panel.Hint = "GUESTS WILL FOLLOW YOU INTO THE MISSION";
+            if (const auto& link = lobby.Network.GetInvitation())
+            {
+                panel.Rows[2].Label = link->Token ? "COPY INVITE" : "COPY SERVER LINK";
+                if (selected == 2)
+                    panel.Hint = std::format("SHARE   {}:{}   /   {}", link->Server.Text(), link->Server.Port, link->Token ? "PRIVATE" : "PUBLIC");
+            }
+            if (selected == players)
+                panel.Hint = "MANAGE GUEST ACCESS";
+            if (selected == players + 1)
+                panel.Hint = "DISCONNECT EVERY PLAYER";
         }
         else
         {
@@ -500,34 +551,38 @@ namespace multiplayer::ui
         if (page != LobbyPage::Room)
         {
             panel.Status = "SESSION";
-            panel.Details[0] = page == LobbyPage::Main ? LobbyRow{ "NETWORK", "LAN / DIRECT" } : LobbyRow{ "CALLSIGN", lobby.Name };
+            panel.Details[0] = page == LobbyPage::Main ? LobbyRow{ "NETWORK", "LAN / LINK" } : LobbyRow{ "CALLSIGN", lobby.Name };
             panel.Details[1] = { "MODE", "CAMPAIGN" };
             panel.Details[2] = { "PLAYERS", std::format("1 - {}", PlayerLimit) };
             if (page == LobbyPage::Browse || page == LobbyPage::Main)
-                panel.Details[3] = { "PORT", "UDP " + lobby.Port };
+                panel.Details[3] = { "PORT", lobby.Port };
         }
         switch (page)
         {
         case LobbyPage::Main: {
-            constexpr std::array Hints = { "HOST A CO-OP CAMPAIGN", "FIND SERVERS ON YOUR LOCAL NETWORK", "JOIN USING AN IP ADDRESS AND PORT", "CHANGE YOUR NAME FOR THIS SESSION" };
+            constexpr std::array Hints = { "HOST A CO-OP CAMPAIGN", "FIND SERVERS ON YOUR LOCAL NETWORK", "JOIN USING A LOCAL IP ADDRESS AND PORT", "PASTE A PRIVATE INVITE OR PUBLIC SERVER LINK", "CHANGE YOUR NAME FOR THIS SESSION" };
             panel.Title = "CO-OP CAMPAIGN";
             panel.Rows[0].Label = "CREATE SERVER";
             panel.Rows[1].Label = "JOIN SERVER";
             panel.Rows[2].Label = "DIRECT CONNECT";
-            panel.Rows[3] = { "CALLSIGN", lobby.Name, true, true };
+            panel.Rows[3].Label = "PASTE INVITE";
+            panel.Rows[4] = { "CALLSIGN", lobby.Name, true, true };
             panel.Hint = Hints[selected];
             break;
         }
         case LobbyPage::Host:
-            panel.Title = "CREATE SERVER";
-            panel.Rows[0] = { "UDP PORT", lobby.Port, true, true };
-            panel.Rows[1].Label = "CREATE SERVER";
-            panel.Hint = "PLAYERS ON YOUR NETWORK CAN JOIN FROM THE SERVER LIST";
+            ShowHost(panel);
+            break;
+        case LobbyPage::Players:
+        case LobbyPage::Bans:
+        case LobbyPage::Player:
+        case LobbyPage::Unban:
+            ShowManagement(panel);
             break;
         case LobbyPage::Direct:
             panel.Title = "DIRECT CONNECT";
             panel.Rows[0] = { "SERVER ADDRESS", lobby.Address.empty() ? "IPV4" : lobby.Address, true, true };
-            panel.Rows[1] = { "UDP PORT", lobby.Port, true, true };
+            panel.Rows[1] = { "PORT", lobby.Port, true, true };
             panel.Rows[2].Label = "CONNECT";
             panel.Hint = "USE AN IPV4 ADDRESS OR PASTE THE ADDRESS AND PORT TOGETHER";
             break;
@@ -573,9 +628,17 @@ namespace multiplayer::ui
         if (entry)
         {
             panel.Status = "KEYPAD";
-            panel.Hint = entry->GetField() == Field::Name ? "UP TO 18 CHARACTERS" : entry->GetField() == Field::Port ? "PORT RANGE   1 - 65535"
-                                                                                                                     : "IPV4   /   192.168.1.8   OR   192.168.1.8:45410";
+            if (entry->GetField() == Field::Name)
+                panel.Hint = "UP TO 18 CHARACTERS";
+            else if (entry->GetField() == Field::Port)
+                panel.Hint = "PORT RANGE   1 - 65535";
+            else if (page == LobbyPage::Host)
+                panel.Hint = "IPV4 OR IPV4:PORT   /   CLEAR TO RESET";
+            else
+                panel.Hint = "IPV4   /   192.168.1.8   OR   192.168.1.8:45410";
         }
+        if (!notice.empty())
+            panel.Hint = notice;
         if (!error.empty())
         {
             panel.Alert = true;
@@ -593,8 +656,19 @@ namespace multiplayer::ui
         frontEnd.AllowAttractMode = 0;
         if (entry || WantsText() || !frontEnd.GetRequested().empty() || frontEnd.PageState != FrontEnd::RunningPage)
             return;
+        // BLACK resolves menu input before the scene receives keyboard events.
+        // Let the scene handle Ctrl+V, even when V also maps to the B button.
+        const auto* keys = foundry::GetHost().Input;
+        if (keys && keys->IsKeyHeld(PasteKey))
+        {
+            using namespace foundry::input::keys;
+            if (pasteHeld || (CanPaste() && (keys->IsKeyHeld(LeftControl) || keys->IsKeyHeld(RightControl))))
+                return;
+        }
         auto input = frontEnd.Input;
         const auto mouse = TakePointer();
+        if (clipboard && input != MenuInput::Back)
+            return;
         if (mouse && input == MenuInput::None)
         {
             std::size_t index = 0;
@@ -607,7 +681,8 @@ namespace multiplayer::ui
             if (target == LobbyTarget::Row && selected != index)
             {
                 selected = index;
-                error = {};
+                focusOffer = false;
+                error = notice = {};
                 Refresh();
             }
             if (mouse->Clicked)
@@ -622,6 +697,8 @@ namespace multiplayer::ui
             GoBack(frontEnd);
         else if (input == MenuInput::Up || input == MenuInput::Down)
             Step(input == MenuInput::Up ? -1 : 1);
+        else if (page == LobbyPage::Host && selected == 1 && (input == MenuInput::Left || input == MenuInput::Right))
+            ChooseAccess(input == MenuInput::Left ? -1 : 1);
         else if (page == LobbyPage::Rules && (input == MenuInput::Left || input == MenuInput::Right))
             AdjustRule(input == MenuInput::Left ? -1 : 1);
         else if (page == LobbyPage::Operator && (input == MenuInput::Left || input == MenuInput::Right))
@@ -652,7 +729,20 @@ namespace multiplayer::ui
             input.ConsumeAll();
         }
         else
-            SamplePointer(input);
+        {
+            using namespace foundry::input::keys;
+            if (!input.IsKeyHeld(PasteKey))
+                pasteHeld = false;
+            if (CanPaste() && (input.IsKeyHeld(LeftControl) || input.IsKeyHeld(RightControl)) && input.IsKeyPressed(PasteKey))
+            {
+                pasteHeld = true;
+                Transfer(false);
+                input.ConsumeAll();
+            }
+            else
+                SamplePointer(input);
+        }
+        CompleteTransfer();
         elapsed += time.Delta;
         if (elapsed >= .2f)
         {
@@ -663,15 +753,18 @@ namespace multiplayer::ui
         view.Update(time.Delta);
     }
 
-    std::string& LobbyScene::Value(Field field) const
+    std::string& LobbyScene::Value(Field field)
     {
-        return field == Field::Name ? lobby.Name : field == Field::Port ? lobby.Port
-                                                                        : lobby.Address;
+        if (field == Field::Name)
+            return lobby.Name;
+        if (field == Field::Port)
+            return lobby.Port;
+        return page == LobbyPage::Host ? advertised : lobby.Address;
     }
 
     void LobbyScene::Edit(Field field)
     {
-        error = {};
+        error = notice = {};
         key = 0;
         dragging = false;
         entry.emplace(field, Value(field));
@@ -683,11 +776,15 @@ namespace multiplayer::ui
     {
         const auto field = entry->GetField();
         error = {};
-        if (apply && !entry->Apply(Value(field), lobby.Port))
+        if (apply && !ApplyDraft())
         {
             Play(Sound::Cancel);
-            error = field == Field::Name ? "ENTER A CALLSIGN" : field == Field::Port ? "USE A PORT BETWEEN 1 AND 65535"
-                                                                                     : "CHECK THE IPV4 ADDRESS AND PORT";
+            if (field == Field::Name)
+                error = "ENTER A CALLSIGN";
+            else if (field == Field::Port)
+                error = "USE A PORT BETWEEN 1 AND 65535";
+            else
+                error = "CHECK THE IPV4 ADDRESS AND PORT";
         }
         else
         {

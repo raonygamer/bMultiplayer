@@ -7,9 +7,9 @@ namespace multiplayer::session
 {
     namespace
     {
-        constexpr std::size_t MaximumBans = 1024;              ///< Bound administrative work and local storage.
-        constexpr std::size_t MaximumBytes = MaximumBans * 66; ///< Full fingerprints plus optional CRLF.
-        constexpr std::uint64_t NoticeTimeout = 1000;          ///< Time allowed to deliver the reason after removing a route.
+        constexpr std::size_t MaximumBans = 1024;                                           ///< Bound administrative work and local storage.
+        constexpr std::size_t MaximumBytes = MaximumBans * (64 + sizeof(Player::Name) + 2); ///< Fingerprint, optional tab and callsign, CRLF.
+        constexpr std::uint64_t NoticeTimeout = 1000;                                       ///< Time allowed to deliver the reason after removing a route.
     }
 
     bool Session::ReadBans()
@@ -29,16 +29,23 @@ namespace multiplayer::session
         std::ifstream input(banPath, std::ios::binary);
         if (!input)
             return false;
-        std::vector<net::Fingerprint> loaded;
+        std::vector<BlockedPlayer> loaded;
         std::string line;
         while (std::getline(input, line))
         {
             if (!line.empty() && line.back() == '\r')
                 line.pop_back();
-            const auto key = net::Fingerprint::Parse(line);
-            if (!key || loaded.size() == MaximumBans || std::ranges::find(loaded, *key) != loaded.end())
+            const auto split = line.find('\t');
+            const auto key = net::Fingerprint::Parse(std::string_view(line).substr(0, split));
+            if (!key || loaded.size() == MaximumBans || std::ranges::find(loaded, *key, &BlockedPlayer::Key) != loaded.end())
                 return false;
-            loaded.push_back(*key);
+            auto name = split == line.npos ? std::string() : line.substr(split + 1);
+            if (name.size() >= sizeof(Player::Name) || !std::ranges::all_of(name, [](unsigned char c)
+            {
+                return c >= 32 && c < 127;
+            }))
+                return false;
+            loaded.push_back({ *key, std::move(name) });
         }
         if (!input.eof() || input.bad())
             return false;
@@ -46,7 +53,7 @@ namespace multiplayer::session
         return true;
     }
 
-    bool Session::SaveBans(std::vector<net::Fingerprint> proposed)
+    bool Session::SaveBans(std::vector<BlockedPlayer> proposed)
     {
         if (proposed.size() > MaximumBans)
             return false;
@@ -63,8 +70,13 @@ namespace multiplayer::session
             std::ofstream output(temporary, std::ios::binary);
             if (!output)
                 return false;
-            for (const auto& key : proposed)
-                output << key.Text() << '\n';
+            for (const auto& player : proposed)
+            {
+                output << player.Key.Text();
+                if (!player.Name.empty())
+                    output << '\t' << player.Name;
+                output << '\n';
+            }
             output.close();
             if (output)
                 std::filesystem::rename(temporary, banPath, error);
@@ -85,7 +97,7 @@ namespace multiplayer::session
         return peers[slot].Link->GetIdentity();
     }
 
-    std::span<const net::Fingerprint> Session::GetBans() const noexcept
+    std::span<const BlockedPlayer> Session::GetBans() const noexcept
     {
         if (room.Mode != Role::Host || access == Access::LAN)
             return {};
@@ -97,7 +109,10 @@ namespace multiplayer::session
         if (room.Mode != Role::Host || access == Access::LAN)
             return false;
         auto proposed = bans;
-        if (!std::erase(proposed, key))
+        if (!std::erase_if(proposed, [&](const BlockedPlayer& player)
+        {
+            return player.Key == key;
+        }))
             return false;
         return SaveBans(std::move(proposed));
     }
@@ -113,7 +128,7 @@ namespace multiplayer::session
             if (!key)
                 return false;
             auto proposed = bans;
-            proposed.push_back(*key);
+            proposed.push_back({ *key, peers[slot].Pose.Name.data() });
             if (!SaveBans(std::move(proposed)))
                 return false;
         }

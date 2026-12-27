@@ -4,6 +4,7 @@
 
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
+#include <multiplayer/session/Session.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/TitleMenuScene.hpp>
@@ -22,13 +23,13 @@ namespace multiplayer::ui
         /// @param service Campaign transport owned by the mod.
         /// @param life Local recovery and regroup requests.
         /// @param settings Host preferences and synchronized room rules.
-        Lobby(API& service, campaign::Life& life, campaign::RoomSettings& settings);
+        Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings);
 
         /// Enters the room after selecting a profile, saving or quitting.
         void Update();
 
         campaign::RoomSettings& Settings;                ///< Rules for this room.
-        API& Network;                                    ///< Borrowed until shutdown.
+        session::Session& Network;                       ///< Borrowed until shutdown.
         foundry::events::EventBus::Subscription Title;   ///< Title button edits.
         foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.
         foundry::events::EventBus::Subscription Failure; ///< Host owns the team's retry.

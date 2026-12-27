@@ -13,7 +13,7 @@ namespace multiplayer::platform
     struct MULTIPLAYER_API Endpoint
     {
         std::array<std::uint8_t, 4> Address = {}; ///< Numeric IPv4 address.
-        std::uint16_t Port = 0;                   ///< UDP port.
+        std::uint16_t Port = 0;                   ///< TCP and UDP port.
         /// @param text Four decimal octets separated by dots.
         /// @return Whether an IPv4 address was read, leaving the port untouched.
         bool Parse(std::string_view text) noexcept;

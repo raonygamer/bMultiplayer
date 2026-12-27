@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.13 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.14 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -15,7 +15,7 @@ out/build/linux-release/tests/brunner-tests --filter campaign
 ctest --test-dir out/build/linux-release --output-on-failure
 ```
 
-Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. Open **MULTIPLAYER** directly below the original campaign button. Choose **CREATE SERVER**, confirm the port and select a mission. Hosting through this menu listens on all IPv4 interfaces. On a trusted LAN, use **JOIN SERVER** and select an advertised game, or use **DIRECT CONNECT** with its IPv4 address and port. Select a field to type or paste an address such as `192.168.1.42:45410` or edit the port separately. Click to place the caret, drag or use Shift and the arrow keys to select, and press Enter to apply or Escape to cancel. On a controller, move around the keypad and select **OK** or press Start to apply. Back cancels the edit. **LEAVE SERVER** closes the session. The game keeps running when a host or guest window loses focus. Leaving the session restores your current pause preference.
+Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. Open **MULTIPLAYER** directly below the original campaign button. For a LAN game, choose **CREATE SERVER → START SERVER → SELECT MISSION**. The default port is 45410. Hosting through this menu listens on all IPv4 interfaces. On a trusted LAN, use **JOIN SERVER** and confirm the first available room or select another, or use **DIRECT CONNECT** with its IPv4 address and port. Select a field to type or paste an address such as `192.168.1.42:45410` or edit the port separately. Click to place the caret, drag or use Shift and the arrow keys to select, and press Enter to apply or Escape to cancel. On a controller, move around the keypad and select **OK** or press Start to apply. Back cancels the edit. **LEAVE SERVER** closes the session. The game keeps running when a host or guest window loses focus. Leaving the session restores your current pause preference.
 
 The lobby starts with your operator name. Edit **CALLSIGN** to change it for this session. The title demo stays off while this menu is open. If players share a callsign, both the roster and mission markers add their seat numbers. Guests appear beside the host or on a clear part of the host’s trail, facing their teammate. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. In play, hold **J** or both stick clicks for one second. Rebind **REGROUP (HOLD)** in the keyboard or controller options. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. One hold can revive several teammates in reach. Each helper has independent progress, so stepping away only cancels your own hold. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry. Quitting as a guest leaves the party. When the host quits a mission, everyone returns to the room. After a win the host sends the final objective totals before each player finishes the normal results and save screens. Personal statistics stay local. The host can choose the next mission while the guests finish saving.
 
@@ -43,6 +43,10 @@ Use `"role":"guest"` on the other copy with a different name. For trusted LAN te
 
 ## Network access
 
+For private play, open **CREATE SERVER**, set **ACCESS** to **INVITE ONLY**, then select **START SERVER → COPY INVITE**. The guest opens **MULTIPLAYER → PASTE INVITE** or presses Ctrl+V. Public hosts use **COPY SERVER LINK**. The same paste action accepts either link. The game handles credentials automatically.
+
+**LINK ADDRESS** defaults to a local address. Enter a reachable IPv4 address or `address:port` for Internet play. Clear it to return to automatic selection. **MANAGE PLAYERS** in the lobby or pause menu lets a host kick a guest, ban a player in a protected room or lift a ban. The pause page also offers a copy of the room link.
+
 | Server `access` | How guests join | Who can connect |
 | --- | --- | --- |
 | `lan` (default) | LAN list or direct address | Players on a trusted private network |
@@ -61,7 +65,7 @@ Type `invite` on the local console to print the link. Share a private invite onl
 
 The link uses the listening address or the local route address for a wildcard bind. On a routed network set `advertise` to the reachable IPv4 address and, if the external port differs, set `advertise_port`. Both TCP and UDP must reach the listening port. No relay or port forwarding service runs in the game.
 
-Use `players` for seat numbers and `kick 1` to disconnect the current occupant. In a protected room `ban 1` saves the verified key to `mods/data/bmultiplayer/bans.txt` before removing the player. Use `bans` and `unban <full fingerprint>` to restore access. A malformed list prevents a protected room from starting. Only the local server can change these permissions.
+Use `players` for seat numbers and `kick 1` to disconnect the current occupant. In a protected room `ban 1` saves the verified key and current callsign to `mods/data/bmultiplayer/bans.txt` before removing the player. Use `bans` and `unban <full fingerprint>` to restore access. Callsigns help the host recognize players in the list. Only keys determine bans. A malformed list prevents a protected room from starting. Only the local server can change these permissions.
 
 ## Dedicated simulation
 
@@ -152,6 +156,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `dedicated-capacity`, `public-capacity` | Admit eight humans over LAN or encrypted loopback, verify eight independent server colliders and replace the last player without transferring privileges. |
+| `invitations` | Host from the menu, copy a private invite between isolated displays, reject invalid links, ban the guest and rejoin via Ctrl+V after unbanning. |
 | `moderation` | Join a private server, start a mission and ban a playing operator. Check the return to the room and clear the ban. |
 | `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
