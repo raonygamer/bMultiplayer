@@ -192,7 +192,50 @@ def readmission(host, guest, link):
     take(guest, gun["position"])
     guest.wait(lambda: contents(guest)["slots"] == carried and not drops(guest) and not drops(host),
                "remove the only copy from both worlds", 7)
+    assert len(host.probe("balance", slot=guest.probe("lobby")["slot"])["slots"]) == 2
     print("The guest recovered one original magazine across a session timeout", flush=True)
+
+
+def seat_change(party, host, guest, link, ready):
+    """Reconnect after someone else has occupied the seat. No name or seat owns a kit."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    assert guest.probe("lobby")["slot"] == 1
+    original = contents(guest)["slots"]
+    guest.key("a", .78)
+    time.sleep(.6)
+    guest.key("b", .1)
+    weapon = landed(host, guest, 2)
+    before = contents(guest)["slots"]
+    assert sum(gun[0] >= 0 for gun in before) == 1
+    assert host.probe("hurt", slot=1, amount=150)["ok"]
+    guest.wait(lambda: guest.probe()["health"] == 1050, "receive server wound")
+    departure = guest.probe()["position"][:3]
+    restores = guest.lines().count("multiplayer: restored ")
+    link.block = "both"
+    try:
+        host.wait(lambda: host.probe()["members"] == 1 and not guest.probe()["members"],
+                  "vacate the seat after a broken connection", 21)
+        other = party.add("Replacement")
+        other.join()
+        ready(host, other)
+        assert other.probe("lobby")["slot"] == 1
+        assert contents(other)["slots"] == original and other.probe()["health"] == 1200
+    finally:
+        link.block = None
+    guest.wait(lambda: guest.lines().count("multiplayer: restored ") > restores and settled(guest, 1),
+               "rejoin the room on another seat", 25)
+    assert guest.probe("lobby")["slot"] == 2
+    guest.wait(lambda: guest.probe()["health"] == 1050, "retain server wound after reconnect", 6)
+    assert math.dist(guest.probe()["position"][:3], departure) < .6
+    assert contents(guest)["slots"] == before
+    assert len(host.probe("balance", slot=2)["slots"]) == 1
+    assert len(host.probe("balance", slot=1)["slots"]) == 2
+    guest.wait(lambda: drop_of(guest, 2), "restore the released weapon", 8)
+    take(guest, weapon["position"])
+    guest.wait(lambda: contents(guest)["slots"] == original and not drops(host) and not drops(other)
+               and not drops(guest), "collect only once after seat reuse", 8)
+    assert len(host.probe("balance", slot=2)["slots"]) == 2
+    print("Returning guest kept one weapon, 1050 HP and position on seat 2. Seat 1 received its own fresh kit.")
 
 
 def retained(party, host, guest, ready):

@@ -11,7 +11,7 @@ from collection import collection, missed_intel
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
 from dedicated import capacity, console, correction, dedicated, locomotion, operator, patrol, regroup_policy, rotation
 from focus import focus
-from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, throwing
+from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, seat_change, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, lobby, press, regroup, revision
 from party import Party
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-capacity", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "dedicated", "dedicated-capacity", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -272,7 +272,7 @@ def main():
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario == "retarget":
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "boundary-loss", "door-regroup", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -292,6 +292,8 @@ def main():
                         boundary_loss(host, guest, link)
                     elif args.scenario == "door-regroup":
                         door_regroup(host, guest)
+                    elif args.scenario == "seat-change":
+                        seat_change(party, host, guest, link, ready)
                     elif args.scenario == "readmission":
                         readmission(host, guest, link)
                     elif args.scenario == "blast-loss":

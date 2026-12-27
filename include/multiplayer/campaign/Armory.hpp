@@ -132,23 +132,32 @@ namespace multiplayer::campaign
         /// @param bonus The mission includes the bonus attachment.
         void MakeKit(const black::Loadout& issue, std::uint8_t primary, bool bonus) noexcept;
 
-        const WeaponLibrary& library;                         ///< Immutable authored shot and reload actions.
-        const RoomSettings& settings;                         ///< Server ammunition policy.
-        std::array<Reload, Capacity> reloads = {};            ///< One reload at a time, reset on a new owner or attempt.
-        std::array<Equipment, Capacity> held = {};            ///< Per-seat balances.
-        std::array<Equipment, Capacity> saved = {};           ///< Individual equipment at the last checkpoint.
-        std::array<std::uint32_t, Capacity> savedOwners = {}; ///< Only the same participant may restore a saved kit.
-        std::array<std::uint32_t, Capacity> owners = {};      ///< Admitted participant identities.
-        std::array<FireCadence, Capacity> clocks = {};        ///< One recovery per seat across attack types.
-        std::uint64_t time = 0;                               ///< Pauses with the simulation.
-        bool running = false;                                 ///< Valid simulation clock and game state.
-        bool restoring = false;                               ///< Keep the server's checkpoint weapon selection through both native bonus branches.
-        protocol::Equipment applied;                          ///< Last receipt applied to the local native inventory.
-        std::uint8_t startLevel = 255;                        ///< Level that supplied the original mission kit.
-        bool retry = false;                                   ///< BLACK is resuming a checkpoint.
-        Equipment starting;                                   ///< Issued by the mission before anyone can collect supplies.
-        std::uint32_t host = 0;                               ///< Server incarnation.
-        std::uint32_t spawn = 0;                              ///< Advances at BLACK's respawn boundary, independent of streaming.
-        std::uint32_t issued = 0;                             ///< Last issue applied to these participants.
+        const WeaponLibrary& library; ///< Immutable authored shot and reload actions.
+        const RoomSettings& settings; ///< Server ammunition policy.
+
+        /// Equipment belongs to the player's membership. Seats hold non-owning
+        /// references while connected and never supply another player's loadout.
+        struct InventoryRecord
+        {
+            std::uint32_t Owner = 0;        ///< First admission for this record.
+            Equipment Held;                 ///< Exact live weapon and ammunition balances.
+            std::optional<Equipment> Saved; ///< This player's own checkpoint.
+            FireCadence Clock;              ///< Firing delays survive link loss.
+            Reload Loading;                 ///< Pending magazine or shell insertion.
+            bool Restored = false;          ///< Apply the personal issue if the guest has to load the map again.
+        };
+
+        std::array<InventoryRecord, Member::Limit> inventory = {}; ///< Stable storage for a mission.
+        std::array<InventoryRecord*, Capacity> active = {};        ///< Current routing to the backing records.
+        std::uint64_t time = 0;                                    ///< Pauses with the simulation.
+        bool running = false;                                      ///< Valid simulation clock and game state.
+        bool restoring = false;                                    ///< Keep the server's checkpoint weapon selection through both native bonus branches.
+        protocol::Equipment applied;                               ///< Last receipt applied to the local native inventory.
+        std::uint8_t startLevel = 255;                             ///< Level that supplied the original mission kit.
+        bool retry = false;                                        ///< BLACK is resuming a checkpoint.
+        Equipment starting;                                        ///< Issued by the mission before anyone can collect supplies.
+        std::uint32_t host = 0;                                    ///< Server incarnation.
+        std::uint32_t spawn = 0;                                   ///< Advances at BLACK's respawn boundary, independent of streaming.
+        std::uint32_t issued = 0;                                  ///< Last issue applied to these participants.
     };
 }

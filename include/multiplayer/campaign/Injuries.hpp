@@ -55,19 +55,20 @@ namespace multiplayer::campaign
         /// Coalesce simultaneous hits and retain the totals under backpressure.
         struct Patient
         {
-            Health Points = {};      ///< Current server balance.
-            std::uint32_t Owner = 0; ///< Participant identity.
-            float Damage = 0;        ///< Points since the last queued update.
-            bool Pending = false;    ///< A correction or hit is outstanding.
+            Health Points = {};           ///< Current server balance.
+            std::uint32_t Owner = 0;      ///< Persistent server record.
+            std::uint32_t Connection = 0; ///< Current route incarnation for private receipts.
+            float Damage = 0;             ///< Points since the last queued update.
+            bool Pending = false;         ///< A correction or hit is outstanding.
         };
 
-        API& network;                                ///< Current session.
-        Events& events;                              ///< Ordered campaign stream.
-        Armory& armory;                              ///< Equipment consumed on treatment.
-        Actors& actors;                              ///< Player representations in the simulation.
-        const Combat& combat;                        ///< Replay attribution.
-        std::array<Patient, Capacity> patients = {}; ///< No entry for the server anchor.
-        std::uint32_t server = 0;                    ///< Server identity at initialization.
-        std::uint8_t load = 0;                       ///< Attempt discriminator.
+        API& network;                                     ///< Current session.
+        Events& events;                                   ///< Ordered campaign stream.
+        Armory& armory;                                   ///< Equipment consumed on treatment.
+        Actors& actors;                                   ///< Player representations in the simulation.
+        const Combat& combat;                             ///< Replay attribution.
+        std::array<Patient, Member::Limit> patients = {}; ///< No entry for the server anchor.
+        std::uint32_t server = 0;                         ///< Server identity at initialization.
+        std::uint8_t load = 0;                            ///< Attempt discriminator.
     };
 }

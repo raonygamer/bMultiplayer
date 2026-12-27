@@ -22,6 +22,19 @@ namespace multiplayer
     using ViewFrame = std::array<Vector, 4>;            ///< Right, up, forward and world-space eye.
     using Bytes = std::span<const std::uint8_t>;        ///< Borrowed data for this call.
 
+    /// A server-owned record is independent of a network seat. Disconnected
+    /// participants yield their records first when the room's history fills.
+    struct Member
+    {
+        static constexpr std::size_t Limit = PlayerLimit * 8; ///< Active and recent players retained per room.
+        std::uint32_t ID = 0;                                 ///< First admission, changes on record reuse.
+        std::size_t Index = 0;                                ///< Private server index, never supplied on the wire.
+
+        /// @param other Another record in the same room.
+        /// @return Whether both identify the same admission history.
+        bool operator==(const Member& other) const = default;
+    };
+
     /// Local participation in a room.
     enum class Role : std::uint8_t
     {
@@ -244,6 +257,10 @@ namespace multiplayer
         /// @param slot Lobby position.
         /// @return Session identity for this route. Zero if absent. Route zero identifies the server.
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
+
+        /// @param slot Remote seat.
+        /// @return Server record for personal gameplay data across reconnects. Always empty on guests.
+        virtual Member GetMember(std::uint8_t slot) const noexcept = 0;
 
         /// @param slot Remote seat.
         /// @return Current server placement serial, zero before the host selects a spawn or on a guest.

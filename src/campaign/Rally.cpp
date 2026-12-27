@@ -70,7 +70,7 @@ namespace multiplayer::campaign
             if (slot != seat && other && other->Ready && !other->Joining && !other->Down && other->Level == world.Level && Distance(other->Feet, target) < .64f)
                 return false;
         }
-        if (Trace(world, At(reference, .7f), At(target, .7f)) || Trace(world, At(target, .1f), At(target, 1.8f)))
+        if ((Distance(reference, target) > .0001f && Trace(world, At(reference, .7f), At(target, .7f))) || Trace(world, At(target, .1f), At(target, 1.8f)))
             return false;
         for (int axis : { 0, 2 })
         {
@@ -81,6 +81,30 @@ namespace multiplayer::campaign
                 return false;
         }
         return true;
+    }
+
+    bool Rally::Prepare()
+    {
+        if (!arguments)
+        {
+            allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
+            if (!allocation)
+                return false;
+            arguments = GPointer<Arguments>((allocation.GetAddress() + 15) & ~15u);
+            *arguments = {};
+        }
+
+        return true;
+    }
+
+    std::optional<Vector> Rally::Reenter(World& world, std::uint8_t seat, const Vector& feet)
+    {
+        if (world.Transition || network.GetRoom().Mode != Role::Host || !Prepare())
+            return {};
+        auto target = feet;
+        if (!Clear(world, feet, target, seat))
+            return {};
+        return target;
     }
 
     bool Rally::Place(World& world, const Player& helper)
@@ -100,15 +124,8 @@ namespace multiplayer::campaign
             return std::abs(value) < 32768.f;
         }))
             return {};
-        if (!arguments)
-        {
-            allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
-            if (!allocation)
-                return {};
-            arguments = GPointer<Arguments>((allocation.GetAddress() + 15) & ~15u);
-            *arguments = {};
-        }
-
+        if (!Prepare())
+            return {};
         Vector target = {};
         bool found = false;
         if (&helper == network.GetPlayer(0))

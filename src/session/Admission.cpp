@@ -97,6 +97,8 @@ namespace multiplayer::session
         registration.Reset();
         room = {};
         Reset();
+        resume = {};
+        history = {};
     }
 
     void Session::UpdateContext()
@@ -180,6 +182,13 @@ namespace multiplayer::session
                 return;
             room.Error = installation.Compare(other, mismatch);
             matched = room.Error == JoinError::None;
+            if (matched)
+            {
+                Enter request;
+                request.Resume = resume;
+                if (!peer.Send(request, net::Transport::TCP))
+                    registration.Close();
+            }
             return;
         }
         const auto found = std::ranges::find_if(pending, [&](const Candidate& entry)
@@ -190,8 +199,56 @@ namespace multiplayer::session
             return;
         found->Answered = true;
         std::string detail;
-        if (!peer.Send(installation, net::Transport::TCP) || installation.Compare(other, detail) != JoinError::None)
+        found->Compatible = peer.Send(installation, net::Transport::TCP).has_value() && installation.Compare(other, detail) == JoinError::None;
+    }
+
+    Member Session::Enroll(const ResumeKey& key, std::uint32_t occupant)
+    {
+        std::size_t oldest = history.size();
+        for (std::size_t i = 0; i < history.size(); ++i)
+        {
+            auto& entry = history[i];
+            if (entry.ID && entry.Key == key)
+            {
+                if (entry.Present)
+                    return {};
+                entry.Present = true;
+                return { entry.ID, i };
+            }
+            if (entry.Present)
+                continue;
+            if (oldest == history.size() || (history[oldest].ID && (!entry.ID || entry.Last < history[oldest].Last)))
+                oldest = i;
+        }
+        if (oldest == history.size())
+            return {};
+        // LAN continuity only. This identifier never carries OP or administrative rights.
+        std::random_device source;
+        ResumeKey fresh;
+        do
+        {
+            for (auto& word : fresh)
+                word = source();
+        }
+        while (fresh == ResumeKey{} || std::ranges::any_of(history, [&](const Resident& entry)
+        {
+            return entry.Key == fresh;
+        }));
+        history[oldest] = { fresh, occupant, now, true };
+        return { occupant, oldest };
+    }
+
+    void Session::Admit(const Enter& request, const net::Connection& peer)
+    {
+        if (room.Mode != Role::Host)
             return;
+        const auto found = std::ranges::find_if(pending, [&](const Candidate& entry)
+        {
+            return entry.Peer && entry.Peer->GetID() == peer.GetID();
+        });
+        if (found == pending.end() || !found->Compatible)
+            return;
+        found->Compatible = false;
         Assignment assignment;
         assignment.Server = incarnation;
         assignment.Dedicated = room.Dedicated;
@@ -203,10 +260,21 @@ namespace multiplayer::session
             do
                 ++nextParticipant;
             while (!nextParticipant || nextParticipant == incarnation);
-            assignment.Participant = nextParticipant;
-            if (!peer.Send(assignment, net::Transport::TCP))
+            const auto record = Enroll(request.Resume, nextParticipant);
+            if (!record.ID)
+            {
+                registration.Disconnect(peer);
                 return;
+            }
+            assignment.Participant = nextParticipant;
+            assignment.Resume = history[record.Index].Key;
+            if (!peer.Send(assignment, net::Transport::TCP))
+            {
+                history[record.Index].Present = false;
+                return;
+            }
             *found = {};
+            peers[slot].Record = record;
             peers[slot].ID = assignment.Participant;
             peers[slot].Link = peer;
             peers[slot].Heard = now;
@@ -231,6 +299,7 @@ namespace multiplayer::session
             room.Error = JoinError::Full;
             return;
         }
+        resume = assignment.Resume;
         room.Dedicated = assignment.Dedicated;
         room.Local = assignment.Slot;
         room.Members = (room.Dedicated ? 0 : 1) | (1 << room.Local);

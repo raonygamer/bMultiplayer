@@ -56,6 +56,11 @@ namespace multiplayer::session
             if (!peer.IsLocal() && via == net::Transport::TCP)
                 Check(other, peer);
         })) ||
+            !keep(listener.Register<Enter>(owner, [this](const Enter& request, const net::Connection& peer, net::Transport via)
+        {
+            if (!peer.IsLocal() && via == net::Transport::TCP)
+                Admit(request, peer);
+        })) ||
             !keep(listener.Register<Assignment>(owner, [this](const Assignment& assignment, const net::Connection& peer, net::Transport via)
         {
             if (!peer.IsLocal() && via == net::Transport::TCP)

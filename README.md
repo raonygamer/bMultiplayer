@@ -181,6 +181,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `magazines` | Compare six guest reloads against the dedicated server, including individual shells and both launcher actions. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
+| `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
@@ -203,6 +204,8 @@ The server tests each player's swept path against the resident script volumes us
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
 BLACK issues the mission’s starting equipment before any pickups. The server tracks ammunition in each magazine, separate reserves, suppressors and kits for each participant. Reload timing comes from the disc’s animation markers. Shotguns insert individual shells and launchers can reload during the firing action. The server sends each player private confirmations and restores their own equipment at a checkpoint. A late arrival starts with the mission issue.
+
+Automatic reconnects keep a private room record. An interrupted player can recover equipment and health on a different seat. A safe previous location takes precedence over a new squad landing in the same unit. A new connection never inherits an operator grant. The server retains up to 64 active and recent records and reuses the oldest disconnected entry first. On trusted LAN the reconnect label is visible on the network.
 
 The server checks launcher type, reserves, launch position and cadence. The M16A2 consumes its own secondary reserve. Each tagged projectile carries the assigned participant ID and a sequence number. Enemy launches on a dedicated server use the simulation route. Guests can damage permanent scenery through the shots the host accepts. Only the server publishes changes to those placements.
 

@@ -53,11 +53,23 @@ namespace multiplayer::campaign
         /// @param enabled World is accepting movement and weapon input.
         void Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled);
 
-        session::Session& network;                         ///< Server inputs and observations.
-        const Actors& actors;                              ///< Bodies owned by the mission.
-        Armory& supplies;                                  ///< Inventory authority.
-        Travel& travel;                                    ///< Squad gates that may already be active at a new landing.
-        Life& life;                                        ///< Landing policy shared with the host player.
-        std::array<Controller, Capacity> controllers = {}; ///< Controls and pending landings by server route.
+        /// Server-only landing history. Never derived from a guest's prediction.
+        struct Departure
+        {
+            Vector Feet = {};           ///< Last simulated position.
+            float Yaw = 0;              ///< Last accepted heading.
+            std::uint32_t MemberID = 0; ///< First admission for the player.
+            std::uint8_t Unit = 0;      ///< Old units cannot be reentered.
+        };
+
+        std::array<Departure, Member::Limit> departures = {}; ///< Current mission only.
+        std::uint32_t authority = 0;                          ///< Hosting incarnation.
+        std::uint8_t load = 0;                                ///< Host attempt generation.
+        session::Session& network;                            ///< Server inputs and observations.
+        const Actors& actors;                                 ///< Bodies owned by the mission.
+        Armory& supplies;                                     ///< Inventory authority.
+        Travel& travel;                                       ///< Squad gates that may already be active at a new landing.
+        Life& life;                                           ///< Landing policy shared with the host player.
+        std::array<Controller, Capacity> controllers = {};    ///< Controls and pending landings by server route.
     };
 }

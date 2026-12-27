@@ -77,16 +77,17 @@ namespace multiplayer::campaign
         {
             for (std::uint8_t i = 1; i < room.RouteLimit(); ++i)
             {
-                if (!owners[i] || owners[i] != network.GetParticipant(i))
+                const auto* owner = active[i];
+                if (!owner || owner->Owner != network.GetMember(i).ID)
                     continue;
-                auto record = held[i].Report();
-                if (retry && savedOwners[i] == owners[i])
+                auto record = owner->Held.Report();
+                if (owner->Restored)
                     record.Flags |= protocol::Equipment::Restored;
-                if (reloads[i].Active())
+                if (owner->Loading.Active())
                     record.Flags |= protocol::Equipment::Reloading;
                 network.PublishEquipment(i, record);
-                if (savedOwners[i] == owners[i])
-                    network.PublishEquipment(i, saved[i].Report(), true);
+                if (owner->Saved)
+                    network.PublishEquipment(i, owner->Saved->Report(), true);
             }
             return;
         }

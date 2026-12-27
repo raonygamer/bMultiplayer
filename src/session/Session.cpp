@@ -47,6 +47,12 @@ namespace multiplayer::session
 
     void Session::Clear(std::uint8_t index) noexcept
     {
+        const auto record = peers[index].Record;
+        if (record.ID && history[record.Index].ID == record.ID)
+        {
+            history[record.Index].Present = false;
+            history[record.Index].Last = now;
+        }
         room.Members &= ~(1u << index);
         peers[index] = {};
         traffic[index].Reset();
@@ -97,6 +103,11 @@ namespace multiplayer::session
     std::uint32_t Session::GetParticipant(std::uint8_t slot) const noexcept
     {
         return slot < Capacity ? peers[slot].ID : 0;
+    }
+
+    Member Session::GetMember(std::uint8_t slot) const noexcept
+    {
+        return room.Mode == Role::Host && slot < Capacity ? peers[slot].Record : Member{};
     }
 
     const Player* Session::GetSample(std::uint8_t slot) const noexcept

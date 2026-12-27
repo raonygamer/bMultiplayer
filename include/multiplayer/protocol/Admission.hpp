@@ -8,7 +8,7 @@
 
 namespace multiplayer::protocol
 {
-    inline constexpr std::uint16_t CampaignVersion = 35; ///< Gameplay wire version, independent of admission.
+    inline constexpr std::uint16_t CampaignVersion = 36; ///< Gameplay wire version, independent of admission.
 
     /// Identity of a running package, independent of the OS and install location.
     struct Package
@@ -47,11 +47,29 @@ namespace multiplayer::protocol
         bool WritePayload(Writer& writer) const override;
     };
 
+    /// Opaque label sent only over the room's private control stream. Grants no privileges.
+    using ResumeKey = std::array<std::uint32_t, 4>;
+
+    /// Sent after both ends have compared exact builds and loaded packages.
+    struct MULTIPLAYER_API Enter final : foundry::network::PacketOf<Enter, CampaignVersion>
+    {
+        static constexpr std::string_view Name = "multiplayer:enter"; ///< Private admission request.
+        ResumeKey Resume = {};                                        ///< Empty for the first connection.
+
+        /// @param reader Admission stream.
+        /// @return Whether all fields were present.
+        bool ReadPayload(Reader& reader) override;
+        /// @param writer Bounded admission stream.
+        /// @return Whether all fields fit.
+        bool WritePayload(Writer& writer) const override;
+    };
+
     /// Server decision, valid only on the current dual-protocol connection.
     struct MULTIPLAYER_API Assignment final : foundry::network::PacketOf<Assignment>
     {
         static constexpr std::string_view Name = "multiplayer:assignment"; ///< Private reply to the joining client.
         std::uint32_t Server = 0;                                          ///< Server incarnation.
+        ResumeKey Resume = {};                                             ///< Host-issued continuity label for automatic reconnects.
         std::uint32_t Participant = 0;                                     ///< Server-assigned occupant identity.
         std::uint8_t Slot = Unassigned;                                    ///< Unassigned when the server is full.
         bool Dedicated = false;                                            ///< Server has no local player.

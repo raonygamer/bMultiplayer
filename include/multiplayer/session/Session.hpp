@@ -56,6 +56,8 @@ namespace multiplayer::session
         std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetParticipant
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
+        /// @copydoc API::GetMember
+        Member GetMember(std::uint8_t slot) const noexcept override;
         /// @copydoc API::Incapacitate
         void Incapacitate(std::uint8_t slot) noexcept override;
         /// @copydoc API::AllowRevival
@@ -184,6 +186,7 @@ namespace multiplayer::session
         /// One occupied room slot.
         struct Participant
         {
+            Member Record;                                                                 ///< Server-selected gameplay identity, separate from connection privileges.
             std::optional<net::Connection> Link;                                           ///< Only for a direct connection.
             std::uint64_t Window = 0;                                                      ///< Packet accounting interval.
             unsigned Frames = 0;                                                           ///< Accepted packets in this interval.
@@ -234,12 +237,22 @@ namespace multiplayer::session
             std::uint64_t Seen = 0; ///< Last reply on the selected interface.
         };
 
+        /// Only active network seats can carry permissions. History carries none.
+        struct Resident
+        {
+            protocol::ResumeKey Key = {}; ///< Private continuity label.
+            std::uint32_t ID = 0;         ///< First admission, not a transport route.
+            std::uint64_t Last = 0;       ///< Last disconnect on the simulation clock.
+            bool Present = false;         ///< Never recycle a live entry.
+        };
+
         /// One dual-protocol connection awaiting a bounded compatibility exchange.
         struct Candidate
         {
             std::optional<net::Connection> Peer; ///< Empty for a free entry.
             std::uint64_t Deadline = 0;          ///< Never refreshed by malformed messages.
-            bool Answered = false;               ///< At most one inventory response per attempt.
+            bool Answered = false;               ///< Installation list already received.
+            bool Compatible = false;             ///< Passed the full comparison.
         };
 
         /// @param mode Requested role.
@@ -254,6 +267,13 @@ namespace multiplayer::session
         /// @param other Remote installation.
         /// @param peer Transport source.
         void Check(const protocol::Compatibility& other, const net::Connection& peer);
+        /// @param request Continuity label of a compatible peer.
+        /// @param peer Physical connection used for both admission messages.
+        void Admit(const protocol::Enter& request, const net::Connection& peer);
+        /// @param key Previously issued continuity label, empty on first join.
+        /// @param occupant Fresh connection ID.
+        /// @return Record for this player or an empty handle when already connected.
+        Member Enroll(const protocol::ResumeKey& key, std::uint32_t occupant);
         /// @param assignment New server-issued identity.
         /// @param peer Transport source.
         void Assign(const protocol::Assignment& assignment, const net::Connection& peer);
@@ -316,23 +336,25 @@ namespace multiplayer::session
         /// @return Reserved slot or null for a non-campaign channel.
         Value* Find(std::uint32_t channel) noexcept;
 
-        std::array<Offer, 32> offers = {};            ///< Deduplicated LAN responses.
-        std::array<Advertisement, 32> sources = {};   ///< Discovery metadata in offer order.
-        std::size_t offerCount = 0;                   ///< Occupied entries.
-        net::NetworkContextRegistry& registry;        ///< Owned by the runtime.
-        const foundry::ModIdentity& owner;            ///< Loader identity.
-        net::NetworkRegistration registration;        ///< Lifetime of the current campaign context.
-        std::vector<net::Subscription> subscriptions; ///< Removed before closing the context.
-        std::unique_ptr<net::ServerBrowser> browser;  ///< Present only while searching.
-        net::Endpoint server;                         ///< Server to contact or discover.
-        protocol::Compatibility installation;         ///< Validated at both endpoints.
-        std::array<Candidate, 16> pending = {};       ///< Includes rejected connections waiting for shutdown.
-        std::string mismatch;                         ///< First package that differs.
-        std::uint64_t attempted = 0;                  ///< Start of admission retries.
-        std::uint64_t retry = 0;                      ///< Earliest permitted reconnect.
-        bool matched = false;                         ///< Local compatibility check completed.
-        bool contextDirty = false;                    ///< Refresh metadata outside network callbacks.
-        std::uint32_t nextParticipant = 0;            ///< Per-room occupant ID allocator.
+        std::array<Offer, 32> offers = {};                ///< Deduplicated LAN responses.
+        std::array<Advertisement, 32> sources = {};       ///< Discovery metadata in offer order.
+        std::size_t offerCount = 0;                       ///< Occupied entries.
+        net::NetworkContextRegistry& registry;            ///< Owned by the runtime.
+        const foundry::ModIdentity& owner;                ///< Loader identity.
+        net::NetworkRegistration registration;            ///< Lifetime of the current campaign context.
+        std::vector<net::Subscription> subscriptions;     ///< Removed before closing the context.
+        std::unique_ptr<net::ServerBrowser> browser;      ///< Present only while searching.
+        net::Endpoint server;                             ///< Server to contact or discover.
+        protocol::Compatibility installation;             ///< Validated at both endpoints.
+        std::array<Resident, Member::Limit> history = {}; ///< Private room records.
+        protocol::ResumeKey resume = {};                  ///< Guest label held across automatic reconnect only.
+        std::array<Candidate, 16> pending = {};           ///< Includes rejected connections waiting for shutdown.
+        std::string mismatch;                             ///< First package that differs.
+        std::uint64_t attempted = 0;                      ///< Start of admission retries.
+        std::uint64_t retry = 0;                          ///< Earliest permitted reconnect.
+        bool matched = false;                             ///< Local compatibility check completed.
+        bool contextDirty = false;                        ///< Refresh metadata outside network callbacks.
+        std::uint32_t nextParticipant = 0;                ///< Per-room occupant ID allocator.
         /// @param slot Admitted guest.
         void SendAdministration(std::uint8_t slot);
         /// @param header Verified participant route.

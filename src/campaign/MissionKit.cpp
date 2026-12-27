@@ -60,15 +60,9 @@ namespace multiplayer::campaign
             if (!world || !host || host != network.GetParticipant(0) || network.GetRoom().Mode != Role::Host ||
                 loadout.Get() != &world->Local.Checkpoint || issued != spawn)
                 return;
-            for (std::uint8_t i = 1; i < Capacity; ++i)
-            {
-                savedOwners[i] = 0;
-                if (owners[i] && network.GetParticipant(i) == owners[i])
-                {
-                    savedOwners[i] = owners[i];
-                    saved[i] = held[i];
-                }
-            }
+            for (auto& record : inventory)
+                if (record.Owner)
+                    record.Saved = record.Held;
         });
         hooks.HookInstruction(Respawn.Address, [this, &network](InstructionContext& cpu)
         {

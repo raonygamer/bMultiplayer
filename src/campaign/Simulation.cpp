@@ -20,6 +20,14 @@ namespace multiplayer::campaign
 
     bool Simulation::Spawn(black::World& world, std::uint8_t slot, std::uint8_t helper)
     {
+        if (helper == Unassigned && network.NeedsSpawn(slot))
+        {
+            const auto record = network.GetMember(slot);
+            const auto& prior = departures[record.Index];
+            if (record.ID && record.ID == prior.MemberID && prior.Unit == world.Unit)
+                if (const auto point = life.Landings().Reenter(world, slot, prior.Feet))
+                    return network.Deploy(slot, *point, prior.Yaw);
+        }
         bool occupied = false;
         for (std::uint8_t i = 0; i < Capacity; ++i)
         {
@@ -149,6 +157,12 @@ namespace multiplayer::campaign
                 state.Regroup.Cancel();
             return;
         }
+        if (authority != network.GetParticipant(0) || load != local.Load)
+        {
+            departures = {};
+            authority = network.GetParticipant(0);
+            load = local.Load;
+        }
         if (!room.Dedicated)
             life.Landings().Observe(local);
         for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
@@ -191,7 +205,12 @@ namespace multiplayer::campaign
             if (local.Playing)
                 Settle(*world, slot, *player, now);
             if (!player->Down && network.GetPlacement(slot))
+            {
                 Drive(slot, *player, actors.Simulated(slot), local.Playing);
+                const auto member = network.GetMember(slot);
+                if (member.ID && !player->Joining)
+                    departures[member.Index] = { player->Feet, player->Yaw, member.ID, player->Unit };
+            }
         }
     }
 }

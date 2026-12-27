@@ -1403,12 +1403,17 @@ namespace
         Exchange(*host, *first, 550);
         REQUIRE(client.Request({ Decision::Lobby }));
         Exchange(*host, *first, 600);
+        const auto occupant = server.GetMember(1);
+        REQUIRE(occupant.ID && !client.GetMember(1).ID);
+        REQUIRE(!server.GetMember(Capacity).ID);
         client.Stop();
         Exchange(*host, *first, 650);
+        REQUIRE(!server.GetMember(1).ID);
         REQUIRE(!server.IsOperator(1) && !server.TakeOrder());
         REQUIRE(client.Start(Role::Guest, Loopback, port, "One"));
         Exchange(*host, *first, 700);
         REQUIRE(client.GetRoom().Local == 1 && !client.GetRoom().Control.Operator && !server.IsOperator(1));
+        REQUIRE(server.GetMember(1).ID && server.GetMember(1) != occupant);
     }
 
     /// A forged route, replayed recipient or server-only frame cannot replace another player's sample.
@@ -2008,6 +2013,8 @@ namespace
         // Only the host can still send. Even a fresh state immediately before
         // expiry must not cost a second timeout on the guest.
         const auto previousID = first->Campaign.GetParticipant(1);
+        const auto member = host->Campaign.GetMember(1);
+        REQUIRE(member.ID && !first->Campaign.GetMember(1).ID);
         Tick(*host, now + 14900, pose);
         Tick(*host, now + 15100, pose);
         REQUIRE(host->Campaign.GetRoom().Members == 1);
@@ -2017,6 +2024,7 @@ namespace
         Exchange(*host, *first, now + 15700);
         REQUIRE(first->Campaign.GetRoom().Local == 1 && host->Campaign.GetRoom().Members == 3);
         REQUIRE(first->Campaign.GetParticipant(1) != previousID && host->Campaign.GetParticipant(1) == first->Campaign.GetParticipant(1));
+        REQUIRE(host->Campaign.GetMember(1) == member);
         now += 15700;
         advance();
         Tick(*first, now + 1, pose); // Read the last host datagram before simulating silence.

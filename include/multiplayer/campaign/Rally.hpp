@@ -35,6 +35,12 @@ namespace multiplayer::campaign
         /// @return Safe feet and heading towards the helper in degrees, empty while the destination is blocked or streaming.
         std::optional<black::Vector4> Landing(black::World& world, const Player& helper, std::uint8_t seat);
 
+        /// @param world Loaded collision scene.
+        /// @param seat Returning player, excluded from occupancy tests.
+        /// @param feet Last position resolved by the server.
+        /// @return The same landing adjusted to the floor, or no value if it is obstructed.
+        std::optional<Vector> Reenter(black::World& world, std::uint8_t seat, const Vector& feet);
+
         /// @param world Loaded world after restoring control.
         /// @param helper Teammate being joined.
         /// @param start Position returned by Landing during the same update.
@@ -44,6 +50,9 @@ namespace multiplayer::campaign
         void Reset() noexcept;
 
     private:
+        /// @return Whether collision queries can use the reusable title argument block.
+        bool Prepare();
+
         /// Reused title arguments for the aligned collision and placement routines.
         struct Arguments
         {

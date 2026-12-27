@@ -97,15 +97,42 @@ namespace multiplayer::protocol
         return true;
     }
 
+    bool Enter::ReadPayload(Reader& reader)
+    {
+        for (auto& word : Resume)
+            if (!reader.Read(word))
+                return false;
+        return true;
+    }
+
+    bool Enter::WritePayload(Writer& writer) const
+    {
+        for (const auto word : Resume)
+            if (!writer.Write(word))
+                return false;
+        return true;
+    }
+
     bool Assignment::ReadPayload(Reader& reader)
     {
-        return reader.Read(Server) && Server && reader.Read(Participant) && reader.Read(Slot) && reader.Read(Dedicated) &&
-               (Participant ? Slot > 0 && Slot < PlayerLimit + unsigned(Dedicated) && Participant != Server : Slot == Unassigned);
+        if (!reader.Read(Server) || !Server || !reader.Read(Participant) || !reader.Read(Slot) || !reader.Read(Dedicated))
+            return false;
+        for (auto& word : Resume)
+            if (!reader.Read(word))
+                return false;
+        if (!Participant)
+            return Slot == Unassigned && Resume == ResumeKey{};
+        return Slot > 0 && Slot < PlayerLimit + unsigned(Dedicated) && Participant != Server && Resume != ResumeKey{};
     }
 
     bool Assignment::WritePayload(Writer& writer) const
     {
-        return writer.Write(Server) && writer.Write(Participant) && writer.Write(Slot) && writer.Write(Dedicated);
+        if (!writer.Write(Server) || !writer.Write(Participant) || !writer.Write(Slot) || !writer.Write(Dedicated))
+            return false;
+        for (const auto word : Resume)
+            if (!writer.Write(word))
+                return false;
+        return true;
     }
 
     bool Listing::ReadPayload(Reader& reader)

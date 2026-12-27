@@ -110,9 +110,12 @@ namespace multiplayer::campaign
         if (!server || !slot || slot >= Capacity || server != network.GetParticipant(0))
             return;
         const auto* player = network.GetPlayer(slot);
-        if (!player || player->Down || !player->Ready || player->Joining || patients[slot].Owner != network.GetParticipant(slot))
+        const auto member = network.GetMember(slot);
+        if (!player || player->Down || !player->Ready || player->Joining || !member.ID)
             return;
-        auto& victim = patients[slot];
+        auto& victim = patients[member.Index];
+        if (victim.Owner != member.ID || victim.Connection != network.GetParticipant(slot))
+            return;
         if (!victim.Points.Hurt(power))
             return;
         victim.Damage = std::min(1200.f, victim.Damage + power);
@@ -134,14 +137,23 @@ namespace multiplayer::campaign
             return;
         for (std::uint8_t slot = 1; slot < Capacity; ++slot)
         {
-            auto& patient = patients[slot];
-            const auto id = network.GetParticipant(slot);
-            if (patient.Owner != id)
-                patient = { .Owner = id };
+            const auto member = network.GetMember(slot);
             const auto* peer = network.GetPlayer(slot);
-            if (!peer || !peer->Ready || peer->Joining || peer->Level != local.Level)
+            if (!member.ID || !peer || !peer->Ready || peer->Joining || peer->Level != local.Level || !network.GetPlacement(slot))
                 continue;
-            patient.Points.Observe(id, local.Difficulty, peer->Down);
+            auto& patient = patients[member.Index];
+            const auto id = network.GetParticipant(slot);
+            if (patient.Owner != member.ID)
+                patient = { .Owner = member.ID, .Connection = id };
+            else if (patient.Connection != id)
+            {
+                // Reconnecting does not heal a wound or grant a revival.
+                patient.Connection = id;
+                patient.Pending = true;
+                if (!patient.Points.Remaining())
+                    network.Incapacitate(slot);
+            }
+            patient.Points.Observe(member.ID, local.Difficulty, peer->Down);
             if (network.TakeAction(slot, protocol::Action::Treat))
             {
                 if (patient.Points.Injured() && armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
@@ -156,9 +168,9 @@ namespace multiplayer::campaign
 
     void Injuries::Flush(std::uint8_t slot)
     {
-        auto& patient = patients[slot];
+        auto& patient = patients[network.GetMember(slot).Index];
         Event event(Operation::Wound);
-        protocol::Write(event.Data, 10, patient.Owner);
+        protocol::Write(event.Data, 10, patient.Connection);
         protocol::Write(event.Data, 14, patient.Points.Remaining());
         protocol::Write(event.Data, 18, patient.Damage);
         if (events.SendTo(slot, event))
@@ -170,14 +182,21 @@ namespace multiplayer::campaign
 
     bool Injuries::Injured(std::uint8_t slot) const noexcept
     {
-        return server && slot && slot < Capacity && patients[slot].Owner == network.GetParticipant(slot) && patients[slot].Points.Injured();
+        const auto member = network.GetMember(slot);
+        if (!server || !member.ID)
+            return false;
+        const auto& patient = patients[member.Index];
+        return patient.Owner == member.ID && patient.Connection == network.GetParticipant(slot) && patient.Points.Injured();
     }
 
     bool Injuries::FirstAid(std::uint8_t slot)
     {
-        if (!Injured(slot) || !patients[slot].Points.Treat(true))
+        if (!Injured(slot))
             return false;
-        patients[slot].Pending = true;
+        auto& patient = patients[network.GetMember(slot).Index];
+        if (!patient.Points.Treat(true))
+            return false;
+        patient.Pending = true;
         return true;
     }
 
