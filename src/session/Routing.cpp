@@ -28,6 +28,7 @@ namespace multiplayer::session
         case Kind::Arms:
             if (replication.SeenArms && !IsNewer(header.Sequence, replication.ArmSerial))
                 return;
+            peer.ArmsChanged = room.Mode == Role::Host;
             replication.ArmSerial = header.Sequence;
             replication.SeenArms = replication.HaveArms = true;
             std::copy(body.begin(), body.end(), replication.IncomingArms.begin());
@@ -52,6 +53,7 @@ namespace multiplayer::session
                 if (path.End - path.First > path.Points.size())
                     ++path.First;
             }
+            peer.PoseChanged = room.Mode == Role::Host;
             peer.Sample = true;
             peer.Serial = header.Sequence;
             peer.Sampled = now;
@@ -210,7 +212,9 @@ namespace multiplayer::session
             return;
 
         for (std::uint8_t i = 0; i < Capacity; ++i)
-            if (room.Local != i && peers[i].ID)
+            if (room.Local != i && peers[i].Link)
                 Flush(i);
+        if (room.Mode == Role::Host)
+            ReplicatePeers();
     }
 }

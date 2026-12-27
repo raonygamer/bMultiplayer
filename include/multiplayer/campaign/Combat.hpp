@@ -86,6 +86,7 @@ namespace multiplayer::campaign
         struct Shooter
         {
             foundry::GPointer<Replay> Block = {}; ///< Lazily allocated once for this slot.
+            FireCadence Cadence;                  ///< Uses the server clock even across weapon changes.
             Binding Voice = {};                   ///< Current partner weapon binding.
             std::uint32_t Participant = 0;        ///< Session identity or zero when vacant.
             std::uint8_t Load = 0;                ///< Shooter's mission epoch.
@@ -104,14 +105,18 @@ namespace multiplayer::campaign
         /// @param slot Originating member.
         /// @param world Live native world.
         void Step(std::uint8_t slot, black::World& world);
-        /// Forwards the current pull to members of this level.
-        void Send();
+        /// @param shot Captured trigger pull or server-accepted replay.
+        void Send(Shot& shot);
+        /// @param local Current simulation sample.
+        /// @param world Resident campaign world.
+        /// @param room Admitted participants.
+        void Receive(const Player& local, black::World& world, const Room& room);
 
         API& network;                                ///< Borrowed title-thread session.
         Actors& actors;                              ///< Native body ownership.
         std::array<Shooter, Capacity> shooters = {}; ///< Reusable state for remote shooters.
         Shot pending{};                              ///< Pellets captured during a local fire call.
-        std::uint32_t clock = 0;                     ///< Timestamp of the current frame.
+        std::uint64_t clock = 0;                     ///< Timestamp of the current frame.
         std::uint8_t load = 0;                       ///< Local mission epoch.
         std::uint8_t source = Unassigned;            ///< Shooter while stepping a remote projectile.
         bool enabled = false;                        ///< Active only with other peers in a mission.

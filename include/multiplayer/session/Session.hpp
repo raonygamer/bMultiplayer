@@ -82,6 +82,8 @@ namespace multiplayer::session
             std::uint64_t Sampled = 0;           ///< Arrival of last pose.
             Path Steps = {};                     ///< Positions still available to consumers.
             Player Pose = {};                    ///< Latest participant sample.
+            bool PoseChanged = false;            ///< Unpublished player sample accepted by the server.
+            bool ArmsChanged = false;            ///< Unpublished animation sample accepted by the server.
             bool Sample = false;                 ///< A state has arrived.
         };
 
@@ -144,6 +146,8 @@ namespace multiplayer::session
         /// @param size Prepared payload length.
         /// @return Whether the chosen transport accepted the frame.
         bool Transmit(std::uint8_t index, protocol::Kind type, std::size_t size);
+        /// Publishes accepted peer poses once per tick, without forwarding their private receipts.
+        void ReplicatePeers();
         /// @param from Physical connection.
         /// @param header Validated campaign route.
         /// @param body Typed packet contents.

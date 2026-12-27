@@ -2,6 +2,8 @@
 
 #include <utility>
 
+#include <utility>
+
 namespace multiplayer::session
 {
     using namespace protocol;
@@ -85,6 +87,33 @@ namespace multiplayer::session
         return SendFrame(*link, { type, route, incarnation, peers[index].ID, ++sequence }, Bytes(outgoing).first(size));
     }
 
+    void Session::ReplicatePeers()
+    {
+        for (std::uint8_t source = 1; source < Capacity; ++source)
+        {
+            auto& peer = peers[source];
+            if (!peer.PoseChanged && !peer.ArmsChanged)
+                continue;
+            const bool pose = std::exchange(peer.PoseChanged, false);
+            const bool arms = std::exchange(peer.ArmsChanged, false);
+            if (!GetPlayer(source))
+                continue;
+            if (pose)
+                EncodeState(outgoing, peer.Pose, {});
+            for (std::uint8_t target = 1; target < Capacity; ++target)
+            {
+                const auto& recipient = peers[target];
+                if (source == target || !recipient.Link)
+                    continue;
+                const auto route = static_cast<std::uint8_t>((target << 4) | source);
+                if (pose)
+                    SendFrame(*recipient.Link, { Kind::State, route, peer.ID, recipient.ID, ++sequence }, Bytes(outgoing).first(StateSize));
+                if (arms)
+                    SendFrame(*recipient.Link, { Kind::Arms, route, peer.ID, recipient.ID, ++sequence }, traffic[source].IncomingArms);
+            }
+        }
+    }
+
     void Session::Dispatch(const net::Connection& from, const Header& header, Bytes body)
     {
         const auto type = header.Type;
@@ -106,26 +135,13 @@ namespace multiplayer::session
                 sender.Window = now;
                 sender.Frames = 0;
             }
-            // Eight destinations at 30 Hz, allowing pose, arms and event batches plus jitter.
-            if (sender.Frames >= 1024)
+            // Guest traffic terminates on route zero. Allow several times the regular
+            // state and animation cadence for ordered bursts and network jitter.
+            if (target || sender.Frames >= 256)
                 return;
             ++sender.Frames;
-            if (target)
-            {
-                if (!peers[target].Link)
-                    return;
-                if (type == Kind::State)
-                {
-                    Player player;
-                    Receipts receipts;
-                    if (!DecodeState(body, player, receipts))
-                        return;
-                }
-                SendFrame(*peers[target].Link, header, body);
-                return;
-            }
         }
-        else if (target != room.Local)
+        else if (target != room.Local || (source && type != Kind::State && type != Kind::Arms))
             return;
         Apply(header, body);
     }

@@ -625,13 +625,23 @@ namespace
         shot.Level = 5;
         shot.Load = 2;
         shot.Target = 3;
-        shot.Revision = 1;
+        shooter.Weapon = 1;
+        campaign::FireCadence cadence;
+        REQUIRE(cadence.Accept(1000, .1f));
+        REQUIRE(cadence.Accept(1000, .1f));
+        REQUIRE(!cadence.Accept(1000, .1f));
+        REQUIRE(!cadence.Accept(1080, .1f));
+        REQUIRE(cadence.Accept(1100, .1f));
+        REQUIRE(!cadence.Accept(1100, std::numeric_limits<float>::quiet_NaN()));
         shot.Count = 1;
         shot.Range = 70;
         shot.Speed = 400;
         shot.Pellets[0] = { { 0, 1.5f, 0, 1 }, { 0, 0, 1, 0 } };
         REQUIRE(shot.Matches(60, shooter, receiver));
         REQUIRE(!shot.Matches(59, shooter, receiver));
+        shooter.Weapon = 2;
+        REQUIRE(!shot.Matches(60, shooter, receiver));
+        shooter.Weapon = 1;
         ++receiver.Load;
         REQUIRE(!shot.Matches(60, shooter, receiver));
         --receiver.Load;
@@ -1348,6 +1358,8 @@ namespace
         REQUIRE(sender->Send(message, Transport::UDP).has_value());
         message.Routing.Recipient = server;
         REQUIRE(sender->Send(message, Transport::TCP).has_value());
+        message.Routing = { Kind::State, 0x21, host->Campaign.GetParticipant(1), host->Campaign.GetParticipant(2), 503 };
+        REQUIRE(sender->Send(message, Transport::UDP).has_value());
         Frame<Kind::Value> value;
         value.Routing = { Kind::Value, 1, host->Campaign.GetParticipant(1), server, 502 };
         Write(body, 0, PauseChannel);
@@ -1359,7 +1371,9 @@ namespace
         {
             first->Service.Poll();
             host->Service.Poll();
+            second->Service.Poll();
         }
+        REQUIRE(second->Campaign.GetPlayer(1) && second->Campaign.GetPlayer(1)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetPlayer(1) && host->Campaign.GetPlayer(1)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetPlayer(2) && host->Campaign.GetPlayer(2)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetValue(PauseChannel).empty());
@@ -1521,9 +1535,10 @@ namespace
         REQUIRE(first->Campaign.Send(0, Stream::World, event));
         std::array<std::uint8_t, ArmsSize> arms{};
         REQUIRE(!first->Campaign.Send(2, Stream::Arms, Bytes(arms).subspan(1)));
-        REQUIRE(first->Campaign.Send(2, Stream::Arms, arms));
+        REQUIRE(!first->Campaign.Send(2, Stream::Arms, arms));
+        REQUIRE(!first->Campaign.Send(2, Stream::Shots, event));
         arms.back() = 79;
-        REQUIRE(first->Campaign.Send(2, Stream::Arms, arms));
+        REQUIRE(!first->Campaign.Send(2, Stream::Arms, arms));
         REQUIRE(first->Campaign.Send(0, Stream::Arms, arms));
         REQUIRE(host->Campaign.Send(1, Stream::Arms, arms));
         for (int i = 0; i < 12; ++i)

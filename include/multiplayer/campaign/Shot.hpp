@@ -14,10 +14,23 @@ namespace multiplayer::campaign
         std::array<float, 4> Direction; ///< Unit ray.
     };
 
-    /// BKCO trigger event without the reliable stream's serial.
+    /// Per-shooter server clock. Admit one delayed shot alongside the next scheduled shot.
+    class MULTIPLAYER_API FireCadence
+    {
+    public:
+        /// @param now Monotonic server time in milliseconds.
+        /// @param interval Seconds between shots from the server weapon database.
+        /// @return Whether this shot fits the available firing time.
+        bool Accept(std::uint64_t now, float interval) noexcept;
+
+    private:
+        double next = 0; ///< Earliest scheduled shot in milliseconds.
+    };
+
+    /// One trigger pull with its actor and both load generations.
     struct MULTIPLAYER_API Shot
     {
-        std::uint32_t Time;                ///< Sender's monotonic clock.
+        std::uint32_t Participant;         ///< Incarnation of the shooter.
         std::uint8_t Level;                ///< Mission resource.
         std::uint8_t Type;                 ///< Index checked against Name.
         std::uint8_t Flags;                ///< Suppressed and scoped.
@@ -28,7 +41,7 @@ namespace multiplayer::campaign
         std::uint8_t Mode;                 ///< Native launch flags.
         std::uint8_t Load;                 ///< Shooter epoch.
         std::uint8_t Target;               ///< Receiver epoch.
-        std::uint8_t Revision;             ///< Extension marker for load stamps.
+        std::uint8_t Shooter;              ///< Source seat verified by the authority.
         std::array<Pellet, 16> Pellets;    ///< One trigger pull.
 
         /// @param length Received byte count.
