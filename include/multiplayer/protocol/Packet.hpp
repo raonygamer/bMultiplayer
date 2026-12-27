@@ -45,6 +45,8 @@ namespace multiplayer::protocol
         Value,      ///< Host-owned channel.
         Arms,       ///< First-person pose.
         Correction, ///< Server's accepted position for an out-of-range movement sample.
+        Authority,  ///< Private operator grant and selected mission.
+        Order,      ///< Restricted action under the current grant.
         Count,      ///< Number of registered types.
     };
 
@@ -156,6 +158,8 @@ namespace multiplayer::protocol
             "multiplayer:value",
             "multiplayer:arms",
             "multiplayer:correction",
+            "multiplayer:authority",
+            "multiplayer:order",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 

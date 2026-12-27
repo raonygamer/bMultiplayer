@@ -47,6 +47,38 @@ namespace multiplayer
         Unanswered, ///< No recent admission reply.
     };
 
+    /// Only these mission decisions can be delegated to a remote operator.
+    enum class Decision : std::uint8_t
+    {
+        Start = 1, ///< Select a mission and difficulty in the lobby.
+        Retry,     ///< Continue at the current checkpoint.
+        Restart,   ///< Restart the current mission.
+        Lobby,     ///< Return everyone to the lobby.
+    };
+
+    /// A single request from an admitted operator.
+    struct Order
+    {
+        Decision Action = Decision::Start; ///< Mission decision.
+        std::uint8_t Level = 0;            ///< Disc resource for Start.
+        std::uint8_t Difficulty = 0;       ///< Difficulty for Start.
+    };
+
+    /// Dedicated controls visible to one player.
+    struct Administration
+    {
+        std::uint32_t Revision = 0;  ///< Current permission and mission generation, zero before handshake.
+        std::uint8_t Level = 0;      ///< Selected mission.
+        std::uint8_t Difficulty = 0; ///< Selected difficulty.
+        bool Operator = false;       ///< This connection holds a grant.
+        bool Playing = false;        ///< A mission is running.
+        bool Waiting = false;        ///< The squad has fallen and an operator must decide.
+
+        /// @param other Server status on the previous frame.
+        /// @return Whether the displayed controls still reflect the server.
+        bool operator==(const Administration& other) const noexcept = default;
+    };
+
     /// Latest confirmed membership.
     struct Room
     {
@@ -56,6 +88,7 @@ namespace multiplayer
         std::uint16_t Port = 0;            ///< Shared TCP and UDP port.
         bool Dedicated = false;            ///< Server runs without a local player.
         JoinError Error = JoinError::None; ///< Current guest admission issue.
+        Administration Control;            ///< Per-connection permissions published by a dedicated server.
 
         /// @return True only on a dedicated simulation process.
         constexpr bool IsDedicatedServer() const noexcept
@@ -153,6 +186,9 @@ namespace multiplayer
 
         /// @return Local role and current membership.
         virtual Room GetRoom() const noexcept = 0;
+        /// @param request Restricted mission action with optional selection.
+        /// @return Whether the local operator sent the request. The server validates it again.
+        virtual bool Request(const Order& request) = 0;
         /// @return First differing installation component, borrowed until the next update.
         virtual std::string_view GetMismatch() const noexcept = 0;
 

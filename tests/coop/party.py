@@ -212,6 +212,7 @@ class Client:
             command.append("--debug-write")
         with self.log.open("w") as log:
             self.server = subprocess.Popen(command, env=self.env, cwd=self.root,
+                                           stdin=subprocess.PIPE if dedicated else subprocess.DEVNULL,
                                            start_new_session=True, stdout=log, stderr=subprocess.STDOUT)
         self.wait(lambda: "error" not in self.call("status"), "start debugger", 30)
         if dedicated:
@@ -241,10 +242,18 @@ class Client:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(self.server.pid, signal.SIGKILL)
             self.server.wait(3)
+            if self.server.stdin:
+                self.server.stdin.close()
             self.server = None
         if self.runtime:
             self.runtime.cleanup()
         self.party.clients.remove(self)
+
+    def command(self, line):
+        """Write to a dedicated process through its real local operator console."""
+        assert self.server.stdin and "\n" not in line
+        self.server.stdin.write((line + "\n").encode("ascii"))
+        self.server.stdin.flush()
 
     def lines(self):
         return self.log.read_text(errors="replace")

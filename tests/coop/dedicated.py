@@ -4,13 +4,14 @@ import math
 import time
 
 from link import body
+from lobby import press
 from progression import final_counts, save, skip_ending
 from travel import activate, enter, settled, wait_at_door
 
 
 def dedicated(party):
     """Start on the first guest, run one- and two-person replication and recover a wipe."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3, "difficulty": 1})
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3, "difficulty": 1})
     server.logged("multiplayer: dedicated 127.")
     waiting = server.probe("lobby")
     assert waiting["slot"] == 15 and not waiting["members"] and not waiting["callsigns"], waiting
@@ -51,20 +52,95 @@ def dedicated(party):
         client.wait(lambda: settled(client, 2), "advance only when both humans reach the gate", 25)
         assert body(client, 0) == 0
     print("Dedicated campaign held the first guest and advanced both together to unit 2", flush=True)
+    activate(first, second, 2)
+    wait_at_door(first, second, 2)
+    enter(second, 2, 3)
+    for client in (server, first, second):
+        client.wait(lambda: settled(client, 3), "move beyond the checkpoint", 25)
+    late = party.add("Late")
+    late.join()
+    late.wait(lambda: late.probe().get("control") and late.probe()["unit"] == 3, "join beyond the checkpoint", 25)
+    late.probe("down")
     first.probe("down")
     time.sleep(.5)
     assert not server.probe().get("failed")
     second.probe("down")
     server.wait(lambda: server.lines().count("multiplayer: dedicated mission") == 2, "restart after a squad wipe", 15)
-    for client in (first, second):
+    for client in (first, second, late):
         client.wait(lambda: client.lines().count("multiplayer: restored ") == 2 and client.probe().get("control"),
                     "join the new load exactly once", 60)
-    print("Both players followed one automatic squad retry", flush=True)
+    for client in (server, first, second, late):
+        assert client.probe()["unit"] == 2, (client.name, client.probe()["unit"])
+    print("Three guests including a late joiner returned from unit 3 to checkpoint 2", flush=True)
+
+
+def operator(party):
+    """Select and start a dedicated mission with the actual operator page."""
+    server = party.add("Server", host=True, rules={"role": "dedicated"})
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Human")
+    guest.boot()
+    guest.wait(lambda: guest.probe("lobby")["slot"] == 1, "admit without a grant")
+    assert not guest.probe("lobby")["operator"]
+    server.command("op 1")
+    guest.wait(lambda: guest.probe("lobby")["operator"], "receive private control status")
+    time.sleep(2)
+    press(guest, "Return")
+    time.sleep(1.4)
+    press(guest, "Right", "Down", "Right", "Down", "Return")
+    server.logged("operator mission action 1", 10)
+    server.logged("dedicated mission 1 difficulty 1", 30)
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "play the operator's selection")
+    assert guest.probe()["level"] == 1 and guest.call("mission")["difficulty"] == 1
+    server.command("deop 1")
+    guest.wait(lambda: not guest.probe("lobby")["operator"], "withdraw the grant")
+    print("Console delegated a mission selection to the native guest menu, then revoked it", flush=True)
+
+
+def console(party):
+    """Check manual launch, pause ownership and a replacement connecting to the same world."""
+    server = party.add("Server", host=True, rules={"role": "dedicated"})
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Human")
+    guest.boot()
+    server.wait(lambda: server.probe("lobby")["members"] == 2, "admit without auto-start")
+    server.command("start 2")
+    server.logged("invalid server command")
+    assert not server.call("mission")["mission"]
+    server.command("op 1")
+    server.logged("operator granted seat 1")
+    server.command("players")
+    server.logged("player 1 Human OP")
+    server.command("start 3 1")
+    server.logged("multiplayer: dedicated mission 3 difficulty 1")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "start manually")
+    guest.close()
+    server.logged("multiplayer: dedicated suspended")
+    server.wait(lambda: server.probe()["paused"], "freeze the empty mission", 5)
+    clock = server.probe()["world_time"]
+    time.sleep(.8)
+    assert server.probe()["world_time"] == clock
+    other = party.add("Other")
+    other.join()
+    server.logged("multiplayer: dedicated resumed")
+    other.wait(lambda: other.probe().get("control"), "resume the original mission")
+    assert server.probe()["world_time"] > clock
+    assert server.lines().count("multiplayer: dedicated mission") == 1
+    server.command("players")
+    server.logged("player 1 Other")
+    assert "player 1 Other OP" not in server.lines()
+    server.command("lobby")
+    server.logged("multiplayer: dedicated lobby")
+    other.wait(lambda: not other.call("mission").get("mission"), "return the squad to the lobby")
+    assert server.lines().count("multiplayer: dedicated mission") == 1
+    print("Manual launch, empty-world clock freeze, reconnect and operator revocation passed", flush=True)
 
 
 def rotation(party):
     """Finish a mission and save on the guest while the server has no human at the results screen."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 0, "difficulty": 0})
     server.logged("multiplayer: dedicated 127.")
     guest = party.add("Human")
     guest.join()
@@ -81,10 +157,10 @@ def rotation(party):
                 "restart from results without local input", 30)
     guest.wait(lambda: guest.lines().count("multiplayer: restored ") == 2 and guest.probe().get("control"),
                "follow the next load after saving", 40)
-    assert guest.probe()["level"] == 0 and not guest.probe("objectives")["counts"][0]
+    assert guest.probe()["level"] == 1 and not guest.probe("objectives")["counts"][0]
     assert server.probe()["members"] == guest.probe()["members"] == 2
     assert any(p.stat().st_size and p.stat().st_mtime_ns > before.get(p, 0) for p in storage.rglob("Profile"))
-    print(f"Guest saved {totals} and rejoined the next attempt without server input", flush=True)
+    print(f"Guest saved {totals} and joined the next mission without server input", flush=True)
 
 
 def patrol(party):
@@ -92,7 +168,7 @@ def patrol(party):
     profiles = party.profiles
     party.profiles = party.root / "unused-server-storage"
     party.profiles.mkdir()
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 0, "difficulty": 0})
     party.profiles = profiles
     server.logged("multiplayer: dedicated 127.")
     guest = party.add("Human")
@@ -152,7 +228,7 @@ def patrol(party):
 
 def correction(party):
     """A local jump onto an objective cannot teleport the server or award a pickup."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 0, "difficulty": 0})
     server.logged("multiplayer: dedicated 127.")
     guest = party.add("Human")
     guest.join()

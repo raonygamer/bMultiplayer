@@ -1318,6 +1318,74 @@ namespace
         });
     }
 
+    /// The console delegates to one connection, never to a name or to the next occupant.
+    void TestOperators()
+    {
+        using foundry::network::Transport;
+        auto host = std::make_unique<Node>(Image);
+        auto first = std::make_unique<Node>(Image);
+        auto& server = host->Campaign;
+        auto& client = first->Campaign;
+        REQUIRE(server.StartDedicated(Loopback, 0, "Server"));
+        REQUIRE(!server.SetOperator(0, true) && !server.SetOperator(1, true) && !server.SetOperator(Capacity, true));
+        const auto port = server.GetRoom().Port;
+        REQUIRE(client.Start(Role::Guest, Loopback, port, "One"));
+        server.SetAdministration({ 0, 5, 2 }, 0);
+        Exchange(*host, *first, 100);
+        Exchange(*host, *first, 134);
+        const auto status = client.GetRoom().Control;
+        REQUIRE(!status.Operator && status.Level == 5 && status.Difficulty == 2 && status.Revision);
+        REQUIRE(!client.Request({ Decision::Start, 3, 2 }) && !client.SetOperator(1, true));
+
+        // Bypass the UI and send a well-formed order directly on the assigned connection.
+        const auto sender = first->Service.GetContexts().GetContext("multiplayer:campaign").GetLocalClient();
+        Frame<Kind::Order> message;
+        message.Routing = { Kind::Order, 1, server.GetParticipant(1), server.GetParticipant(0), 1000 };
+        Buffer body = {};
+        Write(body, 0, status.Revision);
+        body[4] = static_cast<std::uint8_t>(Decision::Start);
+        body[5] = 5;
+        message.Payload = Bytes(body).first(8);
+        REQUIRE(sender->Send(message, Transport::TCP).has_value());
+        Exchange(*host, *first, 150);
+        REQUIRE(!server.TakeOrder());
+        REQUIRE(server.SetOperator(1, true));
+        Exchange(*host, *first, 200);
+        const auto granted = client.GetRoom().Control;
+        REQUIRE(granted.Operator && granted.Revision != status.Revision);
+        REQUIRE(!client.Request({ Decision::Start, 2, 0 }) && !client.Request({ Decision::Retry, 1 }));
+        REQUIRE(client.Request({ Decision::Start, 3, 2 }));
+        Exchange(*host, *first, 250);
+        REQUIRE(server.SetOperator(1, false));
+        REQUIRE(!server.TakeOrder());
+        REQUIRE(server.SetOperator(1, true));
+        Exchange(*host, *first, 300);
+        Write(body, 0, granted.Revision);
+        REQUIRE(sender->Send(message, Transport::TCP).has_value());
+        Exchange(*host, *first, 350);
+        REQUIRE(!server.TakeOrder());
+        REQUIRE(client.Request({ Decision::Start, 1, 3 }));
+        Exchange(*host, *first, 400);
+        const auto order = server.TakeOrder();
+        REQUIRE(order && order->Action == Decision::Start && order->Level == 1 && order->Difficulty == 3);
+        REQUIRE(!server.TakeOrder());
+        server.SetAdministration({ 0, 1, 3, false, true }, 1);
+        Exchange(*host, *first, 450);
+        REQUIRE(client.Request({ Decision::Retry }));
+        Exchange(*host, *first, 500);
+        server.SetAdministration({ 0, 1, 3, false, true }, 2);
+        REQUIRE(!server.TakeOrder());
+        Exchange(*host, *first, 550);
+        REQUIRE(client.Request({ Decision::Lobby }));
+        Exchange(*host, *first, 600);
+        client.Stop();
+        Exchange(*host, *first, 650);
+        REQUIRE(!server.IsOperator(1) && !server.TakeOrder());
+        REQUIRE(client.Start(Role::Guest, Loopback, port, "One"));
+        Exchange(*host, *first, 700);
+        REQUIRE(client.GetRoom().Local == 1 && !client.GetRoom().Control.Operator && !server.IsOperator(1));
+    }
+
     /// A forged route, replayed recipient or server-only frame cannot replace another player's sample.
     void TestIsolation()
     {
@@ -1747,6 +1815,7 @@ static int Run()
     TestDiscovery();
     TestRevision();
     TestCompatibility();
+    TestOperators();
     TestIsolation();
     TestCorrections();
     TestAdmission();

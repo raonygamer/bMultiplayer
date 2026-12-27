@@ -109,7 +109,7 @@ namespace multiplayer
                     const auto name = options.value("name", "Player");
                     const auto servicePort = port.get<std::uint16_t>();
                     if (server)
-                        dedicated.emplace(options.value("level", 0u), options.value("difficulty", 0u));
+                        dedicated.emplace(campaign::ServerPolicy::Parse(options));
                     const bool started = server ? Network.StartDedicated(address, servicePort, name)
                                                 : Network.Start(mode == "host" ? Role::Host : Role::Guest, address, servicePort, name);
                     if (!started)

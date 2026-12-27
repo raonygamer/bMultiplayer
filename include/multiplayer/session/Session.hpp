@@ -36,6 +36,22 @@ namespace multiplayer::session
         void Stop() noexcept override;
         /// @copydoc API::GetRoom
         Room GetRoom() const noexcept override;
+        /// @copydoc API::Request
+        bool Request(const Order& request) override;
+        /// @param slot Occupied remote seat.
+        /// @param grant Give or withdraw control on this connection.
+        /// @return False if the seat or server type is invalid.
+        bool SetOperator(std::uint8_t slot, bool grant) noexcept;
+        /// @param slot Guest seat.
+        /// @return Whether the current occupant holds an operator grant.
+        bool IsOperator(std::uint8_t slot) const noexcept;
+        /// @param status Mission choice and current native state.
+        /// @param load Server's active attempt.
+        void SetAdministration(Administration status, std::uint8_t load) noexcept;
+        /// @return One request still valid on the current attempt and connection.
+        std::optional<Order> TakeOrder() noexcept;
+        /// Cancel pending remote actions after a change of mission or local console command.
+        void InvalidateOrders() noexcept;
         /// @copydoc API::GetSampleAge
         std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetParticipant
@@ -106,6 +122,11 @@ namespace multiplayer::session
             bool PoseChanged = false;            ///< Unpublished player sample accepted by the server.
             bool ArmsChanged = false;            ///< Unpublished animation sample accepted by the server.
             bool Sample = false;                 ///< A state has arrived.
+            bool Operator = false;               ///< Console grant scoped to this incarnation.
+            bool Notify = false;                 ///< This seat needs updated controls.
+            std::uint32_t Revision = 1;          ///< Reject actions issued before changes of authority.
+            std::uint32_t LastOrder = 0;         ///< Sequence of the last accepted request.
+            std::optional<Order> Request;        ///< One pending decision, erased on revocation or disconnect.
         };
 
         /// Small host-authoritative replication channel.
@@ -208,7 +229,14 @@ namespace multiplayer::session
         bool matched = false;                         ///< Local compatibility check completed.
         bool contextDirty = false;                    ///< Refresh metadata outside network callbacks.
         std::uint32_t nextParticipant = 0;            ///< Per-room occupant ID allocator.
+        /// @param slot Admitted guest.
+        void SendAdministration(std::uint8_t slot);
+        /// @param header Verified participant route.
+        /// @param body Validated authority or order payload.
+        void Manage(const protocol::Header& header, Bytes body) noexcept;
+
         Room room;                                    ///< Local role and presence mask.
+        std::uint8_t adminLoad = 0;                   ///< Invalidate orders on every retry, even on the same level.
         std::uint32_t incarnation = 0;                ///< Local session ID.
         std::uint32_t sequence = 0;                   ///< Outgoing packet serial.
         std::uint32_t rosterSerial = 0;               ///< Latest membership revision.

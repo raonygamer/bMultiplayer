@@ -8,7 +8,7 @@
 
 namespace multiplayer::protocol
 {
-    inline constexpr std::uint16_t CampaignVersion = 26; ///< Gameplay wire version, independent of admission.
+    inline constexpr std::uint16_t CampaignVersion = 27; ///< Gameplay wire version, independent of admission.
 
     /// Identity of a running package, independent of the OS and install location.
     struct Package

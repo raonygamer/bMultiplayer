@@ -60,6 +60,8 @@ namespace multiplayer::tests
         if (action == "lobby")
         {
             result["port"] = room.Port;
+            result["operator"] = room.Control.Operator;
+            result["waiting"] = room.Control.Waiting;
             if (const auto* front = FrontEnd::Get())
                 result["attract"] = front->AllowAttractMode != 0;
             result["callsigns"] = JSON::array();

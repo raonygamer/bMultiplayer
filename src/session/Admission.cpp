@@ -207,6 +207,7 @@ namespace multiplayer::session
             peers[slot].ID = assignment.Participant;
             peers[slot].Link = peer;
             peers[slot].Heard = now;
+            peers[slot].Notify = room.Dedicated;
             room.Members |= 1 << slot;
             rosterPending = room.Members & 0xFE;
             for (auto& value : values)

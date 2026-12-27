@@ -123,7 +123,8 @@ namespace multiplayer::session
         const auto& link = peers[room.Mode == Role::Host ? source : 0].Link;
         if (!link || from.GetID() != link->GetID())
             return;
-        if (source && type != Kind::State && type != Kind::Arms && type != Kind::Shots && !(type == Kind::World && !target))
+        if (source && type != Kind::State && type != Kind::Arms && type != Kind::Shots &&
+            !(type == Kind::World && !target) && !(type == Kind::Order && !target && room.IsDedicatedServer()))
             return;
         if (room.Mode == Role::Host)
         {

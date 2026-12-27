@@ -150,7 +150,7 @@ def dedicated_duel(party):
     """Deny a distant melee request. Then route real hits between two guests on a server without a player."""
     from link import body
 
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3, "difficulty": 0, "friendly_fire": True})
+    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3, "difficulty": 0, "friendly_fire": True})
     server.logged("multiplayer: dedicated 127.")
     first = party.add("One")
     first.join()

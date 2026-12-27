@@ -9,7 +9,7 @@ import time
 
 from collection import collection, missed_intel
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
-from dedicated import correction, dedicated, patrol, rotation
+from dedicated import console, correction, dedicated, operator, patrol, rotation
 from focus import focus
 from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, throwing
 from link import Link, reconnect, replace_host, silence
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-duel", "dedicated-patrol", "dedicated-rotation", "correction", "recovery", "rules", "wounds", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
+        "dedicated", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-patrol", "dedicated-rotation", "correction", "recovery", "rules", "wounds", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -183,6 +183,12 @@ def main():
                 return
             if args.scenario == "dedicated-rotation":
                 rotation(party)
+                return
+            if args.scenario == "dedicated-op":
+                operator(party)
+                return
+            if args.scenario == "dedicated-console":
+                console(party)
                 return
             if args.scenario == "dedicated":
                 dedicated(party)

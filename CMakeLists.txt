@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.2.9 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -20,6 +20,9 @@ add_library(CampaignNetwork OBJECT
     src/campaign/PlayerTrack.cpp
     src/campaign/Launch.cpp
     src/campaign/Loadouts.cpp
+    src/campaign/MissionSchedule.cpp
+    src/campaign/ServerCommand.cpp
+    src/campaign/ServerPolicy.cpp
     src/campaign/Rescue.cpp
     src/campaign/Recovery.cpp
     src/campaign/RoomSettings.cpp
@@ -27,17 +30,24 @@ add_library(CampaignNetwork OBJECT
     src/campaign/WaveSchedule.cpp
     src/campaign/Transfer.cpp
     src/campaign/Volume.cpp
+    src/platform/Console.cpp
     src/platform/Endpoint.cpp
     src/protocol/Admission.cpp
     src/protocol/Mission.cpp
     src/protocol/Packet.cpp
     src/session/Admission.cpp
+    src/session/Administration.cpp
     src/session/Authority.cpp
     src/session/Movement.cpp
     src/session/Replication.cpp
     src/session/Routing.cpp
     src/session/Transport.cpp
     src/session/Session.cpp)
+if(WIN32)
+    target_sources(CampaignNetwork PRIVATE src/platform/windows/Console.cpp)
+else()
+    target_sources(CampaignNetwork PRIVATE src/platform/posix/Console.cpp)
+endif()
 target_link_libraries(CampaignNetwork PRIVATE bFoundry::SDK)
 target_include_directories(CampaignNetwork PUBLIC include)
 target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
@@ -50,6 +60,7 @@ add_library(bMultiplayer SHARED
     src/campaign/AreaHistory.cpp
     src/campaign/ActorPool.cpp
     src/campaign/Dedicated.cpp
+    src/campaign/DedicatedConsole.cpp
     src/campaign/EnemyWaves.cpp
     src/campaign/Actors.cpp
     src/campaign/Combat.cpp
@@ -98,6 +109,7 @@ add_library(bMultiplayer SHARED
     src/ui/ItemArt.cpp
     src/ui/Lobby.cpp
     src/ui/LobbyScene.cpp
+    src/ui/Operator.cpp
     src/ui/LobbyView.cpp)
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
@@ -146,4 +158,5 @@ if(BMULTIPLAYER_BUILD_TESTS)
     brunner_add_test(campaign-recovery tests/RecoveryTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-health tests/HealthTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-network tests/NetworkTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-server tests/ServerTest.cpp LIBRARIES bMultiplayer::SDK)
 endif()

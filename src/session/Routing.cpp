@@ -21,6 +21,10 @@ namespace multiplayer::session
         auto& replication = traffic[source];
         switch (type)
         {
+        case Kind::Authority:
+        case Kind::Order:
+            Manage(header, body);
+            break;
         case Kind::Correction:
             Correct(body);
             break;
@@ -108,6 +112,8 @@ namespace multiplayer::session
         if (room.Mode == Role::Host)
         {
             const auto recipient = 1 << slot;
+            if (peers[slot].Notify)
+                SendAdministration(slot);
             if (rosterPending & recipient)
             {
                 for (unsigned i = 0; i < Capacity; ++i)

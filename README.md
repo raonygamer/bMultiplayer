@@ -41,7 +41,7 @@ Use `"role":"guest"` on the other copy with a different name. For trusted LAN te
 
 ## Dedicated simulation
 
-Give the server process its own storage and mods data directory. Set `mods/data/bmultiplayer/session.json` on that copy and launch it with `brunner --headless --game=/path/to/game.iso`. For example, this configuration waits for a guest on loopback and starts level 3 on difficulty 1.
+Give the server process its own storage and mods data directory. Set `mods/data/bmultiplayer/session.json` on that copy and launch it with `brunner --headless --game=/path/to/game.iso`. For example, this configuration selects level 3 on difficulty 1 and waits for a start command.
 
 ```json
 {"role":"dedicated","address":"127.0.0.1","port":45410,"name":"Squad","level":3,"difficulty":1}
@@ -49,7 +49,21 @@ Give the server process its own storage and mods data directory. Set `mods/data/
 
 For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own storage. The server needs no display or GPU. It can start with empty storage. Running without `--headless` keeps a local view for observation. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
 
-See [campaign server decisions](docs/campaign-review.md) for the current limits and the agreed defaults for future builds.
+Type `players` on the server console for seat numbers, then `op 1` to delegate mission control to the current occupant of seat 1. **SERVER CONTROL** appears in that player's lobby and pause menu. Use `deop 1` to revoke the grant. Leaving the session also revokes it. Only the local console can grant or revoke access. Use `status` for the current selection and `help` for commands.
+
+* `start` queues the selected mission until a player is present. `start 5 2` selects Naszran Town on Hard and queues it. The story order is `0, 1, 5, 3, 4, 6, 7, 8`. Difficulty runs from 0 (Easy) to 3 (Black Ops).
+* `retry` loads the last checkpoint or starts at the beginning. `restart` starts at the beginning. `lobby` cancels a queued start or returns the squad to the lobby.
+
+Set these optional fields on the same JSON object.
+
+| Field | Default | Choices |
+| --- | --- | --- |
+| `start_mode` | `manual` | `automatic` starts when a guest joins and after each queued win. |
+| `on_wipe` | `checkpoint` | `restart` restarts the mission. `manual` holds the game for the console or an operator. |
+| `on_victory` | `campaign` | Advance in story order and stop after the finale. Use `repeat` for the same level, `manual` to wait after every win, or `playlist` with an ordered `playlist` array of 1–256 level IDs that loops. |
+| `when_empty` | `pause` | Pause until someone joins. Use `reset` to end the attempt, `grace` to pause then reset after `grace_seconds` (1–86400), or `run` to leave the simulation running. |
+
+See [campaign server decisions](docs/campaign-review.md) for the current limits.
 
 ## Scope
 
@@ -113,7 +127,10 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
-| `dedicated-rotation` | Finish a mission and save the guest's result. Rejoin the configured mission without input on the server. |
+| `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
+| `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
+| `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
+| `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |

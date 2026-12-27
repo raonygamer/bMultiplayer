@@ -17,12 +17,13 @@ namespace multiplayer::ui
     /// Steps within BLACK's multiplayer front end.
     enum class LobbyPage
     {
-        Main,   ///< Host, search, connect or change callsign.
-        Host,   ///< Select a listening port.
-        Browse, ///< Discovered LAN games.
-        Direct, ///< Enter an IPv4 endpoint.
-        Room,   ///< Live roster.
-        Rules   ///< Authoritative server settings.
+        Main,     ///< Host, search, connect or change callsign.
+        Host,     ///< Select a listening port.
+        Browse,   ///< Discovered LAN games.
+        Direct,   ///< Enter an IPv4 endpoint.
+        Room,     ///< Live roster.
+        Operator, ///< Delegated mission controls.
+        Rules     ///< Authoritative server settings.
     };
 
     /// A single front-end page owns the room browser, draft input and navigation.
@@ -65,6 +66,10 @@ namespace multiplayer::ui
         bool Poll();
         /// @param panel Destination of the current roster.
         void Roster(LobbyPanel& panel);
+        /// @param panel Native menu controls for a delegated operator.
+        void ShowOperator(LobbyPanel& panel) const;
+        /// @param direction Change a selection, or submit the focused operator action when zero.
+        void OperatorAction(int direction);
         /// @param panel Page showing room permissions and individual pickup settings.
         void ShowRules(LobbyPanel& panel) const;
         /// @param direction Step backward or forward through the possible settings.
@@ -97,6 +102,8 @@ namespace multiplayer::ui
         bool fromPause = false;                                ///< Return to the in-mission menu without closing the room.
         std::optional<ServerRules> rules;                      ///< Last rendered host settings.
         Room room;                                             ///< Last rendered room state.
+        std::uint8_t level = 0;                                ///< Selected disc resource on the operator page.
+        std::uint8_t difficulty = 0;                           ///< Selected retail difficulty on the operator page.
         std::array<std::uint32_t, Capacity> participants = {}; ///< Last displayed slot owners.
         float elapsed = 0.f;                                   ///< Time since polling the room.
         float opacity = 1.f;                                   ///< Menu fade.

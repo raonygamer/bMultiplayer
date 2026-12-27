@@ -2,6 +2,8 @@
 
 #include <multiplayer/ui/Lobby.hpp>
 
+#include <foundry/black/Black.hpp>
+
 #include <foundry/input/desktop/DesktopKeys.hpp>
 #include <foundry/interface/MenuTiming.hpp>
 #include <foundry/ui/screens/PauseMenuScene.hpp>
@@ -55,7 +57,7 @@ namespace multiplayer::ui
         lobby(state),
         view(GetNodes()),
         page(destination),
-        fromPause(destination == LobbyPage::Rules)
+        fromPause(destination == LobbyPage::Rules || destination == LobbyPage::Operator)
     {
         Open(destination);
     }
@@ -90,16 +92,22 @@ namespace multiplayer::ui
         selected = first = 0;
         error = {};
         servers.clear();
+        if (page == LobbyPage::Operator)
+        {
+            room = lobby.Network.GetRoom();
+            level = room.Control.Level;
+            difficulty = room.Control.Difficulty;
+        }
         Poll();
         Refresh();
     }
 
     void LobbyScene::GoBack(FrontEnd& frontEnd)
     {
-        if (page == LobbyPage::Rules)
+        if (page == LobbyPage::Rules || page == LobbyPage::Operator)
         {
             if (fromPause)
-                frontEnd.Open(foundry::ui::screens::PauseMenuScene::Movie);
+                frontEnd.Open(page == LobbyPage::Operator ? lobby.Return : foundry::ui::screens::PauseMenuScene::Movie);
             else
             {
                 Open(LobbyPage::Room);
@@ -149,7 +157,7 @@ namespace multiplayer::ui
 
     void LobbyScene::Confirm(FrontEnd& frontEnd)
     {
-        if (page == LobbyPage::Room && selected != 1 && (selected || lobby.Network.GetRoom().Mode != Role::Host))
+        if (page == LobbyPage::Room && selected != 1 && (selected || (room.Mode != Role::Host && !room.Control.Operator)))
             return GoBack(frontEnd);
         Play(Sound::Proceed);
         switch (page)
@@ -207,8 +215,13 @@ namespace multiplayer::ui
         case LobbyPage::Room:
             if (!selected && lobby.Network.GetRoom().Mode == Role::Host)
                 frontEnd.Open(lobby.Mission);
+            else if (!selected && lobby.Network.GetRoom().Control.Operator)
+                Open(LobbyPage::Operator);
             else
                 Open(LobbyPage::Rules);
+            break;
+        case LobbyPage::Operator:
+            OperatorAction(0);
             break;
         case LobbyPage::Rules:
             AdjustRule(1);
@@ -229,8 +242,11 @@ namespace multiplayer::ui
         case LobbyPage::Direct:
             return 3;
         case LobbyPage::Room:
-            return room.Mode == Role::Host ? 3 : room.Local < Capacity ? 2
-                                                                       : 1;
+            if (room.Mode == Role::Host || room.Control.Operator)
+                return 3;
+            return room.Local < Capacity ? 2 : 1;
+        case LobbyPage::Operator:
+            return room.Control.Operator ? 3 : 1;
         case LobbyPage::Rules:
             return FirstPickup + Categories.size();
         }
@@ -276,10 +292,22 @@ namespace multiplayer::ui
             rules = lobby.Settings.Get();
             return rules != before;
         }
+        if (page == LobbyPage::Operator)
+        {
+            const auto next = lobby.Network.GetRoom();
+            if (next.Control == room.Control)
+                return false;
+            room = next;
+            error = {};
+            selected = 0;
+            level = room.Control.Level;
+            difficulty = room.Control.Difficulty;
+            return true;
+        }
         if (page != LobbyPage::Room)
             return false;
         const auto next = lobby.Network.GetRoom();
-        bool changed = room.Mode != next.Mode || room.Members != next.Members || room.Local != next.Local || room.Error != next.Error || room.Port != next.Port;
+        bool changed = room.Mode != next.Mode || room.Members != next.Members || room.Local != next.Local || room.Error != next.Error || room.Port != next.Port || room.Control != next.Control;
         room = next;
         for (std::uint8_t i = 0; i < Capacity; ++i)
         {
@@ -313,6 +341,12 @@ namespace multiplayer::ui
                 panel.Hint = std::string(Admission(room.Error)) + "  " + std::string(lobby.Network.GetMismatch().substr(0, 44));
             if (room.Local < Capacity)
                 panel.Rows[1].Label = "SERVER RULES";
+            if (room.Control.Operator)
+            {
+                panel.Rows[0].Label = "SERVER CONTROL";
+                panel.Rows[2].Label = "LEAVE SERVER";
+                panel.Hint = "SELECT A MISSION OR WAIT FOR THE SERVER";
+            }
         }
         names.Update(lobby.Network);
         for (std::uint8_t i = 0; i < Capacity; ++i)
@@ -498,6 +532,9 @@ namespace multiplayer::ui
         case LobbyPage::Rules:
             ShowRules(panel);
             break;
+        case LobbyPage::Operator:
+            ShowOperator(panel);
+            break;
         case LobbyPage::Room:
             Roster(panel);
             break;
@@ -556,6 +593,8 @@ namespace multiplayer::ui
             Step(input == MenuInput::Up ? -1 : 1);
         else if (page == LobbyPage::Rules && (input == MenuInput::Left || input == MenuInput::Right))
             AdjustRule(input == MenuInput::Left ? -1 : 1);
+        else if (page == LobbyPage::Operator && (input == MenuInput::Left || input == MenuInput::Right))
+            OperatorAction(input == MenuInput::Left ? -1 : 1);
         else if (input == MenuInput::Confirm)
             Confirm(frontEnd);
     }

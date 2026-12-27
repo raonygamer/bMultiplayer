@@ -1,5 +1,7 @@
 #include <multiplayer/protocol/Packet.hpp>
 
+#include <multiplayer/campaign/Stage.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -52,6 +54,15 @@ namespace multiplayer::protocol
                 return false;
             case Kind::Roster:
                 return body.size() == 33;
+            case Kind::Authority:
+                return body.size() == 8 && Read<std::uint32_t>(body, 0) && campaign::ValidStage(body[4], 1) &&
+                       body[5] <= 3 && body[6] <= 7 && (!(body[6] & 4) || (body[6] & 2)) && !body[7];
+            case Kind::Order:
+                if (body.size() != 8 || !Read<std::uint32_t>(body, 0) || body[7])
+                    return false;
+                if (body[4] == static_cast<std::uint8_t>(Decision::Start))
+                    return campaign::ValidStage(body[5], 1) && body[6] <= 3;
+                return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
             case Kind::Arms:
                 return body.size() == ArmsSize;
             case Kind::Correction:
@@ -171,7 +182,7 @@ namespace multiplayer::protocol
         std::memcpy(bytes, body.data(), 81);
         player.Name.back() = 0;
         for (auto& c : player.Name)
-            if (c > 0 && c < 32)
+            if ((c > 0 && c < 32) || static_cast<unsigned char>(c) >= 127)
                 c = ' ';
         std::memcpy(bytes + offsetof(Player, View), body.data() + 87, 84);
         receipts.Token = Read<std::uint32_t>(body, 81);

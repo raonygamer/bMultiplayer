@@ -1,21 +1,21 @@
 # Campaign server decisions
 
-**bMultiplayer 0.2.9 is for trusted LAN play.** See the [running instructions](../README.md#running) for the current build. The decisions below describe the intended behavior. Only the last column describes what 0.2.9 implements.
+**bMultiplayer 0.3.0 is for trusted LAN play.** See the [running instructions](../README.md#running) for the current build. The decisions below describe the intended behavior. The last column tracks implementation on dev.
 
 All modes require the same BLACK revision, protocol, bRunner, bJIT, bKRNL, bFoundry, bMultiplayer and loaded mod versions. Matching self-reported versions does not authenticate a player.
 
 ## Dedicated server
 
-| Decision | Selected behavior | In 0.2.9 |
+| Decision | Selected behavior | On dev |
 | --- | --- | --- |
-| 1. Mission start | **Manual by default.** The console or an operator selects and starts a mission. Allow automatic start on the first join. The server console can grant and revoke operator status with `op` and `deop`. | The first admitted guest starts the configured mission. |
-| 2. Squad wipe | **Retry the latest checkpoint by default.** Restart the mission if no checkpoint exists. Allow a full restart or an operator decision instead. | The mission restarts from the beginning. |
-| 3. Victory | **Queue the next campaign mission by default.** Let guests finish saving and respect the manual or automatic start setting. After the finale, return to the lobby and wait for the console or an operator, even in automatic mode. Operators can instead choose to repeat a mission, select one manually or use a playlist. | The server repeats the configured mission while guests save. |
-| 4. Empty server | **Pause indefinitely by default.** When the last player disconnects mid-mission, keep the room reachable and resume when a player rejoins. Operators can instead reset after a grace period, reset immediately or keep the mission running. | The room stays open and the simulation continues. |
+| 1. Mission start | **Manual by default.** The console or an operator selects and starts a mission. Allow automatic start on the first join. The server console can grant and revoke operator status with `op` and `deop`. | Implemented with console commands, private operator grants and a native SERVER CONTROL menu. |
+| 2. Squad wipe | **Retry the latest checkpoint by default.** Restart the mission if no checkpoint exists. Allow a full restart or an operator decision instead. | Implemented via the title’s checkpoint and restart paths. |
+| 3. Victory | **Queue the next campaign mission by default.** Let guests finish saving and respect the manual or automatic start setting. After the finale, return to the lobby and wait for the console or an operator, even in automatic mode. Operators can instead choose to repeat a mission, select one manually or use a playlist. | Implemented with the title's mission order and optional operator playlists. |
+| 4. Empty server | **Pause indefinitely by default.** When the last player disconnects mid-mission, keep the room reachable and resume when a player rejoins. Operators can instead reset after a grace period, reset immediately or keep the mission running. | Implemented using the title’s pause request. Rejoining continues the same attempt. |
 
 ## Players and networking
 
-| Decision | Selected behavior | In 0.2.9 |
+| Decision | Selected behavior | On dev |
 | --- | --- | --- |
 | 5. Capacity | Support **eight human players** on both server types. Separate the simulation identity, seat limit and actor capacity so the protocol can grow beyond eight. | A player host plus seven guests, or seven humans on a dedicated server. The simulation occupies route zero. |
 | 6. Unit transitions | Always wait for the squad before unloading the previous area. Keep the existing rules for downed players. | The party waits at the streaming boundary. |

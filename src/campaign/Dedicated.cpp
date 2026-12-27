@@ -9,24 +9,24 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
+#include <utility>
 
 namespace multiplayer::campaign
 {
     using namespace black;
 
-    Dedicated::Dedicated(unsigned resource, unsigned mode)
+    Dedicated::Dedicated(ServerPolicy configuration) :
+        schedule(std::move(configuration))
     {
-        if (!ValidStage(resource, 1) || mode > 3)
-            throw std::invalid_argument("invalid dedicated mission or difficulty");
-        level = static_cast<std::uint8_t>(resource);
-        difficulty = static_cast<std::uint8_t>(mode);
     }
 
     Dedicated::~Dedicated()
     {
         if (active && active.Get() == World::Get() && active->LoadState == UnitSlot::Ready)
             active->Local.Invulnerable = invulnerable;
+        if (auto* game = Game::Get(); game && held && game->IsInMission())
+            Suspend(*game, false);
+        foundry::GAllocator::Free(allocation);
     }
 
     bool Dedicated::Prepare(Game& game) const
@@ -46,19 +46,71 @@ namespace multiplayer::campaign
                !FrontEnd::SamePage(page, "memcardmessage");
     }
 
-    void Dedicated::Launch(Game& game, std::uint64_t now)
+    void Dedicated::Launch(Game& game, std::uint64_t now, bool checkpoint)
     {
         const auto* order = Mission::Levels.Get();
-        if (!order || !Mission::Restart || !std::ranges::contains(std::span(order, Mission::Count), level))
+        const auto level = schedule.GetLevel();
+        if (!order || !Mission::Restart || !Mission::Continue || !std::ranges::contains(std::span(order, Mission::Count), level))
             return;
         nextLaunch = now + 3000;
         defeated = 0;
+        decision = false;
+        victory = false;
+        schedule.Started();
+        Suspend(game, false);
         game.Level = level;
-        game.Difficulty = difficulty;
+        game.Difficulty = schedule.GetDifficulty();
         game.Stage = 1;
-        game.NewMission = 1;
-        foundry::Logger::Info("multiplayer: dedicated mission {} difficulty {}", level, difficulty);
-        Mission::Restart(GPointer<const char>());
+        if (checkpoint)
+        {
+            // Continue sets Stage at 0x12417A only if the mission recorded a checkpoint.
+            Mission::Continue(GPointer<const char>());
+        }
+        else
+        {
+            game.NewMission = 1;
+            Mission::Restart(GPointer<const char>());
+        }
+        foundry::Logger::Info("multiplayer: dedicated mission {} difficulty {} stage {}", level, schedule.GetDifficulty(), game.Stage);
+    }
+
+    void Dedicated::Suspend(Game& game, bool hold)
+    {
+        if (hold == held)
+            return;
+        if (hold)
+        {
+            if (game.Paused || game.PauseRequest)
+                return;
+            game.ShowPause = 0;
+            game.PauseRequest = 1;
+        }
+        else if (game.PauseRequest == 1)
+            game.PauseRequest = 0;
+        else if (game.Paused)
+            game.PauseRequest = 2;
+        held = hold;
+        foundry::Logger::Info("multiplayer: dedicated {}", hold ? "suspended" : "resumed");
+    }
+
+    void Dedicated::Leave(Game& game, bool reset)
+    {
+        Suspend(game, false);
+        decision = false;
+        defeated = 0;
+        if (reset)
+            schedule.Reset();
+        else
+            schedule.Started();
+        if (game.IsInMission())
+        {
+            leaving = true;
+            if (game.MissionState.Phase.Get() == &game.Failed)
+                Mission::QuitFailed(GPointer<const char>());
+            else
+                Mission::Quit(GPointer<const char>());
+        }
+        foundry::Logger::Info("multiplayer: dedicated lobby");
     }
 
     void Dedicated::Follow(World& world, const Player& player)
@@ -75,10 +127,10 @@ namespace multiplayer::campaign
             return;
         if (!landing)
         {
-            const auto memory = foundry::GAllocator::Allocate(sizeof(Vector4) + 15);
-            if (!memory)
+            allocation = foundry::GAllocator::Allocate(sizeof(Vector4) + 15);
+            if (!allocation)
                 return;
-            landing = GPointer<Vector4>((memory.GetAddress() + 15) & ~15u);
+            landing = GPointer<Vector4>((allocation.GetAddress() + 15) & ~15u);
         }
         *landing = { feet[0], feet[1], feet[2], player.Yaw };
         Character::Place(GPointer<Character>::Of(&body), landing);
@@ -86,23 +138,65 @@ namespace multiplayer::campaign
         body.PreviousPosition = body.Position;
     }
 
-    void Dedicated::Update(const API& network, Player& local, std::uint64_t now)
+    void Dedicated::Update(session::Session& network, Player& local, std::uint64_t now)
     {
         local.Stance &= Player::ImpactReports;
         local.Weapon = 0;
         auto* game = Game::Get();
-        if (!game || game->Next)
+        if (!game)
+            return;
+        const bool mission = game->IsInMission();
+        network.SetAdministration({ 0, schedule.GetLevel(), schedule.GetDifficulty(), false, mission, decision && mission }, local.Load);
+        Commands(*game, network, now);
+        if (const auto request = network.TakeOrder())
+        {
+            ServerCommand command;
+            switch (request->Action)
+            {
+            case Decision::Start:
+                command.Type = CommandType::Start;
+                command.Level = request->Level;
+                command.Difficulty = request->Difficulty;
+                break;
+            case Decision::Retry:
+                command.Type = CommandType::Retry;
+                break;
+            case Decision::Restart:
+                command.Type = CommandType::Restart;
+                break;
+            case Decision::Lobby:
+                command.Type = CommandType::Lobby;
+                break;
+            }
+            if (Execute(*game, command, now))
+                foundry::Logger::Info("multiplayer: operator mission action {}", static_cast<unsigned>(request->Action));
+        }
+        if (game->Next)
             return;
         const auto members = network.GetRoom().Members;
         if (!game->IsInMission())
         {
             active = {};
-            if (members && now >= nextLaunch && Prepare(*game))
+            held = false;
+            leaving = false;
+            if (members && schedule.IsQueued() && now >= nextLaunch && Prepare(*game))
                 Launch(*game, now);
             return;
         }
+        if (leaving)
+            return;
+        if (game->MissionState.Phase.Get() == &game->Ending || (game->MissionState.Flags & 2))
+        {
+            if (!victory)
+            {
+                victory = true;
+                schedule.Won(std::span(Mission::Levels.Get(), Mission::Count));
+                foundry::Logger::Info("multiplayer: dedicated victory, next level {} queued {}", schedule.GetLevel(), schedule.IsQueued());
+            }
+            return;
+        }
         auto* world = local.Ready ? World::Get() : nullptr;
-        if (!world || world->Transition || world->LoadState != UnitSlot::Ready)
+        if (!world || world->LoadState != UnitSlot::Ready)
             return;
         if (active.Get() != world || load != local.Load)
         {
@@ -112,10 +206,25 @@ namespace multiplayer::campaign
             defeated = 0;
         }
         world->Local.Invulnerable = 1;
-        if (game->MissionState.Phase.Get() == &game->Failed)
+        const auto occupancy = schedule.Observe(members != 0, now);
+        if (occupancy == Occupancy::Reset && !world->Transition)
         {
-            if (members && now >= nextLaunch)
-                Launch(*game, now);
+            Leave(*game, true);
+            return;
+        }
+        const bool failed = game->MissionState.Phase.Get() == &game->Failed;
+        if (failed && schedule.GetWipeMode() == WipeMode::Manual)
+            decision = true;
+        Suspend(*game, !failed && (occupancy == Occupancy::Pause || decision));
+        if (held || decision || !members || world->Transition)
+        {
+            defeated = 0;
+            return;
+        }
+        if (failed)
+        {
+            if (now >= nextLaunch)
+                Launch(*game, now, schedule.GetWipeMode() == WipeMode::Checkpoint);
             return;
         }
         if (!local.Playing)
@@ -145,6 +254,14 @@ namespace multiplayer::campaign
         else if (!defeated)
             defeated = now;
         else if (now - defeated >= 2500 && now >= nextLaunch)
-            Launch(*game, now);
+        {
+            if (schedule.GetWipeMode() == WipeMode::Manual)
+            {
+                decision = true;
+                foundry::Logger::Info("multiplayer: dedicated squad defeated, waiting for operator");
+                return;
+            }
+            Launch(*game, now, schedule.GetWipeMode() == WipeMode::Checkpoint);
+        }
     }
 }

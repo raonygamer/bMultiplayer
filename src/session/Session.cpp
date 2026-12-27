@@ -67,6 +67,8 @@ namespace multiplayer::session
         offerCount = 0;
         room.Local = Unassigned;
         room.Error = JoinError::None;
+        room.Control = {};
+        adminLoad = 0;
         if (room.Mode == Role::Host)
         {
             room.Local = 0;

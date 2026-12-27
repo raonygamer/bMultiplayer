@@ -42,6 +42,14 @@ namespace multiplayer::ui
         Settings(settings),
         Network(service)
     {
+        const auto control = [this](black::FrontEnd& front)
+        {
+            auto* shown = foundry::GetRuntime().GetPages().Shown();
+            if (!shown || !front.GetRequested().empty() || !Network.GetRoom().Control.Operator)
+                return false;
+            Return = front.GetPage();
+            return shown->Follow(std::make_unique<LobbyScene>(*this, LobbyPage::Operator));
+        };
         Title = foundry::GetRuntime().GetEvents().Subscribe<TitleMenuBuilding>([this](TitleMenuBuilding& menu)
         {
             auto* original = menu.Find(menu.Set == TitleMenuSet::Continue ? "continue-mission" : "start-mission");
@@ -65,7 +73,7 @@ namespace multiplayer::ui
             }) };
             menu.Buttons.insert(menu.Buttons.begin() + (original - menu.Buttons.data() + 1), std::move(button));
         });
-        Pause = foundry::GetRuntime().GetEvents().Subscribe<PauseMenuBuilding>([this, &life](PauseMenuBuilding& menu)
+        Pause = foundry::GetRuntime().GetEvents().Subscribe<PauseMenuBuilding>([this, &life, control](PauseMenuBuilding& menu)
         {
             const auto room = Network.GetRoom();
             if (room.Local >= Capacity)
@@ -82,6 +90,8 @@ namespace multiplayer::ui
             auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
             if (room.Mode == Role::Guest && restart != menu.Buttons.end())
                 restart = menu.Buttons.erase(restart);
+            if (room.Control.Operator)
+                restart = menu.Buttons.insert(restart, MenuButton{ "bmultiplayer-operator", MenuLabel::Literal("SERVER CONTROL"), MenuCallback(control) });
             if (!life.CanRegroup())
                 return;
             MenuButton button{ "bmultiplayer-regroup", MenuLabel::Literal("REGROUP"), MenuCallback([&life](black::FrontEnd& front)
@@ -93,7 +103,7 @@ namespace multiplayer::ui
             }) };
             menu.Buttons.insert(restart, std::move(button));
         });
-        Failure = foundry::GetRuntime().GetEvents().Subscribe<MissionFailedBuilding>([this](MissionFailedBuilding& menu)
+        Failure = foundry::GetRuntime().GetEvents().Subscribe<MissionFailedBuilding>([this, control](MissionFailedBuilding& menu)
         {
             const auto room = Network.GetRoom();
             if (room.Mode != Role::Guest || room.Local >= Capacity || !Network.GetSample(0))
@@ -110,6 +120,11 @@ namespace multiplayer::ui
                 menu.CanContinue = false;
             }
             menu.Focus = "quit";
+            if (room.Control.Operator)
+            {
+                menu.Focus = "bmultiplayer-operator";
+                menu.Buttons.insert(menu.Buttons.begin(), MenuButton{ menu.Focus, MenuLabel::Literal("SERVER CONTROL"), MenuCallback(control) });
+            }
         });
     }
 
