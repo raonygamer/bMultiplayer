@@ -1,5 +1,7 @@
 #include <multiplayer/session/Session.hpp>
 
+#include <multiplayer/campaign/ArmPose.hpp>
+
 #include <algorithm>
 
 namespace multiplayer::session
@@ -58,6 +60,15 @@ namespace multiplayer::session
         case Kind::Arms:
             if (replication.SeenArms && !IsNewer(header.Sequence, replication.ArmSerial))
                 return;
+            if (room.Mode == Role::Host)
+            {
+                // The first-person rig supplies only presentation. Never relay
+                // joints for an unplaced player, another weapon or another load.
+                campaign::ArmPose pose;
+                if (!GetPlacement(source) || peer.Pose.Joining || peer.Pose.Down || !peer.Pose.Playing ||
+                    !Read<campaign::ArmSample>(body, 0).Decode(peer.Pose, pose))
+                    return;
+            }
             peer.ArmsChanged = room.Mode == Role::Host;
             replication.ArmSerial = header.Sequence;
             replication.SeenArms = replication.HaveArms = true;

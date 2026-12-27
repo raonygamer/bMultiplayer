@@ -113,10 +113,13 @@ def street(host, guest, host_leads, link=None):
         if crossing:
             link.block = "both"
             time.sleep(3)  # Expire the last pose without expiring the room.
-        leader.move(centre(areas[key]))
-        if crossing:
-            guest.wait(lambda: not triggers(guest, True)[key]["armed"], "enter the final area")
-            guest.move(centre(areas[route[-2]]))
+            # Exercise client prediction alone. A placement on the server
+            # would legitimately complete the objective during the outage.
+            for step in (key, route[-2]):
+                point = centre(areas[step])
+                assert guest.call("player", action="move", position=point, heading=0.0)["ok"]
+                guest.wait(lambda: math.dist(guest.probe()["position"][:3], point) < 1,
+                           "move the guest during the interruption", 3)
             time.sleep(.7)
             assert link.filtered and triggers(host, True)[key]["armed"]
             for client in (host, guest):
@@ -126,7 +129,7 @@ def street(host, guest, host_leads, link=None):
             time.sleep(.65)
             assert triggers(host, True)[key]["armed"], "unobserved area advanced the host"
             assert not host.probe("objectives")["counts"][0]
-            guest.move(centre(areas[key]))
+        leader.move(centre(areas[key]), script=key if key == route[-1] else None)
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 

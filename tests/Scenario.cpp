@@ -552,8 +552,9 @@ namespace multiplayer::tests
                     {
                         const auto point = GPointer<const Vector4>::Of(&body.Position);
                         const auto radius = std::bit_cast<unsigned>(8.f);
+                        const auto side = request.Arguments.value("hostile", false) ? ProjectilePool::Enemy : ProjectilePool::Player;
                         for (float power : { 75.f, 50.f })
-                            Character::QueueBlast(brain.Body, 0, 0, power, point, radius, ProjectilePool::Player, 0);
+                            Character::QueueBlast(brain.Body, 0, 0, power, point, radius, side, 0);
                         return { { "queued", actor.Explosion.Active ? actor.Explosion.Power : 0.f } };
                     }
                     if (action == "strike" && room.Mode == Role::Host && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))

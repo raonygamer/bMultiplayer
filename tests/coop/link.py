@@ -4,10 +4,10 @@ import heapq
 import math
 import random
 import select
-import socket
 import threading
 import time
 
+from party import room_sockets
 from stream import POPULATION, accept
 
 
@@ -17,11 +17,8 @@ class Link:
     def __init__(self, port):
         self.host = ("127.0.0.1", port)
         self.guest = None
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.bind(("127.0.0.1", 0))
+        self.listener, self.socket = room_sockets(port)
         self.port = self.socket.getsockname()[1]
-        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.listener.bind(("127.0.0.1", self.port))
         self.listener.listen(1)
         self.done = threading.Event()
         self.thread = threading.Thread(target=self.forward)
@@ -243,13 +240,32 @@ def reconnect(host, guest, link):
     for direction in ("down", "up"):
         saves = guest.lines().count("multiplayer: restored ")
         moves = guest.lines().count("multiplayer: regrouped ")
+        health = guest.probe()["health"]
         link.block = direction
-        receiver, slot = (guest, 0) if direction == "down" else (host, 1)
-        receiver.wait(lambda: not body(receiver, slot), "retire the stale body", 6)
+        receiver = guest if direction == "down" else host
         if direction == "down":
+            guest.wait(lambda: not body(guest, 0), "retire the stale host projection", 6)
             guest.probe("complete")
             time.sleep(.4)
             assert not guest.probe()["ending"], "a missing pose must not transfer mission authority"
+        else:
+            # Blocking a player's uplink must not remove that player from
+            # the world while the connection is still admitted.
+            host.wait(lambda: host.probe("locomotion", slot=1).get("age", 0) >= 2000,
+                      "expire stale controls", 6)
+            frozen = host.probe("locomotion", slot=1)
+            assert frozen["speed"] == 0 and frozen["placement"]
+            guest.key("w", .7)
+            after = host.probe("locomotion", slot=1)
+            assert after["placement"] == frozen["placement"] and after["speed"] == 0
+            assert math.dist(after["position"], frozen["position"]) < .1
+            bodies = [a for a in host.probe("actors")["actors"] if a["partner"] == 1]
+            assert len(bodies) == 1 and "assembly" in bodies[0] and not bodies[0]["kinematic"]
+            key = bodies[0]["key"]
+            assert host.probe("shock", target=key)["queued"] == 0, "friendly fire is disabled"
+            assert host.probe("shock", target=key, hostile=True)["queued"] == 125
+            health -= 100
+            guest.wait(lambda: guest.probe()["health"] == health, "take server blast damage while silent", 4)
         receiver.wait(lambda: receiver.probe()["members"] in (0, 1), "expire the silent peer", 18)
         link.block = None
         restored = time.monotonic()
@@ -261,6 +277,7 @@ def reconnect(host, guest, link):
         assert guest.lines().count("multiplayer: joining level ") == loads
         elapsed = time.monotonic() - restored
         time.sleep(1)
+        assert guest.probe()["health"] == health, "a reconnect changed the guest's health"
         burst(guest, host)
         print(f"Rejoined {elapsed:.2f}s after {direction} resumed with one body and exact shot counts", flush=True)
 

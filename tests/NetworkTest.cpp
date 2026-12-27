@@ -27,6 +27,7 @@
 #include <runner/tests/Suite.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -1932,6 +1933,38 @@ namespace
         REQUIRE(authority.Set(host->Campaign, settings));
         REQUIRE(!follower.Set(first->Campaign, settings));
         REQUIRE(!first->Campaign.Publish(ServerRules::Channel, settings.Encode()));
+        pose.Weapon = 5;
+        host->Campaign.Resolve(1, pose);
+        using Arms = std::array<std::uint8_t, ArmsSize>;
+        campaign::ArmSample sample;
+        REQUIRE(sample.Encode(pose, {}, now));
+        const auto rejected = [&](const campaign::ArmSample& invalid)
+        {
+            REQUIRE(first->Campaign.Send(0, Stream::Arms, std::bit_cast<Arms>(invalid)));
+            for (unsigned i = 0; i < 4; ++i)
+                advance();
+            REQUIRE(!host->Campaign.Receive(1, Stream::Arms, {}));
+            REQUIRE(!second->Campaign.Receive(1, Stream::Arms, {}));
+        };
+        auto wrong = sample;
+        ++wrong.Weapon;
+        rejected(wrong);
+        wrong = sample;
+        ++wrong.Unit;
+        rejected(wrong);
+        wrong = sample;
+        ++wrong.Load;
+        rejected(wrong);
+        wrong = sample;
+        wrong.Support.Basis.Up = wrong.Support.Basis.Forward;
+        rejected(wrong);
+        wrong = sample;
+        wrong.Gun.Position[0] = 32767;
+        rejected(wrong);
+        wrong = sample;
+        wrong.Flags = 0xFF;
+        rejected(wrong);
+
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
         REQUIRE(host->Campaign.Send(1, Stream::Mission, mission));
@@ -1946,12 +1979,10 @@ namespace
         REQUIRE(!first->Campaign.Send(2, Stream::World, event));
         REQUIRE(!first->Campaign.Send(0, Stream::World, event));
         REQUIRE(host->Campaign.Send(1, Stream::World, event));
-        std::array<std::uint8_t, ArmsSize> arms{};
+        const auto arms = std::bit_cast<Arms>(sample);
         REQUIRE(!first->Campaign.Send(2, Stream::Arms, Bytes(arms).subspan(1)));
         REQUIRE(!first->Campaign.Send(2, Stream::Arms, arms));
         REQUIRE(!first->Campaign.Send(2, Stream::Shots, event));
-        arms.back() = 79;
-        REQUIRE(!first->Campaign.Send(2, Stream::Arms, arms));
         REQUIRE(first->Campaign.Send(0, Stream::Arms, arms));
         REQUIRE(host->Campaign.Send(1, Stream::Arms, arms));
         for (int i = 0; i < 12; ++i)
@@ -1970,8 +2001,8 @@ namespace
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, {}) == arms.size());
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
         REQUIRE(!second->Campaign.Receive(1, Stream::Arms, output));
-        REQUIRE(host->Campaign.Receive(1, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
-        REQUIRE(first->Campaign.Receive(0, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
+        REQUIRE(host->Campaign.Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
+        REQUIRE(first->Campaign.Receive(0, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
         REQUIRE(!host->Campaign.Receive(1, Stream::World, output));
         REQUIRE(first->Campaign.Receive(0, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Campaign.Receive(1, Stream::World, output));

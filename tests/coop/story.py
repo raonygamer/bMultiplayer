@@ -157,7 +157,7 @@ def visit(host, guest, key):
     for client in (host, guest):
         client.wait(lambda: triggers(client, True).get(key, {}).get("armed"),
                     f"enable the mission trigger {key:x}", 12)
-    guest.move(centre(triggers(guest, True)[key]))
+    guest.move(centre(triggers(guest, True)[key]), script=key)
     for client in (host, guest):
         client.wait(lambda: not triggers(client, True)[key]["armed"], f"execute the trigger {key:x}", 6)
 

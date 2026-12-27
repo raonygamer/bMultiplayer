@@ -2,6 +2,7 @@
 
 import contextlib
 import ctypes
+import errno
 import json
 import math
 import os
@@ -37,11 +38,25 @@ def archive_manifests(path):
                     yield manifest(package)
 
 
-def free_port(kind):
-    """Select an unused loopback port, keeping unrelated instances out of the test."""
-    with socket.socket(socket.AF_INET, kind) as handle:
-        handle.bind(("127.0.0.1", 0))
-        return handle.getsockname()[1]
+def room_sockets(exclude=0):
+    """Reserve the same loopback port on both transports, away from the room being proxied."""
+    for _ in range(32):
+        with contextlib.ExitStack() as sockets:
+            listener = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            listener.bind(("127.0.0.1", 0))
+            address = listener.getsockname()
+            if address[1] == exclude:
+                continue
+            packets = sockets.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            try:
+                packets.bind(address)
+            except OSError as error:
+                if error.errno == errno.EADDRINUSE:
+                    continue
+                raise
+            sockets.pop_all()
+            return listener, packets
+    raise OSError("No shared loopback TCP/UDP port available")
 
 
 def launch():
@@ -97,7 +112,9 @@ class Party:
             del self.manifests["bfoundry"]
         self.clients = []
         self.request = runpy.run_path(str(runner / "packages/bFoundry/tools/debug-client.py"))["request"]
-        self.port = free_port(socket.SOCK_DGRAM)
+        listener, packets = room_sockets()
+        with listener, packets:
+            self.port = listener.getsockname()[1]
 
     def __enter__(self):
         self.stop_signal = None
@@ -146,7 +163,9 @@ class Client:
         self.party = party
         self.name = name
         self.root = Path(tempfile.mkdtemp(prefix="peer-", dir=party.root))
-        self.port = free_port(socket.SOCK_STREAM)
+        listener, packets = room_sockets(party.port)
+        with listener, packets:
+            self.port = listener.getsockname()[1]
         self.server = None
         self.pid = None
         self.runtime = None
@@ -341,8 +360,8 @@ class Client:
         self.logged("multiplayer: restored ", 50)
         assert self.call("player", action="invulnerable", enabled=True).get("ok")
 
-    def move(self, position, heading=0.0):
-        """Choose a test position on the simulation and wait for the client's normal correction."""
+    def move(self, position, heading=0.0, *, script=None):
+        """Wait for the server correction or the specific script that took control first."""
         if not self.host and not self.party.release:
             slot = self.probe("lobby")["slot"]
             server = next((client for client in self.party.clients if client.host and client.server), None)
@@ -350,8 +369,17 @@ class Client:
                 yaw = math.remainder(math.degrees(heading), 360)
                 before = self.lines().count("multiplayer: regrouped by server placement")
                 assert server.probe("placement", slot=slot, point=position[:3], yaw=yaw)["ok"]
-                self.wait(lambda: self.lines().count("multiplayer: regrouped by server placement") > before,
-                          "apply server placement", 8)
+                def arrived():
+                    if self.lines().count("multiplayer: regrouped by server placement") > before:
+                        return True
+                    if script is None:
+                        return False
+                    # The last objective can launch the results sequence before
+                    # UDP delivers a position to the outgoing controller.
+                    return any(row["id"] == script and not row["armed"]
+                               for row in self.probe("areas", scripts=True).get("areas", ()))
+
+                self.wait(arrived, "apply server placement", 8)
                 return
         result = self.call("player", action="move", position=position, heading=heading)
         if not result.get("ok"):
