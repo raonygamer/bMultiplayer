@@ -348,7 +348,10 @@ namespace multiplayer::ui
         }
         else
         {
-            panel.Rows[0].Label = room.Local == Unassigned ? "CANCEL CONNECTION" : "LEAVE SERVER";
+            if (room.IsDenied())
+                panel.Rows[0].Label = "BACK";
+            else
+                panel.Rows[0].Label = room.Local == Unassigned ? "CANCEL CONNECTION" : "LEAVE SERVER";
             panel.Hint = room.Local == Unassigned ? Admission(room.Error) : "WAITING FOR THE HOST TO SELECT A MISSION";
             panel.Alert = room.Error != JoinError::None;
             if (panel.Alert && !lobby.Network.GetMismatch().empty())

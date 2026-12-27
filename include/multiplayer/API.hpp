@@ -54,16 +54,20 @@ namespace multiplayer
         bool Different = false;            ///< The server uses a different retail release.
     };
 
-    /// Why a guest has not been admitted. Attempts continue until the player leaves.
+    /// Why a guest has not been admitted. Denied credentials and removals stop automatic retries.
     enum class JoinError : std::uint8_t
     {
-        None,       ///< No rejection or timeout.
-        Full,       ///< No free player slots.
-        Revision,   ///< Different retail executable.
-        Protocol,   ///< Incompatible campaign packet revision.
-        Runtime,    ///< Bootstrap, kernel, translator or runtime mismatch.
-        Mods,       ///< Loaded mod identities or versions differ.
-        Unanswered, ///< No recent admission reply.
+        None,           ///< No rejection or timeout.
+        Full,           ///< No free player slots.
+        Revision,       ///< Different retail executable.
+        Protocol,       ///< Incompatible campaign packet revision.
+        Runtime,        ///< Bootstrap, kernel, translator or runtime mismatch.
+        Mods,           ///< Loaded mod identities or versions differ.
+        Unanswered,     ///< No recent admission reply.
+        Authentication, ///< Server key or private invitation could not be verified.
+        Duplicate,      ///< This player key already has a seat.
+        Kicked,         ///< Host ended this player's connection.
+        Banned,         ///< Server has blocked this player key.
     };
 
     /// Only these mission decisions can be delegated to a remote operator.
@@ -108,6 +112,13 @@ namespace multiplayer
         bool Dedicated = false;            ///< Server runs without a local player.
         JoinError Error = JoinError::None; ///< Current guest admission issue.
         Administration Control;            ///< Per-connection permissions published by a dedicated server.
+
+        /// @return Whether the guest must return to the lobby instead of retrying automatically.
+        constexpr bool IsDenied() const noexcept
+        {
+            return Mode == Role::Guest && (Error == JoinError::Authentication || Error == JoinError::Duplicate ||
+                                           Error == JoinError::Kicked || Error == JoinError::Banned);
+        }
 
         /// @return True only on a dedicated simulation process.
         constexpr bool IsDedicatedServer() const noexcept

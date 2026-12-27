@@ -1,6 +1,7 @@
 """Exercise a server without a local player, debug mission launch or menu input."""
 
 import math
+import re
 import time
 
 from link import Link, body
@@ -9,13 +10,49 @@ from progression import final_counts, save, skip_ending
 from travel import activate, enter, settled, wait_at_door
 
 
-def capacity(party):
-    """Reserve the simulation route, admit eight humans and recycle route eight."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3})
+def moderation(party):
+    """Admit a private guest and revoke an active operator without leaving a stranded mission."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "access": "invite", "level": 3})
     server.logged("multiplayer: dedicated 127.")
+    invite = server.invitation()
+    guest = party.add("Human", rules={"invite": invite})
+    guest.boot()
+    server.wait(lambda: server.probe("lobby")["members"] == 2, "admit the invited guest", 12)
+    assert not server.call("mission")["mission"]
+    server.command("op 1")
+    guest.wait(lambda: guest.probe("lobby")["operator"], "grant operator")
+    server.command("start 3 1")
+    server.logged("multiplayer: dedicated mission 3 difficulty 1")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "enter the protected mission")
+    print("An invited operator entered the campaign", flush=True)
+    server.command("ban 1")
+    server.logged("banned seat 1", 6)
+    guest.logged("BANNED BY HOST", 8)
+    server.wait(lambda: server.probe()["members"] == 0, "remove the banned guest")
+    guest.wait(lambda: not guest.call("mission").get("mission"), "leave the mission after a ban", 20)
+    guest.wait(lambda: guest.call("pages").get("current", "").lower().startswith("blacktitlemenu"),
+               "return to the title menu", 20)
+    guest.wait(lambda: guest.probe("lobby").get("attract") is False, "open the room with idle playback disabled")
+    denied = guest.probe("lobby")
+    assert denied["admission"] == "BANNED BY HOST" and not denied["members"] and not denied["operator"], denied
+    server.command("bans")
+    server.logged("multiplayer: banned key ", 6)
+    key = re.search(r"banned key ([0-9a-f]{64})", server.lines()).group(1)
+    server.command("unban " + key)
+    server.logged("ban removed", 6)
+    assert invite not in guest.lines() and invite.split("#")[1] not in guest.lines()
+    print("Banned operator returned to the lobby, no secret in guest logs, ban lifted", flush=True)
+
+
+def capacity(party, public=False):
+    """Reserve the simulation route, admit eight humans and recycle route eight."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3, "access": "public" if public else "lan"})
+    server.logged("multiplayer: dedicated 127.")
+    rules = {"invite": server.invitation(private=False)} if public else {}
     humans = []
     for slot in range(1, 9):
-        client = party.add(f"Human{slot}")
+        client = party.add(f"Human{slot}", rules=rules)
         client.boot()
         client.wait(lambda: client.probe("lobby")["slot"] == slot, f"admit seat {slot}")
         humans.append(client)
@@ -45,7 +82,7 @@ def capacity(party):
     humans.pop().close()
     for client in [server, *humans]:
         client.wait(lambda: client.probe()["members"] == 254 and body(client, 8) == 0, "clear route eight")
-    last = party.add("Replacement")
+    last = party.add("Replacement", rules=rules)
     last.join()
     assert last.probe()["slot"] == 8 and not last.probe("lobby")["operator"]
     for client in [server, *humans, last]:

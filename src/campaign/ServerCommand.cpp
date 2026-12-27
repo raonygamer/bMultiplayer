@@ -60,14 +60,29 @@ namespace multiplayer::campaign
                 }
             }
         }
-        else if (name == "op" || name == "deop")
+        else if (name == "op" || name == "deop" || name == "kick" || name == "ban")
         {
             const auto slot = Number(Word(line));
             if (!slot || !*slot || *slot >= Capacity)
                 return {};
-            command.Type = name == "op" ? CommandType::Grant : CommandType::Revoke;
+            if (name == "op" || name == "deop")
+                command.Type = name == "op" ? CommandType::Grant : CommandType::Revoke;
+            else
+                command.Type = name == "kick" ? CommandType::Kick : CommandType::Ban;
             command.Slot = static_cast<std::uint8_t>(*slot);
         }
+        else if (name == "unban")
+        {
+            const auto key = foundry::network::Fingerprint::Parse(Word(line));
+            if (!key)
+                return {};
+            command.Key = *key;
+            command.Type = CommandType::Unban;
+        }
+        else if (name == "bans")
+            command.Type = CommandType::Bans;
+        else if (name == "invite")
+            command.Type = CommandType::Invite;
         else if (name == "retry")
             command.Type = CommandType::Retry;
         else if (name == "restart")

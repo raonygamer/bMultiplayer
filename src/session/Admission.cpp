@@ -1,15 +1,17 @@
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
-#include <random>
+#include <utility>
 
 namespace multiplayer::session
 {
     using namespace protocol;
 
-    Session::Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self) :
+    Session::Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self, std::filesystem::path banFile, std::optional<net::NetworkIdentity> local) :
         registry(contexts),
-        owner(self)
+        owner(self),
+        banPath(std::move(banFile)),
+        credential(std::move(local))
     {
     }
 
@@ -31,15 +33,17 @@ namespace multiplayer::session
 
     bool Session::Start(Role mode, std::string_view address, std::uint16_t port, std::string_view name)
     {
-        return Open(mode, address, port, name, false);
+        net::NetworkSecurity trusted;
+        trusted.LANOnly = true;
+        return Open(mode, address, port, name, false, std::move(trusted));
     }
 
     bool Session::StartDedicated(std::string_view address, std::uint16_t port, std::string_view name)
     {
-        return Open(Role::Host, address, port, name, true);
+        return Host(address, port, name, { .Dedicated = true });
     }
 
-    bool Session::Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated)
+    bool Session::Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated, net::NetworkSecurity security)
     {
         if (room.Mode != Role::Offline || (mode != Role::Host && mode != Role::Guest && mode != Role::Discover) ||
             installation.Image.size() != 40 || installation.Mods.empty() || name.empty() || name.size() >= nickname.size() || name.find('\0') != name.npos)
@@ -49,6 +53,14 @@ namespace multiplayer::session
             return false;
 
         server = { target.Text(), port };
+        if (mode == Role::Discover && server.Address != "255.255.255.255" && !net::IsLANAddress(server.Address))
+            return false;
+        if (!net::RandomBytes({ reinterpret_cast<std::uint8_t*>(&incarnation), sizeof(incarnation) }))
+            return false;
+        incarnation |= 1;
+        access = Access::LAN;
+        if (security.Local)
+            access = security.Token ? Access::Invite : Access::Public;
         nickname.fill(0);
         std::ranges::transform(name, nickname.begin(), [](unsigned char c)
         {
@@ -56,7 +68,6 @@ namespace multiplayer::session
         });
         room.Mode = mode;
         room.Dedicated = dedicated;
-        incarnation = std::random_device{}() | 1u;
         nextParticipant = incarnation;
         Reset();
         if (mode == Role::Discover)
@@ -70,7 +81,7 @@ namespace multiplayer::session
         options.DefaultTransport = net::Transport::TCP;
         options.Services = { foundry::Identifier("foundry:campaign") };
         options.MaxClients = pending.size();
-        auto result = registry.Register(owner, "campaign", std::move(options));
+        auto result = registry.Register(owner, "campaign", std::move(options), {}, std::move(security));
         if (result)
         {
             registration = std::move(*result);
@@ -96,6 +107,8 @@ namespace multiplayer::session
         browser.reset();
         registration.Reset();
         room = {};
+        invitation.reset();
+        access = Access::LAN;
         Reset();
         resume = {};
         history = {};
@@ -109,7 +122,7 @@ namespace multiplayer::session
         data.Values[owner.Identify("members")] = std::uint64_t(room.Members);
         data.Values[owner.Identify("local_slot")] = std::uint64_t(room.GetLocalPlayer());
         data.Values[owner.Identify("admitted")] = room.Mode == Role::Host || room.Local < Capacity;
-        if (room.Mode == Role::Host)
+        if (room.Mode == Role::Host && access == Access::LAN)
         {
             Listing listing;
             listing.Server = incarnation;
@@ -137,6 +150,20 @@ namespace multiplayer::session
                     registration.Close();
                 return;
             }
+            if (access != Access::LAN)
+            {
+                const auto identity = link.GetIdentity();
+                if (!identity)
+                {
+                    registration.Disconnect(link);
+                    return;
+                }
+                if (std::ranges::find(bans, *identity) != bans.end())
+                {
+                    Deny(link, JoinError::Banned);
+                    return;
+                }
+            }
             if (link.GetTransports() == net::Transport::Both)
             {
                 for (auto& candidate : pending)
@@ -151,7 +178,7 @@ namespace multiplayer::session
         }
         if (room.Mode == Role::Guest)
         {
-            const auto error = room.Error;
+            const auto error = event.Reason == net::Error::Authentication ? JoinError::Authentication : room.Error;
             auto reason = std::move(mismatch);
             const auto started = attempted;
             Reset();
@@ -202,13 +229,15 @@ namespace multiplayer::session
         found->Compatible = peer.Send(installation, net::Transport::TCP).has_value() && installation.Compare(other, detail) == JoinError::None;
     }
 
-    Member Session::Enroll(const ResumeKey& key, std::uint32_t occupant)
+    Member Session::Enroll(const ResumeKey& key, std::uint32_t occupant, const std::optional<net::Fingerprint>& identity)
     {
         std::size_t oldest = history.size();
         for (std::size_t i = 0; i < history.size(); ++i)
         {
             auto& entry = history[i];
-            if (entry.ID && entry.Key == key)
+            // In protected rooms the verified key is authoritative even when
+            // a fresh process has forgotten its ticket or claims another one.
+            if (entry.ID && (identity ? entry.Identity == identity : entry.Key == key))
             {
                 if (entry.Present)
                     return {};
@@ -222,19 +251,17 @@ namespace multiplayer::session
         }
         if (oldest == history.size())
             return {};
-        // LAN continuity only. This identifier never carries OP or administrative rights.
-        std::random_device source;
         ResumeKey fresh;
         do
         {
-            for (auto& word : fresh)
-                word = source();
+            if (!net::RandomBytes({ reinterpret_cast<std::uint8_t*>(fresh.data()), sizeof(fresh) }))
+                return {};
         }
         while (fresh == ResumeKey{} || std::ranges::any_of(history, [&](const Resident& entry)
         {
             return entry.Key == fresh;
         }));
-        history[oldest] = { fresh, occupant, now, true };
+        history[oldest] = { fresh, occupant, now, true, identity };
         return { occupant, oldest };
     }
 
@@ -260,10 +287,10 @@ namespace multiplayer::session
             do
                 ++nextParticipant;
             while (!nextParticipant || nextParticipant == incarnation);
-            const auto record = Enroll(request.Resume, nextParticipant);
+            const auto record = Enroll(request.Resume, nextParticipant, peer.GetIdentity());
             if (!record.ID)
             {
-                registration.Disconnect(peer);
+                Deny(peer, JoinError::Duplicate);
                 return;
             }
             assignment.Participant = nextParticipant;
@@ -326,7 +353,7 @@ namespace multiplayer::session
             Listing entry;
             net::Endpoint source;
             for (unsigned i = 0; i < offers.size() && browser->Receive(source, entry); ++i)
-                if (source.Port == server.Port)
+                if (source.Port == server.Port && net::IsLANAddress(source.Address))
                     RecordOffer(source, entry);
             return;
         }
@@ -351,7 +378,7 @@ namespace multiplayer::session
             if (now - peers[0].Heard > 15000)
                 registration.Close();
         }
-        else
+        else if (!room.IsDenied())
         {
             if (!attempted)
                 attempted = now;

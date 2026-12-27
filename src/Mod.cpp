@@ -52,7 +52,7 @@ namespace multiplayer
                 texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
                 validation(image),
                 configuration(context.DataDirectory / "session.json"),
-                Network(foundry::GetRuntime().GetNetworkContexts(), context.Self)
+                Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt")
             {
                 lobby.Region = image == USA ? "USA" : "EUROPE";
                 if (!texts || !texts->Asset("assets/translations/menu.json"))
@@ -107,19 +107,38 @@ namespace multiplayer
                         rules.M16A2 = toggle("m16a2");
                         rules.Exclusive = options.value("exclusive_pickups", true) ? ServerRules::All : 0;
                     }
-                    const auto address = options.value("address", "127.0.0.1");
+                    auto address = options.value("address", "127.0.0.1");
                     const auto port = options.value("port", nlohmann::json(DefaultPort));
                     if ((!server && mode != "host" && mode != "guest") || !port.is_number_unsigned() || port == 0 || port > 65535)
                         throw std::invalid_argument("role or port");
                     const auto name = options.value("name", "Player");
-                    const auto servicePort = port.get<std::uint16_t>();
-                    if (server)
-                        dedicated.emplace(campaign::ServerPolicy::Parse(options));
-                    const bool started = server ? Network.StartDedicated(address, servicePort, name)
-                                                : Network.Start(mode == "host" ? Role::Host : Role::Guest, address, servicePort, name);
+                    auto servicePort = port.get<std::uint16_t>();
+                    bool started = false;
+                    if (server || mode == "host")
+                    {
+                        const auto hosting = session::Hosting::Parse(options);
+                        if (server)
+                            dedicated.emplace(campaign::ServerPolicy::Parse(options));
+                        started = Network.Host(address, servicePort, name, hosting);
+                    }
+                    else if (options.contains("invite"))
+                    {
+                        const auto link = session::Invitation::Parse(options.at("invite").get<std::string>());
+                        if (!link || options.contains("access"))
+                            throw std::invalid_argument("invite");
+                        address = link->Server.Text();
+                        servicePort = link->Server.Port;
+                        started = Network.Join(*link, name);
+                    }
+                    else
+                    {
+                        if (options.value("access", "lan") != "lan" || options.contains("advertise") || options.contains("advertise_port"))
+                            throw std::invalid_argument("access");
+                        started = Network.Start(Role::Guest, address, servicePort, name);
+                    }
                     if (!started)
                     {
-                        foundry::Logger::Warn("multiplayer: session unavailable, check address and port");
+                        foundry::Logger::Warn("multiplayer: cannot open session, check the address, port, credentials and ban file");
                         return;
                     }
                     if (server || mode == "host")
@@ -127,12 +146,15 @@ namespace multiplayer
                     lobby.Name = ui::Caption(options.value("name", "Player"));
                     if (mode == "guest")
                         lobby.Address = address;
-                    lobby.Port = std::to_string(port.get<unsigned>());
-                    foundry::Logger::Info("multiplayer: {} {}:{}", mode, address, port.get<unsigned>());
+                    lobby.Port = std::to_string(servicePort);
+                    foundry::Logger::Info("multiplayer: {} {}:{}", mode, address, servicePort);
+                    if (server && Network.GetInvitation())
+                        foundry::Logger::Info("multiplayer: type invite on the server console for the connection link");
                 }
-                catch (const std::exception& error)
+                catch (const std::exception&)
                 {
-                    foundry::Logger::Warn("multiplayer: session configuration failed: {}", error.what());
+                    // JSON diagnostics can include the entire private invitation.
+                    foundry::Logger::Warn("multiplayer: check session.json, invalid configuration");
                 }
             }
 

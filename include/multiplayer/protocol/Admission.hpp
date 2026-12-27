@@ -8,7 +8,7 @@
 
 namespace multiplayer::protocol
 {
-    inline constexpr std::uint16_t CampaignVersion = 37; ///< Gameplay wire version, independent of admission.
+    inline constexpr std::uint16_t CampaignVersion = 38; ///< Gameplay wire version, independent of admission.
 
     /// Identity of a running package, independent of the OS and install location.
     struct Package
@@ -79,6 +79,22 @@ namespace multiplayer::protocol
         /// @param writer Output bounded by the chosen transport.
         /// @return Whether the entire payload fit.
         bool WritePayload(Writer& writer) const override;
+    };
+
+    /// A terminal decision from the host. No text, addresses or credentials cross this path.
+    struct MULTIPLAYER_API Removal final : foundry::network::PacketOf<Removal, CampaignVersion>
+    {
+        static constexpr std::string_view Name = "multiplayer:removal"; ///< Private host-to-guest decision.
+        JoinError Reason = JoinError::None;                             ///< Only duplicate, kicked and banned are legal.
+
+        /// @param reader Private TCP message.
+        /// @return Whether the host reported a recognized denial.
+        bool ReadPayload(Reader& reader) override;
+        /// @param writer Private TCP message.
+        /// @return Whether the decision was valid and fit.
+        bool WritePayload(Writer& writer) const override;
+        /// @return Whether this message carries a legal removal reason.
+        bool Valid() const noexcept;
     };
 
     /// Public summary, carrying no player or mod inventory.

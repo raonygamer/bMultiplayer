@@ -4,9 +4,9 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.12 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.13 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
-Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
+Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
 ```sh
 cmake --preset linux-release
@@ -39,7 +39,29 @@ Hold **J** or select **REGROUP** in the pause menu to move beside a living teamm
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. Turn exclusivity off to give each player one share of a mission pickup or enemy drop. Passing a gun, ammo or a kit between players still transfers a single item. After a pickup has been reserved, changes to this rule apply to new items. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
-Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Keep the port on a trusted LAN. The peers report their own versions. The transport does not authenticate identities or encrypt traffic.
+Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Leave `access` unset for trusted LAN play. Local discovery and direct IPv4 connections use plaintext and accept private, link-local or loopback addresses only.
+
+## Network access
+
+| Server `access` | How guests join | Who can connect |
+| --- | --- | --- |
+| `lan` (default) | LAN list or direct address | Players on a trusted private network |
+| `invite` | Private invite | Anyone with this room's secret link |
+| `public` | Server link | Anyone with the server address and public key fingerprint |
+
+Invite and public servers use bFoundry for TLS on TCP and DTLS on UDP. They skip LAN discovery. Each installation creates a key in its private profile on first use. The link carries the server fingerprint so guests can check the server before joining. Each server identifies guests by their authenticated keys across name changes and reconnects. Keys identify installations, not people. A new key is a new identity. Version checks compare the versions reported by peers and do not prove what code a peer is running.
+
+To host privately from a dedicated process, use a configuration like this one.
+
+```json
+{"role":"dedicated","access":"invite","address":"0.0.0.0","port":45410,"name":"Squad"}
+```
+
+Type `invite` on the local console to print the link. Share a private invite only with intended teammates. It changes whenever you reopen the room. Treat console output and any guest configuration containing a private invite as secrets. For scripted joins, use `{"role":"guest","name":"Player","invite":"<entire link>"}`. Public servers use the same command and guest setting.
+
+The link uses the listening address or the local route address for a wildcard bind. On a routed network set `advertise` to the reachable IPv4 address and, if the external port differs, set `advertise_port`. Both TCP and UDP must reach the listening port. No relay or port forwarding service runs in the game.
+
+Use `players` for seat numbers and `kick 1` to disconnect the current occupant. In a protected room `ban 1` saves the verified key to `mods/data/bmultiplayer/bans.txt` before removing the player. Use `bans` and `unban <full fingerprint>` to restore access. A malformed list prevents a protected room from starting. Only the local server can change these permissions.
 
 ## Dedicated simulation
 
@@ -129,7 +151,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
-| `dedicated-capacity` | Admit eight humans, verify eight independent server colliders and replace the last player without transferring privileges. |
+| `dedicated-capacity`, `public-capacity` | Admit eight humans over LAN or encrypted loopback, verify eight independent server colliders and replace the last player without transferring privileges. |
+| `moderation` | Join a private server, start a mission and ban a playing operator. Check the return to the room and clear the ban. |
 | `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
@@ -206,7 +229,7 @@ Only the server advances shared secondary objectives. It checks remote players a
 
 BLACK issues the mission’s starting equipment before any pickups. The server tracks ammunition in each magazine, separate reserves, suppressors and kits for each participant. Reload timing comes from the disc’s animation markers. Shotguns insert individual shells and launchers can reload during the firing action. The server sends each player private confirmations and restores their own equipment at a checkpoint. A late arrival starts with the mission issue.
 
-Automatic reconnects keep a private room record. An interrupted player can recover equipment and health on a different seat. A safe previous location takes precedence over a new squad landing in the same unit. A new connection never inherits an operator grant. The server retains up to 64 active and recent records and reuses the oldest disconnected entry first. On trusted LAN the reconnect label is visible on the network.
+Automatic reconnects keep a private room record. An interrupted player can recover equipment and health on a different seat. A safe previous location takes precedence over a new squad landing in the same unit. A new connection never inherits an operator grant. The server retains up to 64 active and recent records and reuses the oldest disconnected entry first. On trusted LAN the reconnect label is visible on the network. Protected rooms use the authenticated key to recover a record even after the game process restarts.
 
 The server checks launcher type, reserves, launch position and cadence. The M16A2 consumes its own secondary reserve. Each tagged projectile carries the assigned participant ID and a sequence number. Enemy launches on a dedicated server use the simulation route. Guests can damage permanent scenery through the shots the host accepts. Only the server publishes changes to those placements.
 

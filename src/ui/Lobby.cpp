@@ -32,6 +32,14 @@ namespace multiplayer::ui
             return "DIFFERENT MODS";
         case JoinError::Unanswered:
             return "NO RESPONSE";
+        case JoinError::Authentication:
+            return "CHECK THE SERVER LINK OR INVITE";
+        case JoinError::Duplicate:
+            return "THIS PLAYER IS ALREADY CONNECTED";
+        case JoinError::Kicked:
+            return "REMOVED BY HOST";
+        case JoinError::Banned:
+            return "BANNED BY HOST";
         case JoinError::None:
             return "CONNECTING";
         }

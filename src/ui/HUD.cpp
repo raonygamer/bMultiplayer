@@ -1,5 +1,6 @@
 #include <multiplayer/ui/HUD.hpp>
 
+#include <multiplayer/ui/Lobby.hpp>
 #include <multiplayer/ui/Marker.hpp>
 
 #include <foundry/black/Display.hpp>
@@ -128,7 +129,7 @@ namespace multiplayer::ui
         if (room.Mode == Role::Guest && room.Local == Unassigned)
         {
             helping = {};
-            return Prompt(painter, "RECONNECTING TO HOST");
+            return Prompt(painter, room.IsDenied() ? Admission(room.Error) : "RECONNECTING TO HOST");
         }
         const auto* local = network.GetPlayer(room.Local);
         const auto* display = black::Display::Get();

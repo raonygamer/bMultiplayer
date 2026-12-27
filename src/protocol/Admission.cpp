@@ -135,6 +135,21 @@ namespace multiplayer::protocol
         return true;
     }
 
+    bool Removal::Valid() const noexcept
+    {
+        return Reason == JoinError::Duplicate || Reason == JoinError::Kicked || Reason == JoinError::Banned;
+    }
+
+    bool Removal::ReadPayload(Reader& reader)
+    {
+        return reader.Read(Reason) && Valid();
+    }
+
+    bool Removal::WritePayload(Writer& writer) const
+    {
+        return Valid() && writer.Write(Reason);
+    }
+
     bool Listing::ReadPayload(Reader& reader)
     {
         return reader.Read(Server) && Server && reader.Read(Image, 40) && Image.size() == 40 && reader.Read(Title, 63) && !Title.empty() && reader.Read(Full);

@@ -4,6 +4,7 @@
 
 #include <foundry/Network.hpp>
 #include <multiplayer/platform/Endpoint.hpp>
+#include <multiplayer/session/Invitation.hpp>
 #include <multiplayer/session/Prediction.hpp>
 #include <multiplayer/session/Replication.hpp>
 
@@ -17,7 +18,9 @@ namespace multiplayer::session
     public:
         /// @param contexts Runtime registry for this process.
         /// @param self Stable loader identity through shutdown.
-        Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self);
+        /// @param banFile Private host moderation file. Empty keeps the list in memory.
+        /// @param credential Optional profile credential. Otherwise open the current installation on first protected use.
+        Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self, std::filesystem::path banFile = {}, std::optional<net::NetworkIdentity> credential = {});
         /// @param packages Exact running installation. A change terminates the previous session.
         void SetInstallation(const protocol::Compatibility& packages);
         /// @copydoc API::GetMismatch
@@ -27,6 +30,33 @@ namespace multiplayer::session
         /// @param name Listing title.
         /// @return True after binding with no local client.
         bool StartDedicated(std::string_view address, std::uint16_t port, std::string_view name);
+        /// @param address Local bind address.
+        /// @param port Shared TCP/UDP port or zero for automatic assignment.
+        /// @param name Callsign or server name.
+        /// @param options Explicit access and publication settings.
+        /// @return Whether a new room opened with the requested access policy.
+        bool Host(std::string_view address, std::uint16_t port, std::string_view name, const Hosting& options);
+        /// @param link Complete protected server destination.
+        /// @param name Local callsign.
+        /// @return Whether a pinned connection attempt started.
+        bool Join(const Invitation& link, std::string_view name);
+        /// @return Protected host's current sharing information, absent on LAN or on a guest.
+        const std::optional<Invitation>& GetInvitation() const noexcept;
+        /// @return Current access selection.
+        Access GetAccess() const noexcept;
+        /// @param slot Assigned guest route.
+        /// @return Authenticated player key, visible only to the host.
+        std::optional<net::Fingerprint> GetKey(std::uint8_t slot) const noexcept;
+        /// @param slot Remote player to remove.
+        /// @param participant Expected occupant, checked against reuse during menu navigation.
+        /// @param ban Also deny future admissions by the same authenticated key.
+        /// @return Whether this occupant was removed and any requested ban was saved.
+        bool Remove(std::uint8_t slot, std::uint32_t participant, bool ban);
+        /// @param key Authenticated installation key to restore.
+        /// @return True if the host lifted the ban and saved the new list.
+        bool Unban(const net::Fingerprint& key);
+        /// @return Current server's blocked player keys.
+        std::span<const net::Fingerprint> GetBans() const noexcept;
         /// Closes the transport and informs peers.
         ~Session();
 
@@ -242,10 +272,11 @@ namespace multiplayer::session
         /// Only active network seats can carry permissions. History carries none.
         struct Resident
         {
-            protocol::ResumeKey Key = {}; ///< Private continuity label.
-            std::uint32_t ID = 0;         ///< First admission, not a transport route.
-            std::uint64_t Last = 0;       ///< Last disconnect on the simulation clock.
-            bool Present = false;         ///< Never recycle a live entry.
+            protocol::ResumeKey Key = {};             ///< Private continuity label.
+            std::uint32_t ID = 0;                     ///< First admission, not a transport route.
+            std::uint64_t Last = 0;                   ///< Last disconnect on the simulation clock.
+            bool Present = false;                     ///< Never recycle a live entry.
+            std::optional<net::Fingerprint> Identity; ///< Protected reconnects require the same installation key.
         };
 
         /// One dual-protocol connection awaiting a bounded compatibility exchange.
@@ -262,8 +293,19 @@ namespace multiplayer::session
         /// @param port Service port.
         /// @param name Callsign or room name.
         /// @param dedicated Omit the local host player.
+        /// @param security Complete address and credential policy.
         /// @return Whether discovery or transport startup succeeded.
-        bool Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated);
+        bool Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated, net::NetworkSecurity security);
+        /// @return Whether the locally owned identity is available.
+        bool Identify();
+        /// @return Whether a protected listener can enforce the current ban list.
+        bool ReadBans();
+        /// @param proposed Validated replacement list.
+        /// @return True after committing the entire change.
+        bool SaveBans(std::vector<net::Fingerprint> proposed);
+        /// @param peer Peer excluded from all campaign routes.
+        /// @param reason Private terminal decision.
+        void Deny(const net::Connection& peer, JoinError reason);
         /// @param event Logical TCP and UDP peer change.
         void ConnectionChanged(const net::ConnectionEvent& event);
         /// @param other Remote installation.
@@ -274,8 +316,9 @@ namespace multiplayer::session
         void Admit(const protocol::Enter& request, const net::Connection& peer);
         /// @param key Previously issued continuity label, empty on first join.
         /// @param occupant Fresh connection ID.
+        /// @param identity Authenticated key for a protected connection.
         /// @return Record for this player or an empty handle when already connected.
-        Member Enroll(const protocol::ResumeKey& key, std::uint32_t occupant);
+        Member Enroll(const protocol::ResumeKey& key, std::uint32_t occupant, const std::optional<net::Fingerprint>& identity);
         /// @param assignment New server-issued identity.
         /// @param peer Transport source.
         void Assign(const protocol::Assignment& assignment, const net::Connection& peer);
@@ -343,6 +386,11 @@ namespace multiplayer::session
         std::size_t offerCount = 0;                       ///< Occupied entries.
         net::NetworkContextRegistry& registry;            ///< Owned by the runtime.
         const foundry::ModIdentity& owner;                ///< Loader identity.
+        std::filesystem::path banPath;                    ///< Private list outside game saves and package files.
+        std::optional<net::NetworkIdentity> credential;   ///< Reused across sessions on this installation.
+        std::optional<Invitation> invitation;             ///< Host only, expires with this room.
+        std::vector<net::Fingerprint> bans;               ///< Enforced before the server describes its installation.
+        Access access = Access::LAN;                      ///< Remains unchanged until the connection is closed.
         net::NetworkRegistration registration;            ///< Lifetime of the current campaign context.
         std::vector<net::Subscription> subscriptions;     ///< Removed before closing the context.
         std::unique_ptr<net::ServerBrowser> browser;      ///< Present only while searching.

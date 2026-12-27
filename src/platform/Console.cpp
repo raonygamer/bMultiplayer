@@ -1,7 +1,18 @@
 #include <multiplayer/platform/Console.hpp>
 
+#include <cstdio>
+
 namespace multiplayer::platform
 {
+    void Console::Share(std::string_view link)
+    {
+        if (link.empty() || link.find_first_of("\r\n") != link.npos)
+            return;
+        std::fwrite(link.data(), 1, link.size(), stdout);
+        std::fputc('\n', stdout);
+        std::fflush(stdout);
+    }
+
     std::string_view Console::Poll() noexcept
     {
         if (offset == end && !closed)

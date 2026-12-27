@@ -72,7 +72,35 @@ namespace multiplayer::campaign
             Logger::Info("multiplayer: operator {} seat {}", grant ? "granted" : "revoked", slot);
             break;
         }
+        case CommandType::Invite:
+            if (const auto& invite = network.GetInvitation())
+                platform::Console::Share(invite->Text());
+            else
+                Logger::Info("multiplayer: LAN servers use discovery");
+            break;
+        case CommandType::Ban:
+        case CommandType::Kick: {
+            const auto slot = command->Slot;
+            const bool ban = command->Type == CommandType::Ban;
+            if (!network.Remove(slot, network.GetParticipant(slot), ban))
+                Logger::Warn("multiplayer: cannot remove seat {}, bans require a protected connection and a writable ban file", slot);
+            else
+                Logger::Info("multiplayer: {} seat {}", ban ? "banned" : "kicked", slot);
+            break;
+        }
+        case CommandType::Bans:
+            Logger::Info("multiplayer: {} banned keys", network.GetBans().size());
+            for (const auto& key : network.GetBans())
+                Logger::Info("multiplayer: banned key {}", key.Text());
+            break;
+        case CommandType::Unban:
+            if (!network.Unban(command->Key))
+                Logger::Warn("multiplayer: no matching ban or cannot save ban list");
+            else
+                Logger::Info("multiplayer: ban removed");
+            break;
         case CommandType::Help:
+            Logger::Info("multiplayer: invite | kick <seat> | ban <seat> | bans | unban <key>");
             Logger::Info("multiplayer: players | status | op <seat> | deop <seat> | start [level [difficulty]] | retry | restart | lobby");
             break;
         default:

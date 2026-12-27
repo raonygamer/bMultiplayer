@@ -12,6 +12,10 @@ namespace multiplayer::platform
     class MULTIPLAYER_API Console
     {
     public:
+        /// Write one requested connection link to the local console, outside the runtime logger.
+        /// @param link Validated link without control characters.
+        static void Share(std::string_view link);
+
         /// @return One complete command, borrowed until the next call, or empty on no input.
         std::string_view Poll() noexcept;
         /// @param input Next local input byte.

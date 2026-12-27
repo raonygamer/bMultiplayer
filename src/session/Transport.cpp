@@ -61,6 +61,14 @@ namespace multiplayer::session
             if (!peer.IsLocal() && via == net::Transport::TCP)
                 Admit(request, peer);
         })) ||
+            !keep(listener.Register<Removal>(owner, [this](const Removal& message, const net::Connection& peer, net::Transport via)
+        {
+            if (room.Mode == Role::Guest && !peer.IsLocal() && via == net::Transport::TCP)
+            {
+                room.Error = message.Reason;
+                registration.Close();
+            }
+        })) ||
             !keep(listener.Register<Assignment>(owner, [this](const Assignment& assignment, const net::Connection& peer, net::Transport via)
         {
             if (!peer.IsLocal() && via == net::Transport::TCP)

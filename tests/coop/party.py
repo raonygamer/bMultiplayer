@@ -5,6 +5,7 @@ import ctypes
 import json
 import math
 import os
+import re
 from pathlib import Path
 import runpy
 import secrets
@@ -195,7 +196,7 @@ class Client:
         self.env = os.environ.copy()
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "PIPEWIRE_REMOTE", "GAMESCOPE_WAYLAND_DISPLAY"):
             self.env.pop(key, None)
-        self.env.update(XDG_RUNTIME_DIR=runtime, XDG_STATE_HOME=f"{runtime}/state",
+        self.env.update(XDG_RUNTIME_DIR=runtime, XDG_DATA_HOME=str(self.root / "private"), XDG_STATE_HOME=f"{runtime}/state",
                         DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus", PIPEWIRE_RUNTIME_DIR=runtime,
                         SDL_VIDEO_DRIVER="x11", SDL_AUDIO_DRIVER="dummy", MANGOHUD="0",
                         SDL_JOYSTICK_HIDAPI="0", SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0xFFFF/0xFFFF")
@@ -256,6 +257,17 @@ class Client:
         self.server.stdin.write((line + "\n").encode("ascii"))
         self.server.stdin.flush()
 
+    def invitation(self, private=True):
+        """Request a single connection link without echoing it in the test transcript."""
+        self.command("invite")
+        prefix = "black://invite/" if private else "black://server/"
+        self.logged(prefix, 10)
+        return next(line.strip() for line in self.lines().splitlines() if line.startswith(prefix))
+
+    def tail(self):
+        """Hide any operator links when reporting a failed check."""
+        return re.sub(r"black://[^\s]+", "[server link]", self.lines())[-1400:]
+
     def lines(self):
         return self.log.read_text(errors="replace")
 
@@ -291,12 +303,12 @@ class Client:
             self.party.check_stop()
             for client in self.party.clients:
                 if client.server.poll() is not None:
-                    raise RuntimeError(f"{client.name} exited during {description}\n{client.lines()[-1400:]}")
+                    raise RuntimeError(f"{client.name} exited during {description}\n{client.tail()}")
             value = check()
             if value:
                 return value
             time.sleep(.09)
-        raise TimeoutError(f"{self.name} failed to {description}\n{self.call('mission')}\n{self.lines()[-1200:]}")
+        raise TimeoutError(f"{self.name} failed to {description}\n{self.call('mission')}\n{self.tail()}")
 
     def logged(self, message, limit=40):
         self.wait(lambda: message in self.lines(), message, limit)
