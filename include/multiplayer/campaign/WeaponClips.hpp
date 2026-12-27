@@ -28,6 +28,7 @@ namespace multiplayer::campaign
     {
         std::vector<ClipPose> Keys; ///< Source poses at the clip's own sample rate.
         float Frames = 0.f;         ///< Length in the title's 60 Hz animation clock.
+        float ReloadFrame = -1.f;   ///< Native ammunition transfer event, including launchers, or negative if absent.
         float Stride = 0.f;         ///< Animation ticks per key interval.
 
         /// @param phase Animation ticks since this action started.
@@ -35,11 +36,21 @@ namespace multiplayer::campaign
         ClipPose At(float phase) const noexcept;
     };
 
+    /// Shell-fed reload in the animation's 60 Hz time base. A zero period denotes a magazine.
+    struct ShellLoop
+    {
+        float Open = 0.f;     ///< Prepare to insert a round.
+        float Period = 0.f;   ///< Time per shell.
+        float Transfer = 0.f; ///< Transfer marker within each repetition.
+        float Close = 0.f;    ///< Finish after the last shell or interruption.
+    };
+
     /// First-person actions decoded once from the player's disc. No guest pointers survive a level change.
     struct MULTIPLAYER_API WeaponClips
     {
         std::array<WeaponClip, 4> Shots; ///< The pistols select one of four firing takes.
         unsigned Count = 0;              ///< Number of valid firing takes.
+        ShellLoop Shells;                ///< Optional per-shell action.
         WeaponClip Reload;               ///< Whole magazine or shell loading action.
 
         /// @param bundle An unrelocated first-person .db read through the mounted disc.

@@ -7,7 +7,6 @@ namespace
     using namespace multiplayer;
     using namespace multiplayer::campaign;
     using runner::tests::Suite;
-    constexpr ServerRules Rules{ RuleMode::Off };    ///< All categories exclusive.
     constexpr Item Rifle{ ItemKind::Weapon, 5, 30 }; ///< Loaded from the shared rifle pool.
     constexpr Item Round{ ItemKind::Ammo, 3, 1 };    ///< A single rifle shot.
     constexpr Item Kit{ ItemKind::Kit, 0, 1 };       ///< Pouch entry.
@@ -19,46 +18,82 @@ namespace
         for (std::uint8_t id = 0; id < Inventory::WeaponCount; ++id)
         {
             const Item gun{ ItemKind::Weapon, id, 0 };
-            RUNNER_CHECK(!held.Has(gun, 3, Rules));
-            held.Credit(gun, 3);
-            held.Credit(gun, 3);
-            RUNNER_CHECK(held.Spend(gun, 3, Rules));
-            RUNNER_CHECK(!held.Spend(gun, 3, Rules));
+            RUNNER_CHECK(!held.Has(gun));
+            held.Credit(gun);
+            held.Credit(gun);
+            RUNNER_CHECK(held.Spend(gun));
+            RUNNER_CHECK(!held.Spend(gun));
         }
     }
 
-    /// Reloading cannot mint rounds. A failed full-magazine debit cannot consume a gun.
+    /// One magazine can never be spent as reserve or attached to another gun.
     void Magazine()
     {
         Stock held;
-        held.Credit(Rifle, 3);
-        held.Credit(Rifle, 3);
-        RUNNER_CHECK(held.Spend(Round, Stock::NoPool, Rules));
-        RUNNER_CHECK(!held.Spend(Rifle, 3, Rules));
-        auto partial = Rifle;
-        --partial.Amount;
-        RUNNER_CHECK(held.Spend(partial, 3, Rules));
-        RUNNER_CHECK(!held.Spend(Round, Stock::NoPool, Rules));
-        held.Credit({ ItemKind::Ammo, 3, 20 });
-        RUNNER_CHECK(!held.Spend(partial, 3, Rules));
-        for (unsigned i = 0; i < 20; ++i)
-            RUNNER_CHECK(held.Spend(Round, Stock::NoPool, Rules));
-        RUNNER_CHECK(!held.Spend(Round, Stock::NoPool, Rules));
+        RUNNER_CHECK(held.Credit(Rifle));
+        RUNNER_CHECK(!held.Credit(Rifle));
+        RUNNER_CHECK(!held.Spend(Round));
+        RUNNER_CHECK(held.Fire(Rifle.ID));
+        RUNNER_CHECK(!held.Spend(Rifle));
+        RUNNER_CHECK(!held.Spend({ ItemKind::Weapon, Rifle.ID, 0 }));
+        RUNNER_CHECK(held.Credit({ ItemKind::Ammo, 3, 20 }));
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 30, 30) == 1);
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 30, 30) == 0);
+        RUNNER_CHECK(held.Spend(Rifle));
+        RUNNER_CHECK(held.Loaded(Rifle.ID) == 0);
+        RUNNER_CHECK(!held.Fire(Rifle.ID));
+        RUNNER_CHECK(held.Reserve(3) == 19);
+    }
+
+    /// No number of trigger requests can consume loose ammunition without a reload.
+    void Empty()
+    {
+        Stock held;
+        RUNNER_CHECK(held.Credit(Rifle));
+        RUNNER_CHECK(held.Credit({ ItemKind::Ammo, 3, 22 }));
+        for (unsigned i = 0; i < 30; ++i)
+            RUNNER_CHECK(held.Fire(Rifle.ID));
+        RUNNER_CHECK(!held.Fire(Rifle.ID));
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 30, 0) == 0);
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 30, 1) == 1);
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 30, 30) == 21);
+        RUNNER_CHECK(!held.Reserve(3));
+        RUNNER_CHECK(held.Loaded(Rifle.ID) == 22);
+    }
+
+    /// Repeated awards and malformed stack widths cannot wrap into an empty balance.
+    void Limits()
+    {
+        Stock held;
+        RUNNER_CHECK(held.Credit({ ItemKind::Ammo, 3, 65535 }));
+        RUNNER_CHECK(!held.Credit(Round));
+        RUNNER_CHECK(held.Reserve(3) == 65535);
+        RUNNER_CHECK(!held.Reserve(100));
+        RUNNER_CHECK(held.Credit({ ItemKind::Kit, 0, 3 }));
+        RUNNER_CHECK(!held.Credit(Kit));
+        RUNNER_CHECK(held.Packs() == 3);
+        RUNNER_CHECK(held.Credit(Rifle));
+        RUNNER_CHECK(held.Load(Rifle.ID, 3, 65536, 65535) == 0);
+        RUNNER_CHECK(held.Load(255, 3, 50, 50) == 0);
+        RUNNER_CHECK(held.Load(Rifle.ID, 255, 50, 50) == 0);
+        RUNNER_CHECK(!held.Fire(255));
+        RUNNER_CHECK(held.Count() == 1);
+        RUNNER_CHECK(held.Loaded(Rifle.ID) == 30);
+        RUNNER_CHECK(held.Reserve(3) == 65535);
     }
 
     /// A server can enable infinite ammunition without authorizing all possible drops.
     void Infinite()
     {
         Stock held;
-        constexpr ServerRules enabled{ RuleMode::On };
         held.Refill(3, 30);
         held.Refill(3, 12);
         held.Refill(3, 65536);
-        held.Refill(Stock::NoPool, 100);
-        RUNNER_CHECK(!held.Spend(Rifle, 3, enabled));
-        RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 7, 1 }, Stock::NoPool, enabled));
-        RUNNER_CHECK(held.Spend({ ItemKind::Ammo, 3, 30 }, Stock::NoPool, enabled));
-        RUNNER_CHECK(!held.Spend(Round, Stock::NoPool, enabled));
+        held.Refill(Inventory::AmmoCount, 100);
+        RUNNER_CHECK(!held.Spend(Rifle));
+        RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 7, 1 }));
+        RUNNER_CHECK(held.Spend({ ItemKind::Ammo, 3, 30 }));
+        RUNNER_CHECK(!held.Spend(Round));
     }
 
     /// A secondary reserve cannot be paid by rifle or 40 mm rounds, nor survive dropping the weapon.
@@ -67,20 +102,20 @@ namespace
         Stock held;
         const Item weapon{ ItemKind::Weapon, 16, 30 };
         held.SetSecondary(16, 2);
-        held.Credit(weapon, 3);
+        held.Credit(weapon);
         held.Credit({ ItemKind::Ammo, 5, 4 });
-        RUNNER_CHECK(!held.FireSecondary(16));
+        RUNNER_CHECK(!held.Fire(16, true));
         held.SetSecondary(16, 3);
-        RUNNER_CHECK(!held.FireSecondary(17));
-        RUNNER_CHECK(!held.FireSecondary(7));
+        RUNNER_CHECK(!held.Fire(17, true));
+        RUNNER_CHECK(!held.Fire(7, true));
         for (unsigned i = 0; i < 3; ++i)
-            RUNNER_CHECK(held.FireSecondary(16));
-        RUNNER_CHECK(!held.FireSecondary(16));
-        RUNNER_CHECK(held.Spend({ ItemKind::Ammo, 5, 4 }, Stock::NoPool, Rules));
+            RUNNER_CHECK(held.Fire(16, true));
+        RUNNER_CHECK(!held.Fire(16, true));
+        RUNNER_CHECK(held.Spend({ ItemKind::Ammo, 5, 4 }));
         held.SetSecondary(16, 1);
-        RUNNER_CHECK(held.Spend(weapon, 3, Rules));
-        held.Credit(weapon, 3);
-        RUNNER_CHECK(!held.FireSecondary(16));
+        RUNNER_CHECK(held.Spend(weapon));
+        held.Credit(weapon);
+        RUNNER_CHECK(!held.Fire(16, true));
     }
 
     /// Every attachment belongs to exactly one weapon and may change hands only once.
@@ -95,51 +130,46 @@ namespace
             {
                 auto candidate = item;
                 candidate.ID = static_cast<std::uint8_t>(other);
-                RUNNER_CHECK(held.Has(candidate, Stock::NoPool, Rules) == (other == id));
+                RUNNER_CHECK(held.Has(candidate) == (other == id));
             }
-            RUNNER_CHECK(held.Spend(item, Stock::NoPool, Rules));
-            RUNNER_CHECK(!held.Spend(item, Stock::NoPool, Rules));
+            RUNNER_CHECK(held.Spend(item));
+            RUNNER_CHECK(!held.Spend(item));
         }
     }
 
-    /// Toggling one category must not affect unrelated items or erase legitimate local pickups.
+    /// Every mode checks the earned quantity. Sharing only affects how a pickup is consumed.
     void Policy()
     {
         Stock held;
-        held.Credit(Kit);
-        RUNNER_CHECK(held.Spend(Kit, Stock::NoPool, Rules));
-        RUNNER_CHECK(!held.Spend(Kit, Stock::NoPool, Rules));
-        auto local = Rules;
-        local.Exclusive &= ~ServerRules::Health;
-        held.Observe(local);
-        held.Observe(Rules);
-        RUNNER_CHECK(held.Has(Kit, Stock::NoPool, Rules));
-        RUNNER_CHECK(!held.Has(Rifle, 3, Rules));
-        RUNNER_CHECK(!held.Has(Round, Stock::NoPool, Rules));
-        held = {};
-        RUNNER_CHECK(!held.Has(Kit, Stock::NoPool, Rules));
+        RUNNER_CHECK(held.Credit(Kit));
+        RUNNER_CHECK(held.Spend(Kit));
+        RUNNER_CHECK(!held.Spend(Kit));
+        RUNNER_CHECK(!held.Has(Kit));
+        RUNNER_CHECK(!held.Has(Rifle));
+        RUNNER_CHECK(!held.Has(Round));
     }
 
     /// Out-of-catalog IDs are invalid even for local pickups.
     void Bounds()
     {
         Stock held;
-        constexpr ServerRules local{ RuleMode::On, 0 };
         for (unsigned kind = 0; kind < 256; ++kind)
         {
             const Item unknown{ static_cast<ItemKind>(kind), 255, 1 };
             held.Credit(unknown);
-            RUNNER_CHECK(!held.Spend(unknown, Stock::NoPool, local));
+            RUNNER_CHECK(!held.Spend(unknown));
         }
-        RUNNER_CHECK(!held.Spend({ ItemKind::Kit, 0, 2 }, Stock::NoPool, local));
-        RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 0, 0 }, Stock::NoPool, local));
+        RUNNER_CHECK(!held.Spend({ ItemKind::Kit, 0, 2 }));
+        RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 0, 0 }));
     }
 
+    const Suite Dry(BRUNNER_TEST_NAME, "empty", Empty);               ///< No firing from reserves.
+    const Suite Maximum(BRUNNER_TEST_NAME, "limits", Limits);         ///< No debt or overflow.
     const Suite Alternate(BRUNNER_TEST_NAME, "secondary", Secondary); ///< Independent launcher reserve.
     const Suite Guns(BRUNNER_TEST_NAME, "ownership", Ownership);      ///< No duplicate drops.
     const Suite Ammo(BRUNNER_TEST_NAME, "magazines", Magazine);       ///< Atomic magazine debit.
     const Suite Refill(BRUNNER_TEST_NAME, "infinite", Infinite);      ///< Refill policy.
     const Suite Gear(BRUNNER_TEST_NAME, "attachments", Attachments);  ///< Compatible suppressors.
-    const Suite Changes(BRUNNER_TEST_NAME, "rules", Policy);          ///< Partial host overrides.
+    const Suite Changes(BRUNNER_TEST_NAME, "rules", Policy);          ///< Consistent ownership.
     const Suite Unknown(BRUNNER_TEST_NAME, "bounds", Bounds);         ///< Invalid requests.
 }

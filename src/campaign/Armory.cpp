@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Armory.hpp>
+#include <multiplayer/campaign/WeaponLibrary.hpp>
 
 #include <foundry/black/Game.hpp>
 #include <foundry/black/PickupManager.hpp>
@@ -8,59 +9,38 @@
 
 namespace multiplayer::campaign
 {
-    Armory::Armory(const RoomSettings& options) noexcept :
+    Armory::Armory(const RoomSettings& options, const WeaponLibrary& actions) noexcept :
+        library(actions),
         settings(options)
     {
-    }
-
-    unsigned Armory::Pool(unsigned weapon) noexcept
-    {
-        const auto* db = black::WeaponDatabase::Current ? black::WeaponDatabase::Get() : nullptr;
-        const auto* entry = db && weapon < Inventory::WeaponCount ? db->Definition(weapon) : nullptr;
-        return entry && entry->Optics ? entry->Optics->AmmoKind : Stock::NoPool;
     }
 
     void Armory::Update(const API& network, const Player& local) noexcept
     {
         running = false;
         const auto owner = network.GetRoom().Mode == Role::Host ? network.GetParticipant(0) : 0;
-        if (owner != host || (owner && load != local.Load))
+        if (owner != host || issued != spawn)
         {
             owners = {};
             clocks = {};
             time = 0;
-            starting = {};
+            reloads = {};
             host = owner;
-            load = local.Load;
-            issued = false;
+            issued = spawn;
         }
-        if (!owner || !local.Ready || !local.InMission || !settings.Get())
+        if (!owner || !spawn || !local.Ready || !local.InMission || !settings.Get())
             return;
         const auto* world = black::World::Get();
         if (!world || !(world->Timer.Time >= 0 && world->Timer.Time < 1.e8f))
             return;
         const auto now = static_cast<std::uint64_t>(std::round(static_cast<double>(world->Timer.Time) * 1000.));
         if (now < time)
+        {
             clocks = {};
+            reloads = {};
+        }
         time = now;
         running = local.Playing;
-        if (!issued)
-        {
-            if (!world->Local.Carried.Weapon && !local.Playing)
-                return;
-            const auto initial = Inventory::Read(world->Local);
-            for (std::size_t i = 0; i < initial.Count; ++i)
-            {
-                const auto& item = initial.Items[i];
-                starting.Credit(item, item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool);
-            }
-            // USA 0x1EFEE7 decrements WeaponInstance::Secondary->Reserve separately.
-            for (const auto weapon : world->Local.Carried.GetSlots())
-                if (weapon && weapon->Secondary)
-                    starting.SetSecondary(weapon->ID, weapon->Secondary->Reserve);
-            issued = true;
-        }
-        starting.Observe(*settings.Get());
         for (std::uint8_t i = 1; i < Capacity; ++i)
         {
             const auto peer = network.GetParticipant(i);
@@ -68,29 +48,86 @@ namespace multiplayer::campaign
             {
                 owners[i] = peer;
                 held[i] = starting;
+                reloads[i] = {};
+                clocks[i] = {};
             }
-            if (peer)
-                held[i].Observe(*settings.Get());
+            if (!peer || !reloads[i].Active())
+                continue;
+            const auto* state = network.GetPlayer(i);
+            if (state && state->Down)
+                reloads[i] = {};
+            else if (running)
+                reloads[i].Step(held[i].Items, time);
         }
+    }
+
+    const Stock* Armory::Balance(std::uint8_t slot) const noexcept
+    {
+        return slot < Capacity && owners[slot] ? &held[slot].Items : nullptr;
+    }
+
+    bool Armory::Select(std::uint8_t slot, std::uint8_t weapon) noexcept
+    {
+        if (!Deposit(slot, { ItemKind::Weapon, weapon, 0 }, false))
+            return false;
+        auto& selected = held[slot].Equipped;
+        if (weapon != selected)
+        {
+            reloads[slot] = {};
+            selected = weapon;
+        }
+        return true;
+    }
+
+    void Armory::StartReload(std::uint8_t slot, bool launch) noexcept
+    {
+        auto& gear = held[slot];
+        const auto id = gear.Equipped;
+        const auto* db = black::WeaponDatabase::Get();
+        const auto* entry = db ? db->Definition(id) : nullptr;
+        if (!entry || !entry->Optics || !gear.Items.Has({ ItemKind::Weapon, id, 0 }))
+            return;
+        const auto& mode = *entry->Optics;
+        const auto pool = mode.AmmoKind;
+        if (pool >= Inventory::AmmoCount || gear.Items.Loaded(id) >= mode.MagazineSize)
+            return;
+        const auto* actions = library.Find(id, entry->Name);
+        if (!actions)
+            return;
+        if (settings.Unlimited().value_or(black::World::Get()->SilverWeapons != 0))
+            gear.Items.Refill(pool, mode.MagazineSize);
+        if (gear.Items.Reserve(pool))
+            reloads[slot].Begin(id, pool, mode.MagazineSize, *actions, launch, time);
+    }
+
+    bool Armory::HandleReload(std::uint8_t slot, bool request, bool interrupt) noexcept
+    {
+        if (!running || slot >= Capacity || !owners[slot])
+            return false;
+        auto& reload = reloads[slot];
+        if (request && !reload.Active())
+            StartReload(slot, false);
+        if (interrupt)
+            reload.Interrupt();
+        return reload.Active();
     }
 
     void Armory::Issue(std::uint8_t slot, Item item, std::uint32_t reserve) noexcept
     {
         if (slot >= Capacity || !owners[slot])
             return;
-        held[slot].Credit(item, item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool);
-        if (item.Kind == ItemKind::Weapon && reserve)
-            held[slot].SetSecondary(item.ID, reserve);
+        if (held[slot].Items.Credit(item) && item.Kind == ItemKind::Weapon && reserve)
+            held[slot].Items.SetSecondary(item.ID, reserve);
     }
 
     bool Armory::Ready(std::uint8_t slot) const noexcept
     {
-        return running && slot < Capacity && clocks[slot].Ready(owners[slot], time);
+        return running && slot < Capacity && !reloads[slot].Active() && clocks[slot].Ready(owners[slot], time);
     }
 
     bool Armory::Use(std::uint8_t slot, protocol::Action action, unsigned weapon, bool suppressed) noexcept
     {
-        if (!Ready(slot) || weapon >= Inventory::WeaponCount)
+        if (!Ready(slot) || weapon >= Inventory::WeaponCount || held[slot].Equipped != weapon)
             return false;
         const auto* db = black::WeaponDatabase::Get();
         const auto* entry = db ? db->Definition(weapon) : nullptr;
@@ -118,13 +155,15 @@ namespace multiplayer::campaign
         case protocol::Action::Launch:
             if (!Fire(slot, weapon, suppressed))
                 return false;
+            if (action == protocol::Action::Launch)
+                StartReload(slot, true);
             break;
         case protocol::Action::Throw:
             if (!Deposit(slot, { ItemKind::Ammo, 7, 1 }, true))
                 return false;
             break;
         case protocol::Action::Secondary:
-            if (!held[slot].FireSecondary(weapon))
+            if (!held[slot].Items.Fire(weapon, true))
                 return false;
             break;
         default:
@@ -138,9 +177,17 @@ namespace multiplayer::campaign
     {
         if (slot >= Capacity || !owners[slot] || !settings.Get())
             return false;
-        const auto pool = item.Kind == ItemKind::Weapon ? Pool(item.ID) : Stock::NoPool;
-        auto& stock = held[slot];
-        return commit ? stock.Spend(item, pool, *settings.Get()) : stock.Has(item, pool, *settings.Get());
+        auto& gear = held[slot];
+        if (!commit)
+            return gear.Items.Has(item);
+        if (!gear.Items.Spend(item))
+            return false;
+        if (item.Kind == ItemKind::Weapon && gear.Equipped == item.ID)
+        {
+            reloads[slot] = {};
+            gear.Equipped = Inventory::WeaponCount;
+        }
+        return true;
     }
 
     bool Armory::Fire(std::uint8_t slot, unsigned weapon, bool suppressed) noexcept
@@ -156,11 +203,11 @@ namespace multiplayer::campaign
         if (!entry || !entry->Optics || entry->Optics->AmmoKind >= Inventory::AmmoCount)
             return false;
         const auto pool = entry->Optics->AmmoKind;
-        if (!Deposit(slot, { ItemKind::Ammo, static_cast<std::uint8_t>(pool), 1 }, true))
+        if (!held[slot].Items.Fire(weapon))
             return false;
         // BLACK replenishes a magazine's worth after a player shot at 0x1EFC15.
         if (settings.Unlimited().value_or(black::World::Get()->SilverWeapons != 0))
-            held[slot].Refill(pool, entry->Optics->MagazineSize);
+            held[slot].Items.Refill(pool, entry->Optics->MagazineSize);
         return true;
     }
 

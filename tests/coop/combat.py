@@ -45,6 +45,54 @@ def equip(shooter, weapon, rounds):
                       secondary=equipped["secondary"])["ok"]
 
 
+def magazines(party):
+    """Follow six distinct native reloads on the server and a predicted player."""
+    host = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic",
+                                                 "level": 3, "infinite_ammo": True})
+    host.logged("multiplayer: dedicated 127.")
+    guest = party.add("Guest")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "player control")
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    slot = guest.probe("lobby")["slot"]
+
+    def balance():
+        return host.probe("balance", slot=slot)
+
+    issue = guest.probe("inventory")
+    initial = balance()
+    assert sorted(issue["slots"]) == [gun[:2] for gun in initial["slots"]], (issue, initial)
+    assert initial["ammo"] == issue["ammo"]
+    for stem, rounds, pool, expected in (("GK1", 6, 0, 12), ("SHG", 2, 1, 6), ("RM1", 2, 1, 8),
+                                         ("RPG", 1, 4, 1), ("GRL", 1, 5, 1), ("MGN", 2, 9, 6)):
+        equip(guest, "BG1_" + stem, rounds)
+        time.sleep(2.25)
+        weapon = guest.probe("rewards")["weapon"]
+
+        def magazine(data):
+            return next((gun[1] for gun in data["slots"] if gun[0] == weapon), -1)
+
+        assert magazine(balance()) == rounds
+        if pool in (1, 4, 5):
+            guest.key("Mouse1", .115)
+            guest.wait(lambda: magazine(balance()) == rounds - 1, "charge one shot")
+        if pool not in (4, 5):
+            time.sleep(1.9 if pool == 1 else .2)
+            guest.key("r", .13)
+        observed = set()
+        def complete():
+            stock = balance()
+            observed.add(magazine(stock))
+            local = guest.probe()
+            return (stock["ready"] and not local["weapon_state"] and
+                    magazine(stock) == expected == local["rounds"])
+        guest.wait(complete, "finish " + stem, 12)
+        assert balance()["ammo"][pool] == guest.probe("inventory")["ammo"][pool]
+        if pool == 1:
+            assert set(range(2, expected + 1)) <= observed, (stem, observed)
+        print(stem, "loaded", expected, "reserve", balance()["ammo"][pool], flush=True)
+
+
 def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
     if weapon and (weapon != "BG1_BNS" or shooter.call("mission")["player"]["weapon"] != weapon):

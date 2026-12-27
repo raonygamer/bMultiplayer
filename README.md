@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.11 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.12 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 

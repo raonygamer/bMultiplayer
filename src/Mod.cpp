@@ -202,6 +202,10 @@ namespace multiplayer
                     auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked());
                     Effects.GetLife().ApplyInput(pad);
                     Network.SetControls(pad);
+                    const auto reload = (pad.Buttons & protocol::Controls::Reload) ? pad.Weapon : std::uint8_t{};
+                    if (reload && reload != reloading)
+                        Network.RequestAction(protocol::Action::Reload, reload);
+                    reloading = reload;
                 }
                 Network.EndFrame();
                 if (dedicated)
@@ -247,7 +251,7 @@ namespace multiplayer
             std::filesystem::path configuration;                                             ///< Consumed only after the loader has finished startup.
             session::Session Network;                                                        ///< Shared service.
             campaign::Actors Characters{ Network, Settings };                                ///< Native partner and AI controllers.
-            campaign::Armory Supplies{ Settings };                                           ///< Server equipment balances.
+            campaign::Armory Supplies{ Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
             campaign::Combat Shots{ Network, Characters, Supplies };                         ///< Native shot replay.
             campaign::WorldEvents Effects{ Network, Characters, Shots, Settings, Supplies }; ///< Host-confirmed world events.
 
@@ -264,6 +268,7 @@ namespace multiplayer
             std::optional<campaign::Dedicated> dedicated;                                                             ///< Unattended retail mission driver.
             campaign::PlayerSampler sampler;                                                                          ///< Reads local state at the wire cadence.
             Player local;                                                                                             ///< Most recent sample.
+            std::uint8_t reloading = 0;                                                                               ///< Send one reliable reload press per action.
             SeatMask members = 0;                                                                                     ///< Last reported membership.
             JoinError joinError = JoinError::None;                                                                    ///< Last reported admission status.
         };
@@ -286,7 +291,7 @@ namespace multiplayer
             // reach BLACK after the campaign hooks have run.
             campaign->Probe.emplace(campaign->Network, campaign->Effects, campaign->Supplies, context.Hooks);
 #endif
-            if (!campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
+            if (!campaign->Supplies.Install(context.Hooks) || !campaign->Reserves.Install(context.Hooks) || !campaign->Pause.Install(context.Hooks) || !campaign->Missions.Install(context.Hooks, campaign->Network) || !campaign->Characters.Install(context.Hooks, campaign->Effects.GetLife()) || !campaign->Shots.Install(context.Hooks) || !campaign->Effects.Install(context.Hooks))
             {
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;

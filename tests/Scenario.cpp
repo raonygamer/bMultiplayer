@@ -102,6 +102,23 @@ namespace multiplayer::tests
         }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
+        if (action == "balance")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            const auto* stock = slot < Capacity ? supplies.Balance(static_cast<std::uint8_t>(slot)) : nullptr;
+            if (!stock)
+                return { { "ok", false } };
+            result["slots"] = JSON::array();
+            for (std::uint8_t id = 0; id < campaign::Inventory::WeaponCount; ++id)
+                if (stock->Has({ campaign::ItemKind::Weapon, id, 0 }))
+                    result["slots"].push_back({ id, stock->Loaded(id), stock->Secondary(id) });
+            for (unsigned i = 0; i < campaign::Inventory::AmmoCount; ++i)
+                result["ammo"].push_back(stock->Reserve(i));
+            result["packs"] = stock->Packs();
+            result["time"] = supplies.Time();
+            result["ready"] = supplies.Ready(static_cast<std::uint8_t>(slot));
+            return result;
+        }
         if (action == "issue")
         {
             const auto slot = request.Arguments.value("slot", unsigned(Capacity));

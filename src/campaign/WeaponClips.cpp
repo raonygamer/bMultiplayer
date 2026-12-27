@@ -128,6 +128,20 @@ namespace multiplayer::campaign
             }
         };
 
+        /// @param bank Complete animation bank.
+        /// @param node Candidate action.
+        /// @param track Receives its bounded key metadata.
+        /// @param range Receives the 60 Hz playback interval.
+        /// @return Whether a supported leaf covers exactly the advertised frames.
+        bool ClipTrack(BundleView bank, const black::AnimationNode& node, black::AnimationTrack& track, black::AnimationRange& range) noexcept
+        {
+            if ((node.Type & 63) != 22 || !Record(bank, node.Range, range) || !Record(bank, node.First, track) ||
+                track.Format != 4 || track.Keys < 2 || track.Keys > KeyLimit || range.Start != 0.f || range.Stride != 2.f ||
+                !(range.Last >= static_cast<float>(track.Keys - 1) * range.Stride && range.Last < static_cast<float>(track.Keys) * range.Stride))
+                return false;
+            return true;
+        }
+
         /// @param bank BNKS bytes.
         /// @param node Leaf selected by the shot or reload graph.
         /// @param rig Verified hierarchy and locators.
@@ -137,9 +151,7 @@ namespace multiplayer::campaign
         {
             black::AnimationRange range;
             black::AnimationTrack track;
-            if ((node.Type & 63) != 22 || !Record(bank, node.Range, range) || !Record(bank, node.First, track) ||
-                track.Format != 4 || track.Keys < 2 || track.Keys > KeyLimit || range.Start != 0.f || range.Stride != 2.f ||
-                !(range.Last >= static_cast<float>(track.Keys - 1) * range.Stride && range.Last < static_cast<float>(track.Keys) * range.Stride))
+            if (!ClipTrack(bank, node, track, range))
                 return false;
             auto cursor = bank.subspan(node.First + sizeof(track));
             std::vector<std::array<Joint, JointLimit>> poses(track.Keys);
@@ -169,6 +181,8 @@ namespace multiplayer::campaign
             clip.Keys.reserve(track.Keys);
             clip.Frames = range.Last + 1.f;
             clip.Stride = range.Stride;
+            if (const auto transfer = track.FindTrigger(bank, "animtrigger:weapon", "reload"); transfer && *transfer <= range.Last)
+                clip.ReloadFrame = *transfer;
             for (const auto& pose : poses)
             {
                 auto gun = pose[rig.Barrel].Transform(rig.Socket);
@@ -203,6 +217,37 @@ namespace multiplayer::campaign
                 return true;
             }
             return false;
+        }
+
+        /// @param bank BNKS bytes.
+        /// @param dictionary Root table.
+        /// @param suffix Action selected by the reload dispatcher at USA 0x17B850.
+        /// @param duration Scaled length in 60 Hz ticks.
+        /// @param marker If supplied, require a weapon reload event in the clip.
+        /// @return Whether the time range and optional transfer event are usable.
+        bool Timing(BundleView bank, const black::AnimationDictionary& dictionary, std::string_view suffix, float& duration, float* marker = nullptr)
+        {
+            black::AnimationNode node;
+            std::uint32_t offset;
+            if (!Action(bank, dictionary, suffix, node, offset))
+                return false;
+            float scale = 1.f;
+            // A type 8 node wraps one clip with a time multiplier in Range.
+            if ((node.Type & 63) == 8 && (node.Count != 1 || !Record(bank, node.Range, scale) ||
+                                          !(scale > 0.f && scale <= 8.f) || !Record(bank, node.First, node)))
+                return false;
+            black::AnimationRange range;
+            black::AnimationTrack track;
+            if (!ClipTrack(bank, node, track, range))
+                return false;
+            duration = (range.Last + 1.f) * scale;
+            if (!marker)
+                return true;
+            const auto frame = track.FindTrigger(bank, "animtrigger:weapon", "reload");
+            if (!frame || *frame > range.Last)
+                return false;
+            *marker = *frame * scale;
+            return true;
         }
     }
 
@@ -243,6 +288,11 @@ namespace multiplayer::campaign
         if (!Action(bank, dictionary, "_S_101", reload, reloadOffset) || !Decode(bank, reload, rig, result.Reload) ||
             !Action(bank, dictionary, "_S_100", shot, shotOffset))
             return {};
+        // USA 0x17B892 selects S_502 for each shell, with S_181 as its fallback.
+        ShellLoop loop;
+        if (Timing(bank, dictionary, "_S_180", loop.Open) && Timing(bank, dictionary, "_S_182", loop.Close) &&
+            (Timing(bank, dictionary, "_S_502", loop.Period, &loop.Transfer) || Timing(bank, dictionary, "_S_181", loop.Period, &loop.Transfer)))
+            result.Shells = loop;
         if ((shot.Type & 63) != 3)
         {
             if (!Decode(bank, shot, rig, result.Shots[0]))

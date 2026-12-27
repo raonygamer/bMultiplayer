@@ -120,12 +120,16 @@ namespace multiplayer::campaign
             result.Movement = plan.Direction;
             result.Stance = pad->Buttons & (Player::Crouched | Player::Using);
             const auto id = static_cast<std::uint8_t>(pad->Weapon - 1);
-            if (pad->Weapon && id < Inventory::WeaponCount && supplies.Deposit(slot, { ItemKind::Weapon, id, 0 }, false))
+            if (pad->Weapon && supplies.Select(slot, id))
             {
                 result.Weapon = pad->Weapon;
                 if ((pad->Buttons & Controls::Suppressor) && supplies.Deposit(slot, { ItemKind::Suppressor, id, 1 }, false))
                     result.Stance |= Player::Suppressed;
-                result.Stance |= pad->Buttons & Player::Action;
+                const bool request = network.TakeAction(slot, protocol::Action::Reload);
+                if (supplies.HandleReload(slot, request, (pad->Buttons & Controls::Actions) == Controls::Trigger))
+                    result.Stance |= Player::Reloading;
+                else
+                    result.Stance |= pad->Buttons & (Player::Action & ~Player::Reloading);
             }
         }
         const auto orientation = Joint::View(result.Yaw, result.Pitch);

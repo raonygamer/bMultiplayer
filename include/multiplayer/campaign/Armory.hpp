@@ -1,21 +1,49 @@
 #pragma once
 
+#include <multiplayer/campaign/Reload.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 #include <multiplayer/campaign/Stock.hpp>
 #include <multiplayer/campaign/Transfer.hpp>
 
+#include <foundry/HookGroup.hpp>
+
+namespace black
+{
+    struct Loadout;
+}
+
 namespace multiplayer::campaign
 {
+    class WeaponLibrary;
+
     /// Mission supplies issued by the simulation. A guest cannot refill them by changing its load counter.
     class MULTIPLAYER_API Armory
     {
     public:
         /// @param options Effective rules selected by the server.
-        explicit Armory(const RoomSettings& options) noexcept;
+        /// @param actions Shared native timing data, owned by the actor system.
+        Armory(const RoomSettings& options, const WeaponLibrary& actions) noexcept;
+        /// @param hooks Startup bindings that observe mission issue and checkpoints.
+        /// @return Whether the native inventory boundaries are available.
+        bool Install(foundry::HookGroup& hooks);
         /// @param network Current room and admitted participants.
         /// @param local Server's own mission generation and load state.
         void Update(const API& network, const Player& local) noexcept;
+
+        /// @param slot Seat assigned by the server.
+        /// @return Current authoritative inventory, or null outside this mission.
+        const Stock* Balance(std::uint8_t slot) const noexcept;
+
+        /// @param slot Seat assigned by the server.
+        /// @param weapon Requested definition, zero based.
+        /// @return Whether the player may draw this weapon.
+        bool Select(std::uint8_t slot, std::uint8_t weapon) noexcept;
+        /// @param slot Seat assigned by the server.
+        /// @param request Begin a manual reload on this frame.
+        /// @param interrupt Request interruption of a per-round action.
+        /// @return Whether the server is reloading this weapon.
+        bool HandleReload(std::uint8_t slot, bool request, bool interrupt) noexcept;
 
         /// @param slot Admitted guest receiving equipment.
         /// @param item Actual inventory gain.
@@ -52,19 +80,34 @@ namespace multiplayer::campaign
         /// @param suppressed Whether the shot requires an owned attachment.
         /// @return Whether the player can fire, charging one round for a counted shot.
         bool Fire(std::uint8_t slot, unsigned weapon, bool suppressed) noexcept;
-        /// @param weapon Native weapon ID.
-        /// @return The shared ammo pool, or Stock::NoPool for a missing definition.
-        static unsigned Pool(unsigned weapon) noexcept;
+        /// @param slot Equipped participant.
+        /// @param launch True for an automatic reload embedded in a shot.
+        void StartReload(std::uint8_t slot, bool launch) noexcept;
 
-        const RoomSettings& settings;                    ///< Rules select the countable categories.
-        std::array<Stock, Capacity> held = {};           ///< Per-seat balances.
+        /// One issued inventory and its selected weapon.
+        struct Equipment
+        {
+            Stock Items;                                    ///< Weapon instances and ammunition issued by the simulation.
+            std::uint8_t Equipped = Inventory::WeaponCount; ///< Definition, or the catalogue limit for none.
+        };
+
+        /// @param issue Mission issue from BLACK's level start record.
+        /// @param primary Primary definition after BLACK applies its reward selection.
+        /// @param bonus The mission includes the bonus attachment.
+        void MakeKit(const black::Loadout& issue, std::uint8_t primary, bool bonus) noexcept;
+
+        const WeaponLibrary& library;                    ///< Immutable authored shot and reload actions.
+        const RoomSettings& settings;                    ///< Server ammunition policy.
+        std::array<Reload, Capacity> reloads = {};       ///< One reload at a time, reset on a new owner or attempt.
+        std::array<Equipment, Capacity> held = {};       ///< Per-seat balances.
         std::array<std::uint32_t, Capacity> owners = {}; ///< Admitted participant identities.
         std::array<FireCadence, Capacity> clocks = {};   ///< One recovery per seat across attack types.
         std::uint64_t time = 0;                          ///< Pauses with the simulation.
         bool running = false;                            ///< Valid simulation clock and game state.
-        Stock starting;                                  ///< Captured before host acquisitions.
+        bool retry = false;                              ///< BLACK is resuming a checkpoint.
+        Equipment starting;                              ///< Issued by the mission before anyone can collect supplies.
         std::uint32_t host = 0;                          ///< Server incarnation.
-        std::uint8_t load = 0;                           ///< Server attempt.
-        bool issued = false;                             ///< Initial loadout captured.
+        std::uint32_t spawn = 0;                         ///< Advances at BLACK's respawn boundary, independent of streaming.
+        std::uint32_t issued = 0;                        ///< Last issue applied to these participants.
     };
 }

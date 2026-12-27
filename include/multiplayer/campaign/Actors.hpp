@@ -142,6 +142,12 @@ namespace multiplayer::campaign
         /// @return True for a partner or an AI whose damage belongs to the host.
         bool IsRemote(const black::Character& body) const noexcept;
 
+        /// @return Authored actions shared by the animation and server equipment systems.
+        const WeaponLibrary& GetWeaponLibrary() const noexcept
+        {
+            return library;
+        }
+
     private:
         /// @param hooks Permanent lifetime group.
         void InstallWaves(foundry::HookGroup& hooks);
