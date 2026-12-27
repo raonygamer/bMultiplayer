@@ -690,7 +690,7 @@ namespace
         REQUIRE(!pending.Automatic());
         pending.Item.Kind = ItemKind::Kit;
         REQUIRE(pending.Automatic());
-        for (const auto action : { Exchange::Offer, Exchange::Swap, Exchange::Commit, Exchange::Cancel })
+        for (const auto action : { Exchange::Offer, Exchange::Remove, Exchange::Place, Exchange::Reject })
         {
             pending.Action = action;
             REQUIRE(!pending.Automatic());
@@ -1469,6 +1469,17 @@ namespace
         REQUIRE(Validate(Kind::Shots, fabricated.Payload));
         REQUIRE(sender->Send(fabricated, Transport::TCP).has_value());
         REQUIRE(!first->Campaign.Send(0, Stream::Shots, fabricated.Payload.subspan(12)));
+        Frame<Kind::World> world;
+        world.Routing = { Kind::World, 1, host->Campaign.GetParticipant(1), server, 505 };
+        body = {};
+        body[4] = 1;
+        Write(body, 8, 1u);
+        const campaign::Transfer grant{ campaign::Exchange::Grant, 42, { 33, {}, 12, campaign::ItemKind::Weapon, 1, 1, 1, true } };
+        const auto event = grant.Encode();
+        std::copy_n(event.Data.begin(), campaign::Event::Short, body.begin() + 12);
+        world.Payload = Bytes(body).first(12 + campaign::Event::Short);
+        REQUIRE(Validate(Kind::World, world.Payload));
+        REQUIRE(sender->Send(world, Transport::TCP).has_value());
         Frame<Kind::Value> value;
         value.Routing = { Kind::Value, 1, host->Campaign.GetParticipant(1), server, 502 };
         Write(body, 0, PauseChannel);
@@ -1487,6 +1498,7 @@ namespace
         REQUIRE(host->Campaign.GetPlayer(2) && host->Campaign.GetPlayer(2)->Feet == Pose().Feet);
         REQUIRE(host->Campaign.GetValue(PauseChannel).empty());
         REQUIRE(!host->Campaign.Receive(1, Stream::Shots, body));
+        REQUIRE(!host->Campaign.Receive(1, Stream::World, body));
         first->Campaign.Stop();
         Exchange(*host, *second, 800);
         REQUIRE(host->Campaign.GetRoom().Members == 4 && room.GetLocalServer()->GetClients().size() == 1);
@@ -1638,6 +1650,25 @@ namespace
         placed.Weapon = 1;
         server.Resolve(1, placed);
         advance(3);
+        const ItemInput claim{ .Key = 20, .Ticket = 31, .Verb = ItemAction::Recover, .Category = 2, .Variant = 3 };
+        ItemInput input;
+        REQUIRE(!server.RequestItem(claim));
+        REQUIRE(!client.TakeItem(1, input));
+        REQUIRE(!client.RequestItem({ .Key = 1, .Ticket = 32, .Verb = ItemAction::Confirm }));
+        REQUIRE(!client.RequestItem({ .Ticket = 32, .Verb = ItemAction::Drop, .Category = 3 }));
+        REQUIRE(client.RequestItem(claim));
+        REQUIRE(client.RequestItem({ .Ticket = 31, .Verb = ItemAction::Cancel }));
+        advance(2);
+        REQUIRE(!server.TakeItem(Unassigned, input) && !server.TakeItem(2, input));
+        REQUIRE(server.TakeItem(1, input));
+        REQUIRE(input.Key == 20 && input.Placement == 1 && input.Unit == local.Unit && input.Attempt && input.Ticket == 31);
+        Buffer raw = {};
+        Write(raw, 0, input);
+        for (std::size_t n = 0; n < raw.size(); ++n)
+            REQUIRE(Validate(Kind::Item, Bytes(raw).first(n)) == (n == sizeof(ItemInput)));
+        REQUIRE(server.TakeItem(1, input));
+        REQUIRE(input.Ticket == 31 && !input.Key && input.Verb == ItemAction::Cancel);
+        REQUIRE(!server.TakeItem(1, input));
         Equipment issue;
         issue.Weapons = issue.Selected = 1;
         issue.Loaded[0] = 12;
@@ -1682,14 +1713,19 @@ namespace
         client.SetControls(pad);
         advance(3);
         REQUIRE(client.RequestAction(Action::Treat));
+        REQUIRE(client.RequestItem(claim));
         advance(2);
         // Input expiry brakes the body without deleting its pose.
         now += 500;
         Tick(*host, now, local);
         REQUIRE(!server.GetControls(1) && server.GetPlayer(1));
         REQUIRE(!server.TakeAction(1, Action::Treat));
+        REQUIRE(!server.TakeItem(1, input));
         advance(4);
+        REQUIRE(client.RequestItem(claim));
+        advance(2);
         REQUIRE(server.Deploy(1, remote.Feet, -30));
+        REQUIRE(!server.TakeItem(1, input));
         REQUIRE(!server.GetControls(1));
         advance(4);
         auto relocated = client.TakeCorrection();
@@ -1922,7 +1958,8 @@ namespace
         std::array<std::uint8_t, 42> event = {};
         event[4] = 2;
         REQUIRE(!first->Campaign.Send(2, Stream::World, event));
-        REQUIRE(first->Campaign.Send(0, Stream::World, event));
+        REQUIRE(!first->Campaign.Send(0, Stream::World, event));
+        REQUIRE(host->Campaign.Send(1, Stream::World, event));
         std::array<std::uint8_t, ArmsSize> arms{};
         REQUIRE(!first->Campaign.Send(2, Stream::Arms, Bytes(arms).subspan(1)));
         REQUIRE(!first->Campaign.Send(2, Stream::Arms, arms));
@@ -1949,7 +1986,8 @@ namespace
         REQUIRE(!second->Campaign.Receive(1, Stream::Arms, output));
         REQUIRE(host->Campaign.Receive(1, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
         REQUIRE(first->Campaign.Receive(0, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
-        REQUIRE(host->Campaign.Receive(1, Stream::World, output) == event.size() && output[4] == 2);
+        REQUIRE(!host->Campaign.Receive(1, Stream::World, output));
+        REQUIRE(first->Campaign.Receive(0, Stream::World, output) == event.size() && output[4] == 2);
         REQUIRE(!second->Campaign.Receive(1, Stream::World, output));
         REQUIRE(second->Campaign.Receive(0, Stream::NPC, output) == npc.size());
         REQUIRE(std::ranges::equal(npc, Bytes(output).first(npc.size())));

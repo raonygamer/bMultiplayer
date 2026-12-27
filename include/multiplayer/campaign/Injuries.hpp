@@ -31,8 +31,12 @@ namespace multiplayer::campaign
         /// @param slot Victim of an accepted hit in the server simulation.
         /// @param power Final damage computed by BLACK after room rules.
         void Hurt(std::uint8_t slot, float power);
+        /// @param slot Admitted guest asking for first aid.
+        /// @return Whether this participant is alive and below full health.
+        bool Injured(std::uint8_t slot) const noexcept;
         /// @param slot Recipient of an immediate-use kit committed by the pickup authority.
-        void FirstAid(std::uint8_t slot);
+        /// @return Whether the pickup changed the player's health.
+        bool FirstAid(std::uint8_t slot);
         /// Applies the server's defeat before processing inventory grants, even when the event stream stalls.
         /// @param local Current guest body sample, marked down immediately.
         void Defeat(Player& local) const;

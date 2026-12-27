@@ -70,6 +70,8 @@ namespace multiplayer::protocol
                 {
                     return c >= 32 && c < 127;
                 });
+            case Kind::Item:
+                return body.size() == sizeof(ItemInput) && Read<ItemInput>(body, 0).Valid();
             case Kind::Equipment:
                 return body.size() == sizeof(Equipment) && Read<Equipment>(body, 0).Valid();
             case Kind::Press:

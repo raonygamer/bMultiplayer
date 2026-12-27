@@ -12,12 +12,26 @@ def packet_id(name):
 
 
 WORLD = packet_id("world")
+ITEM = packet_id("item")
 VALUE = packet_id("value")
 POPULATION = packet_id("population")
 
 
 def observe(link, down, frame):
     """Observe the application tickets before delaying delivery to the receiver."""
+    if frame[4:12] == ITEM:
+        assert not down
+        body = frame[4 + 10 + 13:]
+        assert len(body) == 24
+        ticket = int.from_bytes(body[16:20], "little")
+        verb = body[21]
+        if verb < 3:
+            link.pickups.add((2 if verb < 2 else 3, body[22], ticket))
+        else:
+            assert verb in (3, 4) and not any(body[:8] + body[22:])
+            category = next(kind for op, kind, number in link.pickups if number == ticket and op in (2, 3))
+            link.pickups.add((6 if verb == 3 else 7, category, ticket))
+        return
     if frame[4:12] != WORLD:
         return
     body = frame[4 + 10 + 13:]
@@ -29,9 +43,8 @@ def observe(link, down, frame):
         elif kind == 9:
             action = body[offset + 11]
             ticket = int.from_bytes(body[offset + 34:offset + 38], "little")
-            if not down and action in (2, 3, 6, 7):
-                link.pickups.add((action, body[offset + 40], ticket))
-            elif down and action == 4:
+            assert down
+            if action == 3:
                 link.grants.add(ticket)
         offset += 138 if kind == 3 else 46
     assert offset == len(body)

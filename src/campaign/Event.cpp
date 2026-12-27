@@ -68,7 +68,7 @@ namespace multiplayer::campaign
         if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || (Actor() == receiver && Type() != Operation::Projectile))
             return false;
         if (source)
-            return !receiver && Actor() == source && Type() == Operation::Item;
+            return false;
         if (Type() == Operation::Revive || Type() == Operation::Wound)
             return !Actor();
         if (Type() == Operation::Projectile)

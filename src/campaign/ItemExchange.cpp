@@ -1,10 +1,8 @@
-#include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Weapon.hpp>
 
 #include <algorithm>
-#include <cmath>
 
 namespace multiplayer::campaign
 {
@@ -12,19 +10,8 @@ namespace multiplayer::campaign
     using black::World;
     using foundry::GPointer;
 
-    namespace
-    {
-        /// @param actor Latest position accepted by the host.
-        /// @param item Position of the pickup in the host's world.
-        /// @return Whether the actor is in reach, allowing for one-way latency.
-        bool Nearby(const Player& actor, const black::Pickup& item)
-        {
-            const auto x = actor.Feet[0] - item.Position[0];
-            const auto y = actor.Feet[1] - item.Position[1];
-            const auto z = actor.Feet[2] - item.Position[2];
-            return x * x + z * z < 9.f && std::abs(y) < 2.5f;
-        }
-    }
+    using protocol::ItemAction;
+    using protocol::ItemInput;
 
     void WorldItems::Send(std::uint8_t slot, const Transfer& message)
     {
@@ -57,71 +44,25 @@ namespace multiplayer::campaign
                 Send(i, { action, 0, item });
     }
 
-    void WorldItems::Cancel(std::uint8_t slot)
+    void WorldItems::Begin(Exchange action, const Parcel& item)
     {
-        auto& peer = peers[slot];
-        if (peer.Held && peer.Held->Action == Exchange::Offer && Enabled())
-            Remove(peer.Held->Item);
-        peer.Held.reset();
-    }
-
-    void WorldItems::Request(std::uint8_t source, Transfer offer)
-    {
-        auto& peer = peers[source];
-        const auto* actor = network.GetPlayer(source);
-        if (!actor || !peer.Ready || !protocol::IsNewer(offer.Ticket, peer.Last))
+        if (!++sequence)
+            ++sequence;
+        auto verb = item.Dropped ? ItemAction::Recover : ItemAction::Take;
+        if (action == Exchange::Offer)
+            verb = ItemAction::Drop;
+        const ItemInput input{ .Key = item.Key, .Ticket = sequence, .Verb = verb, .Category = static_cast<std::uint8_t>(item.Kind), .Variant = item.Variant };
+        if (!network.RequestItem(input))
+        {
+            if (selection)
+            {
+                selection.reset();
+                Report("DROP CANCELLED");
+            }
             return;
-        peer.Last = offer.Ticket;
-        const auto reject = [&]
-        {
-            Send(source, { Exchange::Reject, offer.Ticket, {} });
-        };
-        auto& item = offer.Item;
-        if (peer.Held || actor->Down || actor->Joining || !actor->InMission || !actor->Ready || !actor->Unit || item.Unit != actor->Unit ||
-            network.GetSampleAge(source) > 500)
-            return reject();
-        auto& manager = **PickupManager::Current;
-        if (offer.Action == Exchange::Claim)
-        {
-            const auto slot = Locate(item);
-            if (!slot || !Nearby(*actor, manager.Items[*slot]))
-                return reject();
-            const auto authoritative = Identify(manager.Items[*slot]);
-            if (!authoritative || !authoritative->Same(item) || (ground[*slot] && ground[*slot]->Reserved))
-                return reject();
-            for (const auto& other : peers)
-                if (other.Held && other.Held->Item.Same(item))
-                    return reject();
-            item = *authoritative;
         }
-        else
-        {
-            item.Owner = source;
-            if (!Supplies::Valid(manager, item) || actor->Unit != unit)
-                return reject();
-            const auto cost = Armory::Contents(item);
-            if (!cost || !armory.Deposit(source, *cost, false))
-                return reject();
-            if (offer.Action == Exchange::Swap)
-            {
-                if (!peer.Replaced || item.Kind != ItemKind::Weapon || manager.Catalog->Equipment[item.Variant].Weapon != *peer.Replaced)
-                    return;
-                peer.Replaced.reset();
-            }
-            item.Key = ++serial;
-            item.Dropped = true;
-            if (!Place(item, offer.Action == Exchange::Offer, actor))
-                return reject();
-            if (offer.Action == Exchange::Swap)
-            {
-                if (!armory.Deposit(source, *cost, true))
-                    return Remove(item);
-                return Publish(Exchange::Place, item);
-            }
-        }
-        peer.Held = offer;
-        peer.Expires = clock + Transfer::HoldTimeout;
-        Send(source, { Exchange::Grant, offer.Ticket, item });
+        request = Transfer{ action, sequence, item };
+        until = clock + Transfer::ReplyTimeout;
     }
 
     void WorldItems::Reply(const Transfer& message)
@@ -158,7 +99,7 @@ namespace multiplayer::campaign
         auto& manager = **PickupManager::Current;
         auto& item = manager.Items[*index];
         const auto* actor = network.GetPlayer(network.GetRoom().Local);
-        if (!actor || !Nearby(*actor, item) || !Supplies::CanTake(manager, body, item))
+        if (!actor || !Transfer::InReach(actor->Feet, message.Item.Point, body.Diameter, body.Height) || !Supplies::CanTake(manager, body, item))
             return Finish(false);
         const auto previous = manager.Nearest;
         manager.Nearest = GPointer<black::Pickup>::Of(&item);
@@ -173,9 +114,9 @@ namespace multiplayer::campaign
 
     void WorldItems::Finish(bool committed)
     {
-        Send(0, { committed ? Exchange::Commit : Exchange::Cancel, request->Ticket, request->Item });
+        const bool sent = network.RequestItem({ .Ticket = request->Ticket, .Verb = committed ? ItemAction::Confirm : ItemAction::Cancel });
         if (selection)
-            Report(committed ? "DROPPED" : "DROP CANCELLED");
+            Report(committed && sent ? "DROPPED" : "DROP CANCELLED");
         request.reset();
         selection.reset();
     }
@@ -188,134 +129,50 @@ namespace multiplayer::campaign
         if (!message || !message->Allows(source))
             return;
         auto item = message->Item;
-        if (!source)
-        {
-            if (network.GetRoom().Mode != Role::Guest)
-                return;
-            switch (message->Action)
-            {
-            case Exchange::Synced:
-                synced = true;
-                break;
-            case Exchange::Move:
-                Move(item);
-                break;
-            case Exchange::Place: {
-                if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
-                {
-                    if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < ground[*existing]->Item.Amount)
-                        ground[*existing]->Item.Amount = item.Amount;
-                    break;
-                }
-                if (!item.Key || !item.Dropped || !item.Unit)
-                    break;
-                const auto queued = std::ranges::find_if(waiting, [&](const Parcel& value)
-                {
-                    return value.Same(item);
-                });
-                if (queued != waiting.end())
-                {
-                    if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Amount)
-                        queued->Amount = item.Amount;
-                    break;
-                }
-                if (waiting.size() < ground.size() && (!item.Available(unit) || !Place(item, false)))
-                    waiting.push_back(item);
-                break;
-            }
-            case Exchange::Remove:
-                if (item.Key)
-                {
-                    Remove(item);
-                    Remember(item);
-                }
-                break;
-            case Exchange::Grant:
-            case Exchange::Reject:
-                Reply(*message);
-                break;
-            default:
-                break;
-            }
+        if (network.GetRoom().Mode != Role::Guest)
             return;
-        }
-        if (network.GetRoom().Mode != Role::Host)
-            return;
-        auto& peer = peers[source];
         switch (message->Action)
         {
-        case Exchange::Ready:
-            if (peer.Ready)
+        case Exchange::Synced:
+            synced = true;
+            break;
+        case Exchange::Move:
+            Move(item);
+            break;
+        case Exchange::Place: {
+            if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
+            {
+                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < ground[*existing]->Item.Amount)
+                    ground[*existing]->Item.Amount = item.Amount;
                 break;
-            peer.Ready = true;
-            for (const auto& prior : taken)
-                Send(source, { Exchange::Remove, 0, prior });
-            for (const auto& placed : ground)
-                if (placed && !placed->Reserved)
-                {
-                    Send(source, { Exchange::Place, 0, placed->Item });
-                    if (placed->Item.Basis != PackedBasis{})
-                        Send(source, { Exchange::Move, 0, placed->Item });
-                }
-            Send(source, { Exchange::Synced, 0, {} });
-            break;
-        case Exchange::Claim:
-        case Exchange::Offer:
-        case Exchange::Swap:
-            Request(source, *message);
-            break;
-        case Exchange::Cancel:
-            if (peer.Held && peer.Held->Ticket == message->Ticket)
-                Cancel(source);
-            break;
-        case Exchange::Commit: {
-            if (!peer.Held || !peer.Held->Accepts(*message))
-                return;
-            const auto reserved = *peer.Held;
-            peer.Held.reset();
-            const auto& entry = reserved.Item;
-            if (reserved.Action == Exchange::Offer)
-            {
-                if (const auto slot = Locate(entry))
-                {
-                    const auto cost = Armory::Contents(entry);
-                    if (!cost || !armory.Deposit(source, *cost, true))
-                        return Remove(entry);
-                    ground[*slot]->Reserved = false;
-                    const auto& placed = ground[*slot]->Item;
-                    Publish(Exchange::Place, placed);
-                    if (placed.Basis != PackedBasis{})
-                        Publish(Exchange::Move, placed);
-                }
             }
-            else
+            if (!item.Key || !item.Dropped || !item.Unit)
+                break;
+            const auto queued = std::ranges::find_if(waiting, [&](const Parcel& value)
             {
-                if (auto gain = Armory::Contents(entry))
-                {
-                    if (entry.Dropped && entry.Kind == ItemKind::Ammo)
-                        gain->Amount -= item.Amount;
-                    armory.Issue(source, *gain);
-                }
-                else if (entry.Kind == ItemKind::Kit && entry.Variant)
-                    injuries.FirstAid(source);
-                if (entry.Dropped && entry.Kind == ItemKind::Ammo && item.Amount)
-                {
-                    if (const auto index = Locate(entry))
-                    {
-                        ground[*index]->Item.Amount = item.Amount;
-                        Publish(Exchange::Place, ground[*index]->Item);
-                    }
-                    break;
-                }
-                if (entry.Kind == ItemKind::Weapon)
-                    if (const auto* actor = network.GetPlayer(source); actor && actor->Weapon)
-                        peer.Replaced = actor->Weapon - 1;
-                Remove(entry);
-                Remember(entry);
-                Publish(Exchange::Remove, entry);
+                return value.Same(item);
+            });
+            if (queued != waiting.end())
+            {
+                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Amount)
+                    queued->Amount = item.Amount;
+                break;
             }
+            if (waiting.size() < ground.size() && (!item.Available(unit) || !Place(item, false)))
+                waiting.push_back(item);
             break;
         }
+        case Exchange::Remove:
+            if (item.Key)
+            {
+                Remove(item);
+                Remember(item);
+            }
+            break;
+        case Exchange::Grant:
+        case Exchange::Reject:
+            Reply(*message);
+            break;
         default:
             break;
         }

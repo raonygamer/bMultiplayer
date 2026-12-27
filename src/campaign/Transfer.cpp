@@ -42,45 +42,34 @@ namespace multiplayer::campaign
 
     bool Transfer::Allows(std::uint8_t source) const noexcept
     {
-        if (source >= Capacity)
+        if (source)
             return false;
         switch (Action)
         {
-        case Exchange::Ready:
-            return source && !Ticket;
-        case Exchange::Offer:
-        case Exchange::Swap:
-            return source && Item.Owner == source && !Item.Key && Item.Dropped && Item.Unit &&
-                   (Action == Exchange::Offer || Item.Kind == ItemKind::Weapon);
-        case Exchange::Claim:
-        case Exchange::Commit:
-            return source && Item.Key && Item.Unit;
-        case Exchange::Cancel:
-            return source != 0;
         case Exchange::Grant:
-            return !source && Item.Key && Item.Unit;
+            return Ticket && Item.Key && Item.Unit;
         case Exchange::Reject:
-            return !source;
+            return Ticket != 0;
         case Exchange::Place:
-            return !source && !Ticket && Item.Key && Item.Dropped && Item.Unit;
+            return !Ticket && Item.Key && Item.Dropped && Item.Unit;
         case Exchange::Remove:
         case Exchange::Move:
-            return !source && !Ticket && Item.Key;
+            return !Ticket && Item.Key;
         case Exchange::Synced:
-            return !source && !Ticket;
+            return !Ticket && !Item.Key;
+        default:
+            return false;
         }
-        return false;
     }
 
-    bool Transfer::Accepts(const Transfer& receipt) const noexcept
+    bool Transfer::InReach(const Vector& feet, const Vector& point, float diameter, float height) noexcept
     {
-        const auto& item = receipt.Item;
-        if ((Action != Exchange::Offer && Action != Exchange::Claim) || receipt.Action != Exchange::Commit ||
-            Ticket != receipt.Ticket || !Item.Same(item) || Item.Owner != item.Owner || Item.Unit != item.Unit)
-            return false;
-        if (Action == Exchange::Claim && Item.Dropped && Item.Kind == ItemKind::Ammo)
-            return item.Amount < Item.Amount;
-        return item.Amount == Item.Amount;
+        // USA 0x1EAD05 compares the downward reach with Character::Diameter,
+        // then 0x1EAD46 compares horizontal distance squared with 1.5625.
+        const auto dx = feet[0] - point[0];
+        const auto dz = feet[2] - point[2];
+        const auto dy = feet[1] - point[1];
+        return diameter > 0 && height > 0 && dy <= diameter && dy >= -height && dx * dx + dz * dz <= 1.5625f;
     }
 
     Event Transfer::Encode() const noexcept

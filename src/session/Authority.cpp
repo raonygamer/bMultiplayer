@@ -25,6 +25,7 @@ namespace multiplayer::session
             peer.Pose.Name = name;
             peer.Command = {};
             peer.Buttons = {};
+            peer.Interactions = {};
             peer.Count = peer.Cursor = 0;
             peer.Placement = peer.Helper = 0;
             peer.Rescue = Unassigned;
@@ -44,6 +45,7 @@ namespace multiplayer::session
         peer.Helper = 0;
         peer.Rescue = Unassigned;
         peer.Buttons = {};
+        peer.Interactions = {};
         peer.Count = peer.Cursor = 0;
         peer.Pose.Down = 1;
         peer.Pose.Playing = 0;
@@ -104,6 +106,8 @@ namespace multiplayer::session
         peer.Rescue = Unassigned;
         peer.ReadyToSpawn = false;
         peer.Buttons = {};
+        // TakeItem rejects stale contacts after a relocation. Retain receipts
+        // for contacts the server already granted before separating two bodies.
         peer.Count = peer.Cursor = 0;
         peer.Pose.Playing = peer.Pose.Down = peer.Pose.Joining = 0;
         peer.Pose.Stance = Player::ImpactReports;

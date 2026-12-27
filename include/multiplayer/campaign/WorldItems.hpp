@@ -14,6 +14,8 @@
 namespace multiplayer::campaign
 {
     class Injuries;
+    class Actors;
+    class Sightline;
 
     /// Arbitrates mission pickups and player transfers on the title thread.
     class MULTIPLAYER_API WorldItems
@@ -24,7 +26,9 @@ namespace multiplayer::campaign
         /// @param options Effective room rules.
         /// @param supplies Authoritative equipment balances.
         /// @param health Authoritative immediate-use kit effects.
-        WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health) noexcept;
+        /// @param actors Native partner bodies on this server.
+        /// @param sight Reusable world obstruction query.
+        WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health, Actors& actors, Sightline& sight) noexcept;
         /// @param hooks Registrations owned until mod shutdown.
         /// @return Whether the collection and swap routines matched this title.
         bool Install(foundry::HookGroup& hooks);
@@ -61,22 +65,40 @@ namespace multiplayer::campaign
             bool Moving = false;                         ///< Interpolate this guest pickup until its next target is reached.
             std::optional<std::array<float, 2>> Donor{}; ///< Automatic pickup waits for the donor to step away from the release point.
 
+            std::uint32_t Secondary = 0;  ///< Server-only under-barrel stock.
+            std::uint32_t ReleasedBy = 0; ///< Original connection, invalid after seat reuse.
+
             /// @param pickup Current contents of the same pool slot.
             /// @return Whether the original object still occupies this slot.
             bool Matches(const black::Pickup& pickup) const noexcept;
         };
 
+        /// Recent host samples compensate for transport time without granting extra reach.
+        struct ReachSample
+        {
+            Vector Feet = {};     ///< Server feet.
+            float Height = 0;     ///< Stance at this sample.
+            std::uint64_t At = 0; ///< Server time.
+        };
+
         /// At most one in-flight transaction per connection.
         struct Peer
         {
-            std::uint32_t Identity = 0;           ///< Session incarnation, never a nickname.
-            std::uint8_t Load = 0;                ///< Remote mission attempt.
-            bool Ready = false;                   ///< Peer explicitly supports item events.
-            std::uint32_t Last = 0;               ///< Last processed request.
-            std::optional<Transfer> Held;         ///< Host reservation for this peer.
-            std::uint64_t Expires = 0;            ///< Host deadline for an unconfirmed grant.
-            std::optional<std::uint8_t> Replaced; ///< Weapon allowed to emerge from a native swap.
-            std::deque<Transfer> Outbox;          ///< Backpressure while draining a late-join baseline.
+            std::uint32_t Identity = 0;                   ///< Session incarnation, never a nickname.
+            std::uint8_t Load = 0;                        ///< Remote mission attempt.
+            bool Ready = false;                           ///< Initial world items sent for this placement.
+            std::uint32_t Last = 0;                       ///< Last processed request.
+            std::optional<protocol::ItemInput> Switching; ///< Drop that arrived before the new selected weapon.
+            std::uint64_t DrawUntil = 0;                  ///< Bounded wait for a reordered weapon selection.
+            std::optional<Transfer> Held;                 ///< Host reservation for this peer.
+            std::uint64_t Expires = 0;                    ///< Host deadline for an unconfirmed grant.
+            std::uint32_t Body = 0;                       ///< Last observed placement.
+            std::uint8_t Unit = 0;                        ///< Contact history never crosses unit boundaries.
+            std::array<ReachSample, 8> History = {};      ///< At most 150 ms of server reach.
+            std::size_t Cursor = 0;                       ///< Next sample slot.
+            std::optional<Collection> Plan;               ///< Actual inventory change reserved on the server.
+            std::optional<Parcel> Replacement;            ///< Additional world slot held for a weapon swap.
+            std::deque<Transfer> Outbox;                  ///< Backpressure while draining a late-join baseline.
         };
 
         /// @return Whether the player is in a synchronized mission with native pickups.
@@ -121,9 +143,25 @@ namespace multiplayer::campaign
         void Send(std::uint8_t slot, const Transfer& message);
         /// @param slot Peer whose pending choice must be released.
         void Cancel(std::uint8_t slot);
-        /// @param source Guest asking to take or place an item.
-        /// @param request Validated item request.
-        void Request(std::uint8_t source, Transfer request);
+        /// @param slot Guest with a deployed character.
+        /// @param player Authoritative pose.
+        void Service(std::uint8_t slot, const Player& player);
+        /// @param slot Guest holding an interaction ticket.
+        /// @param input Command for this body and unit.
+        void Request(std::uint8_t slot, const protocol::ItemInput& input);
+        /// @param slot Guest holding the original ticket.
+        /// @return Whether the full inventory and world change succeeded.
+        bool Commit(std::uint8_t slot);
+        /// @param slot Character tested for contact.
+        /// @param position Server pickup position.
+        /// @return Whether the guest could reach the item without passing through cover.
+        bool Reachable(std::uint8_t slot, const Vector& position);
+        /// @param parcel Reserved voluntary drop or removed weapon.
+        /// @param secondary Secondary rounds travelling with the weapon.
+        void Release(const Parcel& parcel, std::uint32_t secondary);
+        /// @param action Claim or voluntary drop.
+        /// @param item Expected pickup or desired stack.
+        void Begin(Exchange action, const Parcel& item);
         /// @param message Host's reply to our pending request.
         void Reply(const Transfer& message);
         /// @param committed True if the native transfer succeeded.
@@ -143,6 +181,8 @@ namespace multiplayer::campaign
         const RoomSettings& settings;                 ///< Established host preferences.
         Injuries& injuries;                           ///< Committed first aid.
         Armory& armory;                               ///< Per-participant supplies.
+        Actors& actors;                               ///< Host character dimensions.
+        Sightline& sight;                             ///< Shared cover checks on the simulation thread.
         std::array<Peer, Capacity> peers;             ///< Per-connection state.
         std::array<std::optional<Placed>, 64> ground; ///< Native pickup pool bindings.
         std::vector<Parcel> taken;                    ///< Consumed script keys retained through unit changes.

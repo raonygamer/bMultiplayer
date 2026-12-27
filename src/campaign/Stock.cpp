@@ -7,6 +7,76 @@
 
 namespace multiplayer::campaign
 {
+    std::optional<Item> Stock::Offer(Item item, unsigned equipped, std::uint32_t fitted) const noexcept
+    {
+        const auto id = item.ID;
+        switch (item.Kind)
+        {
+        case ItemKind::Kit:
+            item.Amount = 1;
+            break;
+        case ItemKind::Suppressor:
+            if (id >= Inventory::WeaponCount || (fitted & (1u << id)))
+                return {};
+            item.Amount = 1;
+            break;
+        case ItemKind::Weapon:
+            if (id == equipped || Count() < 2 || equipped >= weapons.size() || !weapons[equipped].Held)
+                return {};
+            item.Amount = static_cast<std::uint16_t>(Loaded(id));
+            break;
+        case ItemKind::Ammo:
+            if (id >= rounds.size())
+                return {};
+            item.Amount = id == 7 ? 1 : std::min(item.Amount, rounds[id]);
+            break;
+        }
+        if (!Has(item))
+            return {};
+        return item;
+    }
+
+    std::optional<Collection> Stock::Plan(Item item, unsigned equipped, std::size_t slots, unsigned limit) const noexcept
+    {
+        Collection result{ item, {} };
+        const auto id = item.ID;
+        switch (item.Kind)
+        {
+        case ItemKind::Kit:
+            if (id || item.Amount != 1 || packs >= black::Character::HealthPackLimit)
+                return {};
+            break;
+        case ItemKind::Ammo: {
+            if (id >= rounds.size() || !item.Amount || limit > std::numeric_limits<std::uint16_t>::max() || rounds[id] >= limit)
+                return {};
+            const auto room = static_cast<std::uint16_t>(limit - rounds[id]);
+            result.Gain.Amount = std::min(item.Amount, room);
+            result.Left = item.Amount - result.Gain.Amount;
+            break;
+        }
+        case ItemKind::Suppressor:
+            if (id >= suppressors.size() || item.Amount != 1 || suppressors[id])
+                return {};
+            break;
+        case ItemKind::Weapon: {
+            const auto count = Count();
+            if (!slots || count > slots || id >= weapons.size() || weapons[id].Held)
+                return {};
+            if (count == slots)
+            {
+                if (equipped >= weapons.size() || !weapons[equipped].Held)
+                    return {};
+                result.Replace = Item{ ItemKind::Weapon, static_cast<std::uint8_t>(equipped), weapons[equipped].Rounds };
+                result.Secondary = weapons[equipped].Secondary;
+            }
+            break;
+        }
+        default:
+            return {};
+        }
+        return result;
+    }
+
     bool Stock::Credit(Item item) noexcept
     {
         const unsigned id = item.ID;

@@ -15,7 +15,7 @@ namespace multiplayer::campaign
         life(service, travel, events, rules),
         outcome(service, events, life),
         scenery(service, events),
-        items(service, events, rules, supplies, injuries),
+        items(service, events, rules, supplies, injuries, characters, sight),
         objectives(service, events)
     {
     }

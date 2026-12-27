@@ -91,6 +91,7 @@ def throwing(host, guest, link):
     # the automatic claim even while its reply is still on the wire.
     link.block = "world"
     try:
+        assert host.probe("hurt", slot=guest.probe("lobby")["slot"], amount=full * .35)["ok"]
         assert guest.call("player", action="health", fraction=.35)["ok"]
         pending = guest.wait(lambda: tickets(claim, kit), "claim first aid while injured", 5)
         guest.wait(lambda: link.grants.intersection(pending), "hold the first-aid grant", 4)
@@ -126,6 +127,7 @@ def throwing(host, guest, link):
     # Stall grants before changing eligibility, including on low latency TCP.
     link.block = "world"
     try:
+        assert host.probe("hurt", slot=guest.probe("lobby")["slot"], amount=full * .35)["ok"]
         assert guest.call("player", action="health", fraction=.35)["ok"]
         guest.move(point)
         delayed = guest.wait(lambda: link.grants.intersection(tickets(claim, kit) - before),

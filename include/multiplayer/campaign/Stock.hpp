@@ -3,13 +3,38 @@
 #include <multiplayer/campaign/Inventory.hpp>
 
 #include <array>
+#include <optional>
 
 namespace multiplayer::campaign
 {
+    /// Quantities resolved by the host before reserving a pickup.
+    struct Collection
+    {
+        Item Gain;                   ///< Quantity that fits in the inventory.
+        std::optional<Item> Replace; ///< Gun the player must leave behind when all slots are full.
+        std::uint16_t Left = 0;      ///< Rounds that do not fit.
+        std::uint32_t Secondary = 0; ///< Secondary rounds that must leave with the replaced gun.
+
+        /// @param other Revalidated receipt for the same grant.
+        /// @return Whether this transaction still has the same effect on the inventory.
+        bool operator==(const Collection& other) const = default;
+    };
+
     /// A participant's issued equipment. Pickup sharing never changes ownership checks.
     class MULTIPLAYER_API Stock
     {
     public:
+        /// @param item Catalog entry with the maximum size of an ammunition box.
+        /// @param equipped Server-selected weapon.
+        /// @param fitted Mask of installed suppressors.
+        /// @return Canonical amount to release, or no value when the item must stay equipped.
+        std::optional<Item> Offer(Item item, unsigned equipped, std::uint32_t fitted) const noexcept;
+        /// @param item Contents of the host's world pickup.
+        /// @param equipped Server-selected weapon.
+        /// @param slots Number of weapon slots in this mission.
+        /// @param limit Native reserve capacity for an ammunition pickup.
+        /// @return Exact gain, remainder and required weapon replacement.
+        std::optional<Collection> Plan(Item item, unsigned equipped, std::size_t slots, unsigned limit) const noexcept;
         /// @param item Earned weapon, rounds or equipment.
         /// @return Whether the whole quantity fit without duplicating a unique item.
         bool Credit(Item item) noexcept;

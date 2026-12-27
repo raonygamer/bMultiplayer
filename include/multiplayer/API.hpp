@@ -2,6 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 #include <multiplayer/protocol/Action.hpp>
+#include <multiplayer/protocol/ItemInput.hpp>
 
 #include <array>
 #include <cstdint>
@@ -262,6 +263,15 @@ namespace multiplayer
         /// @param sampled Optional last validated look input preceding this edge.
         /// @return Whether there is a recent edge for this exact body and equipped weapon.
         virtual bool TakeAction(std::uint8_t slot, protocol::Action action, protocol::Controls* sampled = nullptr) noexcept = 0;
+
+        /// @param input Guest interaction. The session supplies the current mission, placement and unit.
+        /// @return Whether the guest submitted the command to its server.
+        virtual bool RequestItem(protocol::ItemInput input) = 0;
+
+        /// @param slot Admitted guest seat.
+        /// @param input Next reliable command for the active body.
+        /// @return Whether one was available on this server.
+        virtual bool TakeItem(std::uint8_t slot, protocol::ItemInput& input) noexcept = 0;
 
         /// Suppress actions immediately after a server-observed fatal hit.
         /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.

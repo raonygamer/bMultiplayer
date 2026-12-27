@@ -168,10 +168,17 @@ namespace multiplayer::campaign
         }
     }
 
-    void Injuries::FirstAid(std::uint8_t slot)
+    bool Injuries::Injured(std::uint8_t slot) const noexcept
     {
-        if (server && slot && slot < Capacity && patients[slot].Points.Treat(true))
-            patients[slot].Pending = true;
+        return server && slot && slot < Capacity && patients[slot].Owner == network.GetParticipant(slot) && patients[slot].Points.Injured();
+    }
+
+    bool Injuries::FirstAid(std::uint8_t slot)
+    {
+        if (!Injured(slot) || !patients[slot].Points.Treat(true))
+            return false;
+        patients[slot].Pending = true;
+        return true;
     }
 
     void Injuries::Defeat(Player& local) const

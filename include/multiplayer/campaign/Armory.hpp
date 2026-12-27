@@ -57,10 +57,25 @@ namespace multiplayer::campaign
         /// @return Whether the server is reloading this weapon.
         bool HandleReload(std::uint8_t slot, bool request, bool interrupt) noexcept;
 
-        /// @param slot Admitted guest receiving equipment.
-        /// @param item Actual inventory gain.
-        /// @param reserve Separate secondary fire count observed on the server.
-        void Issue(std::uint8_t slot, Item item, std::uint32_t reserve = 0) noexcept;
+        /// @param slot Admitted guest receiving equipment from the simulation.
+        /// @param item Exact inventory gain after all capacity checks.
+        /// @param reserve Separate secondary fire count.
+        /// @return Whether the item was added.
+        bool Issue(std::uint8_t slot, Item item, std::uint32_t reserve = 0) noexcept;
+        /// @param slot Owner releasing a stack.
+        /// @param parcel Proposed drop without a quantity.
+        /// @return The canonical stack that may leave this player's equipment.
+        std::optional<Item> Offer(std::uint8_t slot, const Parcel& parcel) const noexcept;
+        /// @param slot Participant standing at the pickup.
+        /// @param parcel Contents of a server pickup.
+        /// @return Bounded exchange for the current mission and weapon selection.
+        std::optional<Collection> Plan(std::uint8_t slot, const Parcel& parcel) const noexcept;
+        /// @param slot Participant accepting the offer.
+        /// @param parcel Server pickup still reserved by this participant.
+        /// @param plan Original terms of the transfer.
+        /// @param secondary Secondary ammunition held by a dropped weapon.
+        /// @return Whether the entire grant and any required replacement succeeded.
+        bool Collect(std::uint8_t slot, const Parcel& parcel, const Collection& plan, std::uint32_t secondary) noexcept;
         /// @param slot Admitted guest.
         /// @return Whether a new action can begin on this simulation step.
         bool Ready(std::uint8_t slot) const noexcept;

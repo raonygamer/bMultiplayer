@@ -68,6 +68,7 @@ namespace multiplayer::protocol
         Name,       ///< One reliable callsign per connection.
         Press,      ///< Guest button edge on the reliable connection.
         Equipment,  ///< Owner's server-confirmed inventory, never relayed.
+        Item,       ///< Inventory command for the current body.
         Count,      ///< Number of registered types.
     };
 
@@ -185,6 +186,7 @@ namespace multiplayer::protocol
             "multiplayer:name",
             "multiplayer:press",
             "multiplayer:equipment",
+            "multiplayer:item",
         }; ///< Names indexed by the local Kind enum only.
         Buffer storage; ///< Only used when receiving.
 

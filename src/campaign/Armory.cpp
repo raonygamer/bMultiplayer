@@ -128,12 +128,59 @@ namespace multiplayer::campaign
         return reload.Active();
     }
 
-    void Armory::Issue(std::uint8_t slot, Item item, std::uint32_t reserve) noexcept
+    bool Armory::Issue(std::uint8_t slot, Item item, std::uint32_t reserve) noexcept
     {
-        if (slot >= Capacity || !owners[slot])
-            return;
-        if (held[slot].Items.Credit(item) && item.Kind == ItemKind::Weapon && reserve)
+        if (!Balance(slot) || !held[slot].Items.Credit(item))
+            return false;
+        if (item.Kind == ItemKind::Weapon)
             held[slot].Items.SetSecondary(item.ID, reserve);
+        return true;
+    }
+
+    std::optional<Item> Armory::Offer(std::uint8_t slot, const Parcel& parcel) const noexcept
+    {
+        const auto* balance = Balance(slot);
+        if (!balance)
+            return {};
+        // Resolve a full catalog box before applying the owner's remaining balance.
+        auto catalog = parcel;
+        catalog.Dropped = false;
+        const auto cost = Contents(catalog);
+        if (!cost || cost->Variant(**black::PickupManager::Current) != parcel.Variant)
+            return {};
+        return balance->Offer(*cost, held[slot].Equipped, held[slot].Fitted);
+    }
+
+    std::optional<Collection> Armory::Plan(std::uint8_t slot, const Parcel& parcel) const noexcept
+    {
+        const auto* balance = Balance(slot);
+        const auto item = Contents(parcel);
+        const auto* world = black::World::Get();
+        if (!balance || !item || !world)
+            return {};
+        const auto limit = item->Kind == ItemKind::Ammo ? black::Inventory::Limits.Get()[item->ID] : 0;
+        return balance->Plan(*item, held[slot].Equipped, world->Local.Carried.GetSlots().size(), limit);
+    }
+
+    bool Armory::Collect(std::uint8_t slot, const Parcel& parcel, const Collection& plan, std::uint32_t secondary) noexcept
+    {
+        if (Plan(slot, parcel) != plan)
+            return false;
+        auto& gear = held[slot];
+        if (plan.Replace && !Deposit(slot, *plan.Replace, true))
+            return false;
+        if (!Issue(slot, plan.Gain, secondary))
+        {
+            if (plan.Replace && Issue(slot, *plan.Replace, plan.Secondary))
+                gear.Equipped = plan.Replace->ID;
+            return false;
+        }
+        if (plan.Gain.Kind == ItemKind::Weapon)
+        {
+            gear.Equipped = plan.Gain.ID;
+            reloads[slot] = {};
+        }
+        return true;
     }
 
     bool Armory::Ready(std::uint8_t slot) const noexcept

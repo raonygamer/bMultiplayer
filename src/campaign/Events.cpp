@@ -15,7 +15,7 @@ namespace multiplayer::campaign
     {
         const auto room = network.GetRoom();
         const auto* local = network.GetSample(room.Local);
-        if (!local || !local->Ready || (relay && room.Mode != Role::Host))
+        if (!local || !local->Ready || room.Mode != Role::Host)
             return;
         event.Data[5] = local->Level;
         event.Data[6] = local->Load;
@@ -42,7 +42,7 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         const auto* local = network.GetSample(room.Local);
         const auto* target = network.GetSample(slot);
-        if (!local || !target || !local->Ready || !target->Ready || target->Level != local->Level || target->Joining)
+        if (room.Mode != Role::Host || !local || !target || !local->Ready || !target->Ready || target->Level != local->Level || target->Joining)
             return false;
         event.Data[5] = local->Level;
         event.Data[6] = local->Load;
@@ -54,7 +54,7 @@ namespace multiplayer::campaign
     bool Events::Take(std::uint8_t source, const Player& local, Event& event)
     {
         const auto room = network.GetRoom();
-        if (source == room.Local || (room.Mode != Role::Host && source))
+        if (source || room.Mode != Role::Guest)
             return false;
         const auto* sender = network.GetSample(source);
         if (!sender)

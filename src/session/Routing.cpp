@@ -39,6 +39,9 @@ namespace multiplayer::session
                 peer.Equipment = state;
             break;
         }
+        case Kind::Item:
+            AcceptItem(source, header.Sequence, Read<ItemInput>(body, 0));
+            break;
         case Kind::Press:
             AcceptPress(source, header.Sequence, Read<Press>(body, 0));
             break;
@@ -156,6 +159,8 @@ namespace multiplayer::session
             std::copy(replication.OutgoingArms.begin(), replication.OutgoingArms.end(), body.begin());
             Transmit(slot, Kind::Arms, ArmsSize);
         }
+        if (room.Mode != Role::Host)
+            return;
         for (unsigned i = 0; i < 2; ++i)
         {
             const auto size = replication.Outgoing[i].Pack(body, now);
@@ -167,8 +172,6 @@ namespace multiplayer::session
             body[7] = 0;
             Transmit(slot, i ? Kind::World : Kind::Shots, size);
         }
-        if (room.Mode != Role::Host)
-            return;
         if (const auto size = replication.Mission.Pack(body, replication.Remote, local.Load, peers[slot].Pose.Load))
             Transmit(slot, Kind::Mission, size);
         if (replication.ActorBytes)

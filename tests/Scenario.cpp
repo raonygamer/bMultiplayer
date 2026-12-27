@@ -186,11 +186,16 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "defeat")
+        if (action == "defeat" || action == "hurt")
         {
             const auto slot = request.Arguments.value("slot", unsigned(Capacity));
             if (room.Mode != Role::Host || !slot || slot >= Capacity || !service.GetPlacement(slot))
                 return { { "ok", false } };
+            if (action == "hurt")
+            {
+                campaign.GetInjuries().Hurt(static_cast<std::uint8_t>(slot), request.Arguments.at("amount").get<float>());
+                return { { "ok", campaign.GetInjuries().Injured(static_cast<std::uint8_t>(slot)) } };
+            }
             campaign.GetInjuries().Hurt(static_cast<std::uint8_t>(slot), 1200.f);
             return { { "ok", service.GetPlayer(slot)->Down != 0 } };
         }

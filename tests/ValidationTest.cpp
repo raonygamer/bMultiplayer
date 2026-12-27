@@ -158,13 +158,12 @@ namespace
         {
             const auto type = static_cast<Operation>(code);
             Event event(type);
-            const bool request = type == Operation::Item;
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
                 for (std::uint8_t actor = 0; actor <= Capacity; ++actor)
                 {
                     event.Data[8] = actor;
-                    RUNNER_CHECK(event.Authorized(slot, 0) == (request && actor == slot));
+                    RUNNER_CHECK(!event.Authorized(slot, 0));
                     RUNNER_CHECK(!event.Authorized(slot, slot));
                     RUNNER_CHECK(!event.Authorized(slot, slot == 1 ? 2 : 1));
                     RUNNER_CHECK(!event.Authorized(Unassigned, slot));

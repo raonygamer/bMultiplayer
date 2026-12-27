@@ -71,10 +71,15 @@ namespace multiplayer::campaign
         if (!Enabled())
             return;
         const auto room = network.GetRoom();
-        for (std::uint8_t i = 0; i < Capacity; ++i)
+        if (unit != player.Unit)
         {
-            if (i == room.Local || (room.Mode != Role::Host && i))
-                continue;
+            unit = player.Unit;
+            for (const auto& entry : taken)
+                Remove(entry);
+            nextPlacement = 0;
+        }
+        for (std::uint8_t i = 1; room.Mode == Role::Host && i < Capacity; ++i)
+        {
             const auto identity = network.GetParticipant(i);
             const auto* sample = network.GetSample(i);
             auto& peer = peers[i];
@@ -93,24 +98,13 @@ namespace multiplayer::campaign
             }
             if (!identity || !sample || !sample->Ready || sample->Joining || sample->Level != level)
                 continue;
-            if (room.Mode == Role::Guest && !peer.Ready)
-            {
-                Send(0, { Exchange::Ready, 0, {} });
-                peer.Ready = true;
-            }
+            Service(i, *sample);
             for (unsigned sent = 0; sent < 6 && !peer.Outbox.empty(); ++sent)
             {
                 if (!events.SendTo(i, peer.Outbox.front().Encode()))
                     break;
                 peer.Outbox.pop_front();
             }
-        }
-        if (unit != player.Unit)
-        {
-            unit = player.Unit;
-            for (const auto& entry : taken)
-                Remove(entry);
-            nextPlacement = 0;
         }
         auto& manager = **PickupManager::Current;
         const auto& rules = *settings.Get();
@@ -135,10 +129,16 @@ namespace multiplayer::campaign
             auto& donor = ground[i]->Donor;
             if (donor)
             {
-                const float x = player.Feet[0] - (*donor)[0];
-                const float z = player.Feet[2] - (*donor)[1];
-                if (x * x + z * z > .25f * .25f)
+                const auto* holder = network.GetSample(ground[i]->Item.Owner);
+                if (!holder || network.GetParticipant(ground[i]->Item.Owner) != ground[i]->ReleasedBy)
                     donor.reset();
+                else
+                {
+                    const float x = holder->Feet[0] - (*donor)[0];
+                    const float z = holder->Feet[2] - (*donor)[1];
+                    if (x * x + z * z > .25f * .25f)
+                        donor.reset();
+                }
             }
             if (room.Mode == Role::Host)
                 Observe(*ground[i], pickup);
@@ -247,9 +247,7 @@ namespace multiplayer::campaign
         Parcel item{ 0, {}, held->Amount, held->Kind, static_cast<std::uint8_t>(variant), unit, room.Local, true };
         if (room.Mode == Role::Guest)
         {
-            request = Transfer{ Exchange::Offer, ++sequence, item };
-            until = clock + Transfer::ReplyTimeout;
-            return Send(0, *request);
+            return Begin(Exchange::Offer, item);
         }
         item.Key = ++serial;
         selection.reset();

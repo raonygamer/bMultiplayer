@@ -107,6 +107,10 @@ namespace multiplayer::session
         /// @return Owner-only correction after the last outstanding weapon request.
         const protocol::Equipment* EquipmentForPlay() const noexcept;
 
+        /// @copydoc API::RequestItem
+        bool RequestItem(protocol::ItemInput input) override;
+        /// @copydoc API::TakeItem
+        bool TakeItem(std::uint8_t slot, protocol::ItemInput& input) noexcept override;
         /// @copydoc API::RequestAction
         bool RequestAction(protocol::Action action, std::uint8_t weapon = 0) override;
         /// @copydoc API::TakeAction
@@ -160,6 +164,23 @@ namespace multiplayer::session
             protocol::Press Input = {}; ///< Invalid sentinel until a button is pressed.
         };
 
+        /// The ordered channel can deliver a cancellation and replacement in the same tick.
+        struct ItemQueue
+        {
+            /// Receipt times use only the host's monotonic clock.
+            struct Entry
+            {
+                protocol::ItemInput Input; ///< Validated message.
+                std::uint64_t Time = 0;    ///< Time of admission.
+            };
+
+            std::array<Entry, 8> Entries = {}; ///< Bounded per-peer work and memory.
+            std::size_t First = 0;             ///< Next message to consume.
+            std::size_t Count = 0;             ///< Unconsumed messages.
+            std::uint32_t Serial = 0;          ///< Last accepted packet.
+            bool Received = false;             ///< A serial of zero is valid after wrap.
+        };
+
         /// One occupied room slot.
         struct Participant
         {
@@ -176,6 +197,7 @@ namespace multiplayer::session
             std::uint8_t Count = 0;                                                        ///< Number of valid look samples.
             std::uint8_t Cursor = 0;                                                       ///< Next slot to write.
             std::array<Edge, static_cast<unsigned>(protocol::Action::Count)> Buttons = {}; ///< Edges accepted for this body.
+            ItemQueue Interactions;                                                        ///< Guest commands awaiting host simulation.
             protocol::Equipment Equipment;                                                 ///< Latest live state, private to its owner.
             protocol::Equipment Saved;                                                     ///< Last recorded checkpoint, never a different occupant's kit.
             std::uint32_t LastPress = 0;                                                   ///< Reliable input serial, independent of UDP controls.
@@ -261,6 +283,10 @@ namespace multiplayer::session
         /// @param serial Ordered input serial.
         /// @param press Syntactically valid input edge.
         void AcceptPress(std::uint8_t slot, std::uint32_t serial, const protocol::Press& press) noexcept;
+        /// @param slot Admitted sender.
+        /// @param serial Ordered input serial.
+        /// @param input Inventory interaction on the current body.
+        void AcceptItem(std::uint8_t slot, std::uint32_t serial, const protocol::ItemInput& input) noexcept;
         /// @param slot Recipient of the simulation result.
         void SendFeedback(std::uint8_t slot);
         /// Sample the input and receipts for route zero.

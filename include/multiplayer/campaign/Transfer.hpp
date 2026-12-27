@@ -14,18 +14,15 @@ namespace multiplayer::campaign
     /// A drop reserves a world slot until its original owner has relinquished the item.
     enum class Exchange : std::uint8_t
     {
-        Ready = 1, ///< Guest understands item messages and requests the current baseline.
-        Claim,     ///< Guest is touching a pickup or has pressed the weapon interaction button.
-        Offer,     ///< Guest proposes a voluntary drop.
-        Grant,     ///< Host reserved the requested pickup or an empty world slot.
-        Reject,    ///< Host could not reserve this item.
-        Commit,    ///< Native collection or removal from the player's inventory succeeded.
-        Cancel,    ///< Local conditions changed before ownership could transfer.
-        Place,     ///< Host confirmed the new world pickup.
-        Remove,    ///< Host confirmed the winner of an exclusive pickup.
-        Swap,      ///< Native weapon replacement has already removed the original weapon.
-        Synced,    ///< All changes preceding the guest's arrival have been sent.
-        Move       ///< Host position and orientation of an already published drop.
+        None,   ///< No outstanding request.
+        Claim,  ///< Guest is touching a pickup or has pressed the weapon interaction button.
+        Offer,  ///< Guest proposes a voluntary drop.
+        Grant,  ///< Host reserved the requested pickup or an empty world slot.
+        Reject, ///< Host could not reserve this item.
+        Place,  ///< Host confirmed the new world pickup.
+        Remove, ///< Host confirmed the winner of an exclusive pickup.
+        Synced, ///< All changes preceding the guest's arrival have been sent.
+        Move    ///< Host position and orientation of an already published drop.
     };
 
     /// Mission-local item identity. Static script keys and generated drop numbers are disjoint.
@@ -78,9 +75,9 @@ namespace multiplayer::campaign
         static constexpr std::uint64_t ReplyTimeout = 4000; ///< Milliseconds a guest may wait before abandoning a request.
         static constexpr std::uint64_t HoldTimeout = 10000; ///< Milliseconds reserved for a round trip and native collection.
 
-        Exchange Action = Exchange::Ready; ///< Protocol step.
-        std::uint32_t Ticket = 0;          ///< Per-peer monotonically increasing request number.
-        Parcel Item;                       ///< Item referenced by this operation.
+        Exchange Action = Exchange::None; ///< Protocol step.
+        std::uint32_t Ticket = 0;         ///< Per-peer monotonically increasing request number.
+        Parcel Item;                      ///< Item referenced by this operation.
 
         /// @return Whether an explicit action may release this pending automatic pickup.
         bool Automatic() const noexcept
@@ -91,9 +88,12 @@ namespace multiplayer::campaign
         /// @param source Assigned route within the current room.
         /// @return Whether the sender owns this step of the transaction.
         bool Allows(std::uint8_t source) const noexcept;
-        /// @param receipt Guest's receipt for this host reservation.
-        /// @return True for an exact grant, allowing uncollected rounds to remain in a dropped ammo box.
-        bool Accepts(const Transfer& receipt) const noexcept;
+        /// @param feet Feet of the simulated character at contact.
+        /// @param point Pickup position in the same unit.
+        /// @param diameter Character collision diameter.
+        /// @param height Stance height.
+        /// @return True in BLACK's pickup disk and within vertical reach.
+        static bool InReach(const Vector& feet, const Vector& point, float diameter, float height) noexcept;
 
         /// @return Reliable record before recipient addressing.
         Event Encode() const noexcept;

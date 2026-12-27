@@ -44,12 +44,14 @@ namespace multiplayer::campaign
         }
     }
 
-    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health) noexcept :
+    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health, Actors& characters, Sightline& queries) noexcept :
         network(service),
         events(channel),
         settings(options),
         injuries(health),
-        armory(supplies)
+        armory(supplies),
+        actors(characters),
+        sight(queries)
     {
     }
 
@@ -133,18 +135,11 @@ namespace multiplayer::campaign
             const auto room = network.GetRoom();
             if (room.Mode == Role::Guest && synced)
             {
-                // An AI death is mirrored from the host. Only the guest's own completed swap can add a gun.
-                if (swap && exchanging)
-                {
+                // The server creates the replacement from its own equipped slot.
+                // Suppress the local duplicate, including AI deaths.
+                if (swap)
                     exchanging = false;
-                    const Item item{ ItemKind::Weapon, static_cast<std::uint8_t>(id), static_cast<std::uint16_t>(count) };
-                    const auto variant = item.Variant(*manager);
-                    if (variant >= 0)
-                        Send(0, { Exchange::Swap, ++sequence, { 0, {}, item.Amount, item.Kind, static_cast<std::uint8_t>(variant), unit, room.Local, true } });
-                    return;
-                }
-                if (!swap)
-                    return;
+                return;
             }
             // The next pool scan picks up all AI loot. Swaps also need a donor
             // lock, including when the allocator recycles another live weapon.
@@ -215,7 +210,7 @@ namespace multiplayer::campaign
         if (item->Dropped)
         {
             const auto index = Slot(manager, pickup);
-            if (!index || ground[*index]->Reserved || ground[*index]->Donor || clock < ground[*index]->Locked)
+            if (!index || ground[*index]->Reserved || (ground[*index]->ReleasedBy == network.GetParticipant(room.Local) && (ground[*index]->Donor || clock < ground[*index]->Locked)))
                 return false;
         }
         if (item->Kind == ItemKind::Weapon && !weapon)
@@ -238,11 +233,7 @@ namespace multiplayer::campaign
                 // the weapon claim. A late grant carries the superseded ticket.
                 if (request)
                     Finish(false);
-                request = Transfer{ Exchange::Claim, ++sequence, *item };
-                until = clock + Transfer::ReplyTimeout;
-                // A retained weapon can be collected beyond its original doorway.
-                request->Item.Unit = unit;
-                Send(0, *request);
+                Begin(Exchange::Claim, *item);
             }
             if (!request || request->Action != Exchange::Grant || !request->Item.Same(*item))
                 return false;
@@ -273,7 +264,6 @@ namespace multiplayer::campaign
             }
             if (request && request->Action == Exchange::Grant && request->Item.Same(*item))
             {
-                request->Item.Amount = left;
                 if (!left)
                     Remember(*item);
                 Finish(true);
@@ -316,6 +306,8 @@ namespace multiplayer::campaign
         std::copy_n(pickup.Position.begin(), 3, item.Point.begin());
         Displace(index);
         ground[index] = Placed{ item, pickup.SpawnFrame, owner == 0 ? clock + 1600 : 0, false };
+        if (owner < Capacity)
+            ground[index]->ReleasedBy = network.GetParticipant(owner);
         Publish(Exchange::Place, item);
     }
 
@@ -324,13 +316,18 @@ namespace multiplayer::campaign
         if (const auto index = Supplies::Place(**PickupManager::Current, item, owner))
         {
             // A baseline can contain old drops from a previous occupant of this slot.
-            const bool released = (owner || synced) && item.Owner == network.GetRoom().Local;
+            const bool released = owner || (synced && item.Owner == network.GetRoom().Local);
             Displace(*index);
             ground[*index] = Placed{ item, (*PickupManager::Current)->Items[*index].SpawnFrame, released ? clock + 1600 : 0, reserved };
-            if (released && item.Kind != ItemKind::Weapon)
+            if (released)
             {
-                const auto& feet = World::Get()->Local.Position;
-                ground[*index]->Donor = { feet[0], feet[2] };
+                ground[*index]->ReleasedBy = network.GetParticipant(item.Owner);
+                if (item.Kind != ItemKind::Weapon)
+                {
+                    const auto* actor = owner ? owner : network.GetSample(item.Owner);
+                    if (actor)
+                        ground[*index]->Donor = { actor->Feet[0], actor->Feet[2] };
+                }
             }
             if (!owner && item.Basis != PackedBasis{})
                 Move(item);

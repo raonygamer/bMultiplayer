@@ -206,7 +206,7 @@ BLACK issues the mission’s starting equipment before any pickups. The server t
 
 The server checks launcher type, reserves, launch position and cadence. The M16A2 consumes its own secondary reserve. Each tagged projectile carries the assigned participant ID and a sequence number. Enemy launches on a dedicated server use the simulation route. Guests can damage permanent scenery through the shots the host accepts. Only the server publishes changes to those placements.
 
-An exclusive pickup goes to one player at a time. The server checks the participant, reach and item before reserving it. The receipt must match the server's ticket, item, variant, unit, owner and quantity. A partially collected ammo box keeps the unclaimed rounds. Guests abandon unanswered requests after four seconds. The server reclaims abandoned reservations after ten seconds.
+The server checks each pickup against BLACK's 1.25 m reach and tests for cover. It can use up to 150 ms of the player's recent positions in the same unit. An exclusive item has one reservation at a time. The guest names the item and then confirms or cancels a ticket. Only the server can publish world changes. It computes ammo stacks and remainders, reserves a place for a replaced weapon and releases abandoned reservations on a fall, disconnect or timeout. Guests stop waiting after four seconds. The server expires reservations after ten seconds.
 
 ## Protocol credits
 
