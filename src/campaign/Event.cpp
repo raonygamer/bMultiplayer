@@ -69,7 +69,7 @@ namespace multiplayer::campaign
 
     bool Event::Authorized(std::uint8_t source, std::uint8_t receiver) const noexcept
     {
-        if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || Actor() == receiver)
+        if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || (Actor() == receiver && Type() != Operation::Projectile))
             return false;
         if (source)
         {
@@ -80,7 +80,6 @@ namespace multiplayer::campaign
             case Operation::Item:
             case Operation::Treat:
             case Operation::Melee:
-            case Operation::Projectile:
                 return true;
             default:
                 return false;

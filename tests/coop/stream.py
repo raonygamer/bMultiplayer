@@ -63,9 +63,11 @@ class Pipe:
                 break
             frame = bytes(self.buffer[:length + 4])
             del self.buffer[:length + 4]
+            impacts = len(link.impacts)
             observe(link, self.down, frame)
-            if link.block in ("both", "down" if self.down else "up") or (
-                    self.down and (link.block, frame[4:12]) in (("world", WORLD), ("value", VALUE))):
+            if (link.block in ("both", "down" if self.down else "up")
+                    or (link.block == "impact" and len(link.impacts) > impacts)
+                    or (self.down and (link.block, frame[4:12]) in (("world", WORLD), ("value", VALUE)))):
                 self.blocked = link.block
                 link.filtered += 1
             self.outgoing.extend(frame)

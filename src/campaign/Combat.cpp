@@ -7,6 +7,7 @@
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
+#include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/protocol/Control.hpp>
 
@@ -232,13 +233,12 @@ namespace multiplayer::campaign
     void Combat::Trigger(std::uint8_t slot, World& world)
     {
         const auto* player = network.GetPlayer(slot);
-        const auto* pad = network.GetControls(slot);
+        protocol::Controls pad;
         auto& shooter = shooters[slot];
-        if (!player || !player->Playing || !player->Weapon || !pad || !actors.Simulated(slot) ||
-            !(world.Timer.Time >= 0 && world.Timer.Time < 1.e8f))
+        if (!player || !player->Playing || !player->Weapon || !actors.Simulated(slot))
             return;
-        const auto now = static_cast<std::uint64_t>(std::round(static_cast<double>(world.Timer.Time) * 1000.));
-        if (!shooter.Cadence.Ready(shooter.Participant, now) || !network.TakeAction(slot, protocol::Action::Fire))
+        const auto now = armory.Time();
+        if (!armory.Ready(slot) || !network.TakeAction(slot, protocol::Action::Fire, &pad))
             return;
         auto* database = WeaponDatabase::Get();
         const auto id = static_cast<std::uint8_t>(player->Weapon - 1);
@@ -262,11 +262,11 @@ namespace multiplayer::campaign
         shot.Type = id;
         shot.Range = data.Range;
         const bool suppressed = player->Stance & Player::Suppressed;
-        if (pad->Buttons & protocol::Controls::Aim)
+        if (pad.Buttons & protocol::Controls::Aim)
             shot.Flags = 2;
         shot.SetBallistics(optics.AmmoKind, optics.FireType, data.Range, suppressed);
-        if (!shot.Scatter(*player, count, width, spread) || !shooter.Cadence.Accept(shooter.Participant, now, data.ShotInterval) ||
-            !armory.Fire(slot, id, suppressed))
+        const auto view = Joint::Sight(pad.Yaw, pad.Pitch, player->View[3]);
+        if (!shot.Scatter(view, count, width, spread) || !armory.Use(slot, protocol::Action::Fire, id, suppressed))
             return;
         shooter.Weapon = player->Weapon;
         shooter.LastShot = now;
@@ -361,7 +361,6 @@ namespace multiplayer::campaign
             return;
         Participant = 0;
         Voice = {};
-        Cadence = {};
         Weapon = 0;
         Burst = LastShot = 0;
         if (Block)

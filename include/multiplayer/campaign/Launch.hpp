@@ -5,6 +5,7 @@
 #include <multiplayer/API.hpp>
 
 #include <cstddef>
+#include <random>
 
 namespace multiplayer::campaign
 {
@@ -29,6 +30,15 @@ namespace multiplayer::campaign
         /// @param key Name key from the server weapon database.
         /// @return Whether this weapon can fire this type of projectile.
         bool Supports(std::uint64_t key) const noexcept;
+
+        /// @param view Server eye and look at the trigger edge.
+        /// @param action Requested throw, primary launch or secondary fire.
+        /// @param key Name of the equipped weapon.
+        /// @param speed Initial speed from the selected native fire mode.
+        /// @param trail Native particle key for rockets.
+        /// @param random Server dispersion generator.
+        /// @return True for a physically valid launch using the requested firing mechanism.
+        bool Aim(const ViewFrame& view, protocol::Action action, std::uint64_t key, float speed, std::uint64_t trail, std::minstd_rand& random) noexcept;
 
         /// @param shooter Snapshot of the originating player.
         /// @param actor Original network slot, zero for the host.

@@ -56,6 +56,9 @@ namespace multiplayer::campaign
             return;
         items.Update(local, now);
         scenery.Update(local, *world);
+        if (room.Mode == Role::Host && local.Playing)
+            for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
+                projectiles.Input(slot, local, armory, *world, sight);
         for (std::uint8_t source = 0; source < Capacity; ++source)
         {
             Event event;
@@ -88,8 +91,7 @@ namespace multiplayer::campaign
                         return;
                     break;
                 case Operation::Projectile:
-                    if (projectiles.Apply(event, local, armory, now) && room.Mode == Role::Host)
-                        events.Post(event, true);
+                    projectiles.Apply(event, local);
                     break;
                 case Operation::Impact:
                     projectiles.Confirm(event);

@@ -90,7 +90,6 @@ namespace multiplayer::campaign
             std::uint64_t LastShot = 0;           ///< Last primary shot on the simulation clock.
             std::uint64_t Burst = 0;              ///< First shot in this burst.
             std::uint8_t Weapon = 0;              ///< One-based definition of the last trigger pull.
-            FireCadence Cadence;                  ///< Uses the server clock even across weapon changes.
             Binding Voice = {};                   ///< Current partner weapon binding.
             std::uint32_t Participant = 0;        ///< Session identity or zero when vacant.
             std::uint8_t Load = 0;                ///< Shooter's mission epoch.

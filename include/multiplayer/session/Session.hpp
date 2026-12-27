@@ -99,7 +99,7 @@ namespace multiplayer::session
         /// @copydoc API::RequestAction
         bool RequestAction(protocol::Action action, std::uint8_t weapon = 0) override;
         /// @copydoc API::TakeAction
-        bool TakeAction(std::uint8_t slot, protocol::Action action) noexcept override;
+        bool TakeAction(std::uint8_t slot, protocol::Action action, protocol::Controls* sampled = nullptr) noexcept override;
 
         /// @param slot Admitted guest.
         /// @return Whether the server still needs to choose a spawn point.
@@ -129,10 +129,19 @@ namespace multiplayer::session
     private:
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
+        /// Six commands cover the accepted 150 ms input window at 30 Hz.
+        struct LookSample
+        {
+            std::uint64_t Received = 0;  ///< Server receipt time.
+            std::uint32_t Serial = 0;    ///< Serial shared across both transports.
+            protocol::Controls Pad = {}; ///< Validated controls only.
+        };
+
         /// At most one unconsumed edge per control. Bursts cannot build up a backlog.
         struct Edge
         {
             std::uint64_t Received = 0; ///< Arrival on the server's monotonic clock.
+            std::uint32_t Serial = 0;   ///< Last control before this edge supplies aim.
             protocol::Press Input = {}; ///< Invalid sentinel until a button is pressed.
         };
 
@@ -148,6 +157,9 @@ namespace multiplayer::session
             std::uint64_t Sampled = 0;                                                     ///< Arrival of last pose.
             Path Steps = {};                                                               ///< Positions still available to consumers.
             Player Pose = {};                                                              ///< Latest participant sample.
+            std::array<LookSample, 6> Look = {};                                           ///< Bounded look history for out-of-order UDP and TCP arrivals.
+            std::uint8_t Count = 0;                                                        ///< Number of valid look samples.
+            std::uint8_t Cursor = 0;                                                       ///< Next slot to write.
             std::array<Edge, static_cast<unsigned>(protocol::Action::Count)> Buttons = {}; ///< Edges accepted for this body.
             std::uint32_t LastPress = 0;                                                   ///< Reliable input serial, independent of UDP controls.
             bool Pressed = false;                                                          ///< Includes a valid serial of zero after wrap.

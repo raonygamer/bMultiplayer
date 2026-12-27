@@ -5,6 +5,7 @@
 #include <foundry/black/ResourceKey.hpp>
 #include <runner/tests/Suite.hpp>
 
+#include <bit>
 #include <cmath>
 #include <limits>
 
@@ -74,6 +75,54 @@ namespace
             shooter.Joining = 1;
             RUNNER_CHECK(!shot.Matches(shooter, 1));
         }
+    }
+
+    /// Launch from the simulated eye, with a separate mechanism and server-owned speed for each fire mode.
+    void Trajectories()
+    {
+        using protocol::Action;
+        const auto rifle = *ResourceKey::Encode("BG1_AK1");
+        const auto launcher = *ResourceKey::Encode("BG1_GRL");
+        const auto secondary = *ResourceKey::Encode("BG1_BNS");
+        const auto rocket = *ResourceKey::Encode("BG1_RPG");
+        std::minstd_rand random(17);
+        Player player = {};
+        player.Playing = player.Ready = player.InMission = 1;
+        player.View[0] = { 1, 0, 0 };
+        player.View[1] = { 0, 1, 0 };
+        player.View[2] = { 0, 0, 1 };
+        player.View[3] = { 0, 1.45f, 0 };
+        Launch shot;
+        for (auto key : { rifle, launcher, secondary, rocket })
+            for (unsigned code = 0; code <= static_cast<unsigned>(Action::Count); ++code)
+            {
+                const auto action = static_cast<Action>(code);
+                const bool permitted = (action == Action::Throw && key != secondary) ||
+                                       (action == Action::Launch && (key == rocket || key == launcher)) ||
+                                       (action == Action::Secondary && key == secondary);
+                RUNNER_CHECK(shot.Aim(player.View, action, key, 50, Owner, random) == permitted);
+                if (permitted)
+                    RUNNER_CHECK(shot.Matches(player, Capacity - 1));
+            }
+        RUNNER_CHECK(!shot.Aim(player.View, Action::Launch, rocket, 26, 0, random));
+        RUNNER_CHECK(shot.Aim(player.View, Action::Launch, rocket, 26, Owner, random));
+        RUNNER_CHECK(std::bit_cast<std::uint64_t>(shot.Effect) == Owner);
+        RUNNER_CHECK(shot.Transform[0][0] == -1 && shot.Velocity[2] > 25.99f);
+        RUNNER_CHECK(shot.Aim(player.View, Action::Secondary, secondary, 60, Owner, random));
+        RUNNER_CHECK(shot.Velocity[2] == 60 && shot.Transform[3][2] == .88f && !shot.Effect[1]);
+        for (const float speed : { -1.f, 0.f, 501.f, std::numeric_limits<float>::quiet_NaN() })
+            RUNNER_CHECK(!shot.Aim(player.View, Action::Launch, launcher, speed, Owner, random));
+        for (const float pitch : { -.8f, 0.f, .8f })
+        {
+            player.View[2] = { 0, pitch, std::sqrt(1.f - pitch * pitch) };
+            player.View[1] = { 0, player.View[2][2], -pitch };
+            RUNNER_CHECK(shot.Aim(player.View, Action::Throw, rifle, 0, 0, random));
+            const auto speed = std::hypot(shot.Velocity[0], shot.Velocity[1] - 1, shot.Velocity[2]);
+            RUNNER_CHECK(std::abs(speed - (19.f + 12 * pitch)) < .0001f);
+            RUNNER_CHECK(shot.Matches(player, 1));
+        }
+        player.View[2] = {};
+        RUNNER_CHECK(!shot.Aim(player.View, Action::Throw, rifle, 0, 0, random));
     }
 
     /// The title consumes all four lanes. Reject invalid homogeneous coordinates, effect words and travel.
@@ -182,12 +231,12 @@ namespace
         player.View[2] = { 1, 0, 0 };
         player.View[3] = { 10, 1.45f, -5 };
         Shot shot = {};
-        RUNNER_CHECK(shot.Scatter(player, 1, 0, random));
+        RUNNER_CHECK(shot.Scatter(player.View, 1, 0, random));
         const auto first = shot.Pellets[0];
         RUNNER_CHECK(first.Direction[0] == 1 && first.Direction[1] == 0 && first.Direction[2] == 0 && first.Direction[3] == 0);
         for (unsigned n = 1; n <= 16; ++n)
         {
-            RUNNER_CHECK(shot.Scatter(player, n, .16f, random));
+            RUNNER_CHECK(shot.Scatter(player.View, n, .16f, random));
             RUNNER_CHECK(shot.Count == n);
             for (unsigned i = 0; i < n; ++i)
             {
@@ -199,11 +248,11 @@ namespace
                 RUNNER_CHECK(std::abs(std::hypot(ray[0], ray[1], ray[2]) - 1.f) < .00001f);
             }
         }
-        RUNNER_CHECK(!shot.Scatter(player, 0, .2f, random));
-        RUNNER_CHECK(!shot.Scatter(player, 17, .2f, random));
-        RUNNER_CHECK(!shot.Scatter(player, 2, std::numeric_limits<float>::quiet_NaN(), random));
+        RUNNER_CHECK(!shot.Scatter(player.View, 0, .2f, random));
+        RUNNER_CHECK(!shot.Scatter(player.View, 17, .2f, random));
+        RUNNER_CHECK(!shot.Scatter(player.View, 2, std::numeric_limits<float>::quiet_NaN(), random));
         player.View[2] = {};
-        RUNNER_CHECK(!shot.Scatter(player, 1, 0, random) && !shot.Count);
+        RUNNER_CHECK(!shot.Scatter(player.View, 1, 0, random) && !shot.Count);
     }
 
     /// A full packet cannot contain multiple origins, opposing directions, invalid lanes or undefined flags.
@@ -246,6 +295,7 @@ namespace
     const Suite Rate(BRUNNER_TEST_NAME, "sustained-fire", Sustained);            ///< Long-run rate limit and slot reuse.
     const Suite Rays(BRUNNER_TEST_NAME, "server-spread", Spread);                ///< Server-generated muzzle rays.
     const Suite Buckshot(BRUNNER_TEST_NAME, "pellet-cones", Pellets);            ///< Inconsistent trigger pulls.
+    const Suite Paths(BRUNNER_TEST_NAME, "launch-trajectories", Trajectories);   ///< Input-only throw, RPG and launcher.
     const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);               ///< Launch transforms.
     const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);               ///< Slot reuse.
     const Suite Wrap(BRUNNER_TEST_NAME, "wrap", Sequence);                       ///< Unsigned rollover.

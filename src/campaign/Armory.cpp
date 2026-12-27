@@ -4,6 +4,8 @@
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/Weapon.hpp>
 
+#include <cmath>
+
 namespace multiplayer::campaign
 {
     Armory::Armory(const RoomSettings& options) noexcept :
@@ -20,10 +22,13 @@ namespace multiplayer::campaign
 
     void Armory::Update(const API& network, const Player& local) noexcept
     {
+        running = false;
         const auto owner = network.GetRoom().Mode == Role::Host ? network.GetParticipant(0) : 0;
         if (owner != host || (owner && load != local.Load))
         {
             owners = {};
+            clocks = {};
+            time = 0;
             starting = {};
             host = owner;
             load = local.Load;
@@ -31,10 +36,17 @@ namespace multiplayer::campaign
         }
         if (!owner || !local.Ready || !local.InMission || !settings.Get())
             return;
+        const auto* world = black::World::Get();
+        if (!world || !(world->Timer.Time >= 0 && world->Timer.Time < 1.e8f))
+            return;
+        const auto now = static_cast<std::uint64_t>(std::round(static_cast<double>(world->Timer.Time) * 1000.));
+        if (now < time)
+            clocks = {};
+        time = now;
+        running = local.Playing;
         if (!issued)
         {
-            const auto* world = black::World::Get();
-            if (!world || (!world->Local.Carried.Weapon && !local.Playing))
+            if (!world->Local.Carried.Weapon && !local.Playing)
                 return;
             const auto initial = Inventory::Read(world->Local);
             for (std::size_t i = 0; i < initial.Count; ++i)
@@ -71,9 +83,48 @@ namespace multiplayer::campaign
             held[slot].SetSecondary(item.ID, reserve);
     }
 
-    bool Armory::FireSecondary(std::uint8_t slot, unsigned weapon) noexcept
+    bool Armory::Ready(std::uint8_t slot) const noexcept
     {
-        return slot < Capacity && owners[slot] && held[slot].FireSecondary(weapon);
+        return running && slot < Capacity && clocks[slot].Ready(owners[slot], time);
+    }
+
+    bool Armory::Use(std::uint8_t slot, protocol::Action action, unsigned weapon, bool suppressed) noexcept
+    {
+        if (!Ready(slot) || weapon >= Inventory::WeaponCount)
+            return false;
+        const auto* db = black::WeaponDatabase::Get();
+        const auto* entry = db ? db->Definition(weapon) : nullptr;
+        if (!entry || !entry->Optics)
+            return false;
+        const auto mode = action == protocol::Action::Secondary ? entry->Optics->Secondary : entry->Optics;
+        if (!mode)
+            return false;
+        // Reserve the clock only if the corresponding debit succeeds. All buttons
+        // share one recovery, so switching modes cannot stack attacks on a tick.
+        auto next = clocks[slot];
+        const float interval = action == protocol::Action::Throw ? 1.f : mode->Player.ShotInterval;
+        if (!next.Accept(owners[slot], time, interval))
+            return false;
+        switch (action)
+        {
+        case protocol::Action::Fire:
+        case protocol::Action::Launch:
+            if (!Fire(slot, weapon, suppressed))
+                return false;
+            break;
+        case protocol::Action::Throw:
+            if (!Deposit(slot, { ItemKind::Ammo, 7, 1 }, true))
+                return false;
+            break;
+        case protocol::Action::Secondary:
+            if (!held[slot].FireSecondary(weapon))
+                return false;
+            break;
+        default:
+            return false;
+        }
+        clocks[slot] = next;
+        return true;
     }
 
     bool Armory::Deposit(std::uint8_t slot, Item item, bool commit) noexcept

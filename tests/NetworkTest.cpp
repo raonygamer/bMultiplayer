@@ -1585,9 +1585,14 @@ namespace
         advance(3);
         REQUIRE(client.RequestAction(Action::Fire, 1));
         REQUIRE(client.RequestAction(Action::Fire, 1));
+        const auto prior = pad;
+        pad.Pitch += 8.f;
+        client.SetControls(pad);
         advance(3);
         REQUIRE(!server.TakeAction(1, Action::Strike));
-        REQUIRE(server.TakeAction(1, Action::Fire));
+        protocol::Controls aim;
+        REQUIRE(server.TakeAction(1, Action::Fire, &aim));
+        REQUIRE(aim.Pitch == prior.Pitch && server.GetControls(1)->Pitch == pad.Pitch);
         REQUIRE(!server.TakeAction(1, Action::Fire));
         REQUIRE(client.RequestAction(Action::Fire, 2));
         advance(2);

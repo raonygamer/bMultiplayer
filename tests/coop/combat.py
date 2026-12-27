@@ -254,7 +254,8 @@ def explosives(host, guest, link=None, *, debris=False):
         ordnance = {client: launch_counts(client, shooter) for client in clients}
         blocked = link and shooter is guest
         if blocked:
-            link.block = "world"
+            # The server must first authorize and deliver the launch.
+            link.block = "impact"
         shooter.key("Mouse1", .34)
         for client in clients:
             client.wait(lambda: launch_counts(client, shooter)["detonated"] > ordnance[client]["detonated"],
@@ -266,7 +267,13 @@ def explosives(host, guest, link=None, *, debris=False):
             link.block = None
         else:
             impact(shooter, clients, ordnance, "rockets")
-        location = launch_counts(shooter, shooter)["impact"][:3]
+        actual = launch_counts(shooter, shooter)
+        if shooter is guest:
+            confirmed = launch_counts(host, guest)
+            assert actual["frame"] == confirmed["frame"] and actual["velocity"] == confirmed["velocity"]
+            # A later control sample already includes the RPG kick.
+            assert abs(confirmed["velocity"][1] / 26 - direction[1]) < .01, confirmed
+        location = actual["impact"][:3]
         assert math.dist(location, point) < 1.5, (shooter.name, point, location)
         shooter.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                      "apply rocket damage on both machines", 5)

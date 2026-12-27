@@ -83,11 +83,14 @@ namespace multiplayer::tests
         /// Launches and impacts for one side of the native projectile pool.
         struct Ordnance
         {
-            std::uint32_t Hand = 0;      ///< Hand grenades.
-            std::uint32_t Launcher = 0;  ///< Launched grenades, including the rifle attachment.
-            std::uint32_t Rockets = 0;   ///< Rocket launch requests.
-            std::uint32_t Detonated = 0; ///< Grenades and rockets detonated by the title.
-            black::Vector4 Impact = {};  ///< Latest detonation in world space.
+            std::uint32_t Hand = 0;                   ///< Hand grenades.
+            std::uint32_t Launcher = 0;               ///< Launched grenades, including the rifle attachment.
+            std::uint32_t Rockets = 0;                ///< Rocket launch requests.
+            std::uint32_t Detonated = 0;              ///< Grenades and rockets detonated by the title.
+            std::array<black::Vector4, 4> Frame = {}; ///< Last transform passed to the projectile pool.
+            black::Vector4 Velocity = {};             ///< Native launch vector.
+            std::uint64_t Effect = 0;                 ///< Trail resource or throw mode.
+            black::Vector4 Impact = {};               ///< Latest detonation in world space.
         };
 
         std::array<GestureSample, Capacity> gestures = {};                     ///< Native partner animation requests.

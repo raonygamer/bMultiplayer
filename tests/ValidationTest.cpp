@@ -159,7 +159,7 @@ namespace
             const auto type = static_cast<Operation>(code);
             Event event(type);
             const bool request = type == Operation::Treat || type == Operation::Item ||
-                                 type == Operation::Melee || type == Operation::Projectile;
+                                 type == Operation::Melee;
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
                 for (std::uint8_t actor = 0; actor <= Capacity; ++actor)
@@ -171,6 +171,8 @@ namespace
                     RUNNER_CHECK(!event.Authorized(Unassigned, slot));
                     RUNNER_CHECK(!event.Authorized(0, Unassigned));
                 }
+                event.Data[8] = slot;
+                RUNNER_CHECK(event.Authorized(0, slot) == (type == Operation::Projectile));
                 event.Data[8] = 0;
                 const bool decision = type >= Operation::Death && type <= Operation::Wound && code != 7;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);

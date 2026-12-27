@@ -18,6 +18,7 @@ namespace multiplayer
     static_assert(Capacity <= Unassigned && Capacity <= sizeof(SeatMask) * 8);
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Shared TCP and UDP service port.
     using Vector = std::array<float, 3>;                ///< Three components in world coordinates.
+    using ViewFrame = std::array<Vector, 4>;            ///< Right, up, forward and world-space eye.
     using Bytes = std::span<const std::uint8_t>;        ///< Borrowed data for this call.
 
     /// Local participation in a room.
@@ -150,30 +151,30 @@ namespace multiplayer
         static constexpr std::uint8_t ImpactReports = 128;                               ///< Accept host-confirmed projectile impacts.
         static constexpr std::uint8_t Action = Firing | Reloading | Throwing | Striking; ///< Mutually exclusive visual requests.
 
-        std::array<char, 64> Name = {};  ///< Null terminated nickname.
-        std::uint8_t Playing = 0;        ///< Player control available.
-        std::uint8_t Level = 0;          ///< Disc level.
-        std::uint8_t Load = 0;           ///< Mission generation, including retries.
-        std::uint8_t LoadLevel = 0;      ///< Most recent level loaded.
-        std::uint8_t Stance = 0;         ///< Stance, interaction, suppressor, capabilities and at most one Action bit.
-        std::uint8_t Unit = 0;           ///< Current streaming unit.
-        std::uint8_t NextActive = 0;     ///< Adjacent buffer active.
-        std::uint8_t Waiting = 0;        ///< Requested unit.
-        std::uint8_t InMission = 0;      ///< Includes pause and cinematic states.
-        std::uint8_t Ready = 0;          ///< Pose and mission fields available.
-        std::uint8_t Difficulty = 0;     ///< Retail difficulty index.
-        std::uint8_t Stage = 0;          ///< Starting stage.
-        std::uint8_t Joining = 0;        ///< Mission catch-up phase.
-        std::uint8_t Down = 0;           ///< Waiting for rescue.
-        std::uint8_t Variant = 0;        ///< Weapon set.
-        std::uint8_t BonusM16A2 = 0;     ///< Additional starting weapon in the retail loadout.
-        std::uint8_t Weapon = 0;         ///< One-based weapon catalogue ID or zero if unknown.
-        std::array<Vector, 4> View = {}; ///< Right, up, forward and eye.
-        Vector Feet = {};                ///< World position.
-        Vector Movement = {};            ///< Horizontal movement direction.
-        float Speed = 0;                 ///< Metres per second.
-        float Yaw = 0;                   ///< Heading in degrees.
-        float Pitch = 0;                 ///< Elevation in degrees.
+        std::array<char, 64> Name = {}; ///< Null terminated nickname.
+        std::uint8_t Playing = 0;       ///< Player control available.
+        std::uint8_t Level = 0;         ///< Disc level.
+        std::uint8_t Load = 0;          ///< Mission generation, including retries.
+        std::uint8_t LoadLevel = 0;     ///< Most recent level loaded.
+        std::uint8_t Stance = 0;        ///< Stance, interaction, suppressor, capabilities and at most one Action bit.
+        std::uint8_t Unit = 0;          ///< Current streaming unit.
+        std::uint8_t NextActive = 0;    ///< Adjacent buffer active.
+        std::uint8_t Waiting = 0;       ///< Requested unit.
+        std::uint8_t InMission = 0;     ///< Includes pause and cinematic states.
+        std::uint8_t Ready = 0;         ///< Pose and mission fields available.
+        std::uint8_t Difficulty = 0;    ///< Retail difficulty index.
+        std::uint8_t Stage = 0;         ///< Starting stage.
+        std::uint8_t Joining = 0;       ///< Mission catch-up phase.
+        std::uint8_t Down = 0;          ///< Waiting for rescue.
+        std::uint8_t Variant = 0;       ///< Weapon set.
+        std::uint8_t BonusM16A2 = 0;    ///< Additional starting weapon in the retail loadout.
+        std::uint8_t Weapon = 0;        ///< One-based weapon catalogue ID or zero if unknown.
+        ViewFrame View = {};            ///< Right, up, forward and eye.
+        Vector Feet = {};               ///< World position.
+        Vector Movement = {};           ///< Horizontal movement direction.
+        float Speed = 0;                ///< Metres per second.
+        float Yaw = 0;                  ///< Heading in degrees.
+        float Pitch = 0;                ///< Elevation in degrees.
     };
 
     /// Recent positions of a remote player, including samples received in a single tick.
@@ -258,8 +259,9 @@ namespace multiplayer
 
         /// @param slot Remote seat.
         /// @param action Button to consume once on the server.
+        /// @param sampled Optional last validated look input preceding this edge.
         /// @return Whether there is a recent edge for this exact body and equipped weapon.
-        virtual bool TakeAction(std::uint8_t slot, protocol::Action action) noexcept = 0;
+        virtual bool TakeAction(std::uint8_t slot, protocol::Action action, protocol::Controls* sampled = nullptr) noexcept = 0;
 
         /// Suppress actions immediately after a server-observed fatal hit.
         /// @param slot Guest defeated by a server-observed hit. Closes their movement and action gates immediately.

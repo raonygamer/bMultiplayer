@@ -80,7 +80,7 @@ namespace multiplayer::tests
         {
             const auto report = [](const Ordnance& sample) -> JSON
             {
-                return { { "hand", sample.Hand }, { "launcher", sample.Launcher }, { "rockets", sample.Rockets }, { "detonated", sample.Detonated }, { "impact", sample.Impact } };
+                return { { "hand", sample.Hand }, { "launcher", sample.Launcher }, { "rockets", sample.Rockets }, { "detonated", sample.Detonated }, { "impact", sample.Impact }, { "frame", sample.Frame }, { "velocity", sample.Velocity }, { "effect", sample.Effect } };
             };
             // Capture all sides on one title tick, including a replay that hit
             // a wall and disappeared between two live projectile inspections.
@@ -679,20 +679,38 @@ namespace multiplayer::tests
         using Velocity = GPointer<const Vector4>;
         hooks.HookFunction(ProjectilePool::FireGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side)
         {
-            if (side < ordnance.size())
-                ++ordnance[side].Launcher;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Launcher;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = 0;
+            }
             original(pool, matrix, velocity, side);
         });
         hooks.HookFunction(ProjectilePool::ThrowGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side, unsigned flag)
         {
-            if (side < ordnance.size())
-                ++ordnance[side].Hand;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Hand;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = flag;
+            }
             original(pool, matrix, velocity, side, flag);
         });
         hooks.HookFunction(ProjectilePool::FireRocket, [this](auto& original, GPointer<ProjectilePool> pool, unsigned side, Frame matrix, Velocity velocity, std::uint64_t trail)
         {
-            if (side < ordnance.size())
-                ++ordnance[side].Rockets;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Rockets;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = trail;
+            }
             original(pool, side, matrix, velocity, trail);
         });
         // Read ownership before the title releases the slot. Another side can

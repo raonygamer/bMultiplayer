@@ -123,6 +123,12 @@ namespace multiplayer::campaign
         return { { z, 0, -x }, { -x * y, horizontal, -z * y }, { x * horizontal, y, z * horizontal } };
     }
 
+    ViewFrame Joint::Sight(float yaw, float pitch, const Vector& eye) noexcept
+    {
+        const auto aim = View(yaw, pitch);
+        return { aim.Right, aim.Up, aim.Forward, eye };
+    }
+
     Vector Joint::Rotate(Vector local) const noexcept
     {
         return Add(Add(Add({}, Right, local[0]), Up, local[1]), Forward, local[2]);

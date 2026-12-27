@@ -24,7 +24,7 @@ namespace multiplayer::campaign
         const auto size = event.Type() == Operation::Projectile ? event.Data.size() : Event::Short;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
-            if (slot == room.Local || slot == event.Actor() || (slot && room.Mode != Role::Host))
+            if (slot == room.Local || (slot == event.Actor() && event.Type() != Operation::Projectile) || (slot && room.Mode != Role::Host))
                 continue;
             const auto* peer = network.GetSample(slot);
             if (event.Type() == Operation::Impact && (!peer || !(peer->Stance & Player::ImpactReports)))

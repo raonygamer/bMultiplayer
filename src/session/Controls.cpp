@@ -55,10 +55,10 @@ namespace multiplayer::session
         if (!pad || (pad->Buttons & Controls::Menu) || !peers[0].Pose.Playing ||
             press.Attempt != attempt || press.Placement != peer.Placement || press.Unit != peer.Pose.Unit)
             return;
-        peer.Buttons[static_cast<unsigned>(press.Key)] = { now, press };
+        peer.Buttons[static_cast<unsigned>(press.Key)] = { now, serial, press };
     }
 
-    bool Session::TakeAction(std::uint8_t slot, Action action) noexcept
+    bool Session::TakeAction(std::uint8_t slot, Action action, Controls* sampled) noexcept
     {
         if (slot >= Capacity || action >= Action::Count)
             return false;
@@ -77,6 +77,24 @@ namespace multiplayer::session
         // The corresponding weapon selection datagram can arrive after TCP.
         if (press.Weapon && (press.Weapon != pad->Weapon || press.Weapon != peer.Pose.Weapon))
             return false;
+        if (sampled)
+        {
+            // Recoil belongs to the next look update. Compare serials from the
+            // same connection so a newer datagram cannot tilt a queued shot.
+            const LookSample* prior = nullptr;
+            for (unsigned n = 0; n < peer.Count; ++n)
+            {
+                const auto& candidate = peer.Look[(peer.Cursor + peer.Look.size() - 1 - n) % peer.Look.size()];
+                if (IsNewer(edge.Serial, candidate.Serial))
+                {
+                    prior = &candidate;
+                    break;
+                }
+            }
+            if (!prior || now - prior->Received > HoldTime || (press.Weapon && prior->Pad.Weapon != press.Weapon))
+                return false;
+            *sampled = prior->Pad;
+        }
         edge = {};
         return true;
     }
@@ -167,8 +185,18 @@ namespace multiplayer::session
             return;
         peer.Sampled = now;
         peer.Command = input;
-        if (input.Pad.Buttons & Controls::Menu)
+        if ((input.Pad.Buttons & Controls::Menu) || !peer.Placement || pose.Down)
+        {
             peer.Buttons = {};
+            peer.Count = peer.Cursor = 0;
+        }
+        else
+        {
+            peer.Look[peer.Cursor] = { now, serial, input.Pad };
+            peer.Cursor = static_cast<std::uint8_t>((peer.Cursor + 1) % peer.Look.size());
+            if (peer.Count < peer.Look.size())
+                ++peer.Count;
+        }
         if (!peer.Placement && channel.Mission.Confirmed(channel.Remote))
             peer.ReadyToSpawn = true;
     }

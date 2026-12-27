@@ -32,11 +32,9 @@ namespace multiplayer::campaign
         Mode = (Mode & 1) | (mode == 4 ? 2 : 0);
     }
 
-    bool Shot::Scatter(const Player& player, unsigned count, float spread, std::minstd_rand& random) noexcept
+    bool Pellet::Aim(const ViewFrame& view, float spread, std::minstd_rand& random) noexcept
     {
-        Count = 0;
-        const auto& view = player.View;
-        if (!count || count > Pellets.size() || !(spread >= 0 && spread <= 1))
+        if (!(spread >= 0 && spread <= 1))
             return false;
         for (const float value : view[3])
             if (!(std::abs(value) < 32768.f))
@@ -48,27 +46,34 @@ namespace multiplayer::campaign
             const auto r = std::generate_canonical<float, 24>(random);
             return (r * r - .5f) * spread;
         };
-        for (unsigned i = 0; i < count; ++i)
+        const float x = offset();
+        const float y = offset();
+        float square = 0;
+        for (unsigned axis = 0; axis < 3; ++axis)
         {
-            auto& pellet = Pellets[i];
-            const float x = offset();
-            const float y = offset();
-            float square = 0;
-            for (unsigned axis = 0; axis < 3; ++axis)
-            {
-                const float lane = view[2][axis] + x * view[0][axis] + y * view[1][axis];
-                square += lane * lane;
-                pellet.Origin[axis] = view[3][axis];
-                pellet.Direction[axis] = lane;
-            }
-            if (!(square > .5f && square < 2.f))
-                return false;
-            const float inverse = 1.f / std::sqrt(square);
-            for (unsigned axis = 0; axis < 3; ++axis)
-                pellet.Direction[axis] *= inverse;
-            pellet.Origin[3] = 1;
-            pellet.Direction[3] = 0;
+            const float lane = view[2][axis] + x * view[0][axis] + y * view[1][axis];
+            square += lane * lane;
+            Origin[axis] = view[3][axis];
+            Direction[axis] = lane;
         }
+        if (!(square > .5f && square < 2.f))
+            return false;
+        const float inverse = 1.f / std::sqrt(square);
+        for (unsigned axis = 0; axis < 3; ++axis)
+            Direction[axis] *= inverse;
+        Origin[3] = 1;
+        Direction[3] = 0;
+        return true;
+    }
+
+    bool Shot::Scatter(const ViewFrame& view, unsigned count, float spread, std::minstd_rand& random) noexcept
+    {
+        Count = 0;
+        if (!count || count > Pellets.size())
+            return false;
+        for (unsigned i = 0; i < count; ++i)
+            if (!Pellets[i].Aim(view, spread, random))
+                return false;
         Count = static_cast<std::uint8_t>(count);
         return true;
     }

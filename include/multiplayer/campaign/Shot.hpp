@@ -9,10 +9,16 @@
 namespace multiplayer::campaign
 {
     /// One pellet after BLACK applies spread.
-    struct Pellet
+    struct MULTIPLAYER_API Pellet
     {
         std::array<float, 4> Origin;    ///< World point.
         std::array<float, 4> Direction; ///< Unit ray.
+
+        /// @param view Server eye and orientation.
+        /// @param spread Width of the native dispersion cone.
+        /// @param random Server dispersion generator.
+        /// @return Whether the calculated ray is finite and normalized.
+        bool Aim(const ViewFrame& view, float spread, std::minstd_rand& random) noexcept;
     };
 
     /// Per-shooter simulation clock. Idle time cannot accumulate a burst.
@@ -59,13 +65,13 @@ namespace multiplayer::campaign
         /// @note BLACK selects speed from AmmoKind at 0x1DC052 and the second launch bit at 0x1DBDAB.
         void SetBallistics(unsigned pool, unsigned mode, float range, bool suppressed) noexcept;
 
-        /// @param player Authoritative eye and orthonormal aim frame.
+        /// @param view Authoritative eye and orthonormal aim frame.
         /// @param count Server weapon's pellet count.
         /// @param spread Current cone width, including heat.
         /// @param random Server-owned spread generator.
         /// @return Whether all rays could be built from this frame.
         /// @note USA 0x1CF0A9–0x1CF29E offsets each transverse axis by an independent squared draw.
-        bool Scatter(const Player& player, unsigned count, float spread, std::minstd_rand& random) noexcept;
+        bool Scatter(const ViewFrame& view, unsigned count, float spread, std::minstd_rand& random) noexcept;
 
         /// @param length Received byte count.
         /// @param player Most recent shooter sample.

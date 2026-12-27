@@ -8,6 +8,7 @@
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
 #include <multiplayer/campaign/Scenery.hpp>
+#include <multiplayer/campaign/Sightline.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
 namespace multiplayer::campaign
@@ -67,6 +68,7 @@ namespace multiplayer::campaign
     private:
         API& network;            ///< Reliable event transport.
         Armory& armory;          ///< Server balances for launch validation.
+        Sightline sight;         ///< Shared, sequential cover checks on the simulation thread.
         Events events;           ///< Campaign event channel.
         Injuries injuries;       ///< Confirmed hits and player health.
         Projectiles projectiles; ///< Native grenades and rockets.

@@ -32,6 +32,12 @@ namespace multiplayer::campaign
         /// @return Upright view looking along the indicated axis.
         static Joint View(float yaw, float pitch) noexcept;
 
+        /// @param yaw Sampled heading in degrees.
+        /// @param pitch Sampled elevation in degrees.
+        /// @param eye Current server eye, independent of the client's prediction.
+        /// @return View for resolving a discrete action.
+        static ViewFrame Sight(float yaw, float pitch, const Vector& eye) noexcept;
+
         /// @param from First orientation and position.
         /// @param to Second orientation and position.
         /// @param t Fraction between zero and one.

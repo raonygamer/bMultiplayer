@@ -2,7 +2,6 @@
 
 #include <multiplayer/Export.hpp>
 
-#include <multiplayer/campaign/ActionWindow.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Flight.hpp>
@@ -13,9 +12,10 @@
 namespace multiplayer::campaign
 {
     class Combat;
+    class Sightline;
     class Armory;
 
-    /// Records launches on their owner and plays them through the native pool on the other machines.
+    /// Only the server creates launches. Each machine plays the accepted shot through its own native pool.
     class MULTIPLAYER_API Projectiles
     {
     public:
@@ -24,6 +24,9 @@ namespace multiplayer::campaign
         /// @param population AI ownership.
         /// @param combat Reuses the same positional gunfire as primary shots.
         Projectiles(API& service, Events& channel, Actors& population, Combat& combat);
+
+        /// Release native argument storage.
+        ~Projectiles();
 
         /// @param hooks Registration group owned by bFoundry.
         /// @return Whether the launch functions resolved.
@@ -35,12 +38,16 @@ namespace multiplayer::campaign
         /// @param event Host result for a launch in this mission.
         void Confirm(const Event& event);
 
-        /// @param event Received projectile record.
+        /// @param slot Active remote seat.
+        /// @param local Server sample for this tick.
+        /// @param supplies Server equipment and attack clock.
+        /// @param world Loaded simulation.
+        /// @param sight Server cover queries.
+        void Input(std::uint8_t slot, const Player& local, Armory& supplies, black::World& world, Sightline& sight);
+
+        /// @param event Server launch, including confirmations for this player.
         /// @param local Current campaign sample.
-        /// @param supplies Authoritative inventory on the host.
-        /// @param now Monotonic server time in milliseconds.
-        /// @return Whether to forward an accepted guest launch.
-        bool Apply(const Event& event, const Player& local, Armory& supplies, std::uint64_t now);
+        void Apply(const Event& event, const Player& local);
 
         /// @param slot Guest represented by the victim's squad actor.
         /// @param side BLACK's source classification.
@@ -117,7 +124,15 @@ namespace multiplayer::campaign
         /// @return Whether to perform the native launch here.
         bool Capture(Launch::Kind kind, unsigned side, foundry::GPointer<black::ProjectilePool> pool, foundry::GPointer<const black::ProjectilePool::Transform> matrix, foundry::GPointer<const black::Vector4> velocity, std::uint64_t effect);
 
-        std::array<ActionWindow, Capacity> windows = {};                                               ///< One clock per connection, retained through guest retries.
+        /// @param event Server-generated launch.
+        /// @param local Current campaign sample.
+        /// @param supplies Server balances, absent during playback.
+        /// @param action Local server decision for the inventory debit.
+        /// @return Whether the native pool accepted the shot.
+        bool Spawn(const Event& event, const Player& local, Armory* supplies, protocol::Action action);
+
+        std::minstd_rand spread;                                                                       ///< Host-owned throw dispersion.
+        foundry::GPointer<void> allocation;                                                            ///< Unaligned base of the argument block.
         API& network;                                                                                  ///< Participant snapshots.
         Events& events;                                                                                ///< Shared reliable order.
         Actors& actors;                                                                                ///< Ownership of local AI.
