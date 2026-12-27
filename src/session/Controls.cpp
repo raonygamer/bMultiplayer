@@ -228,6 +228,11 @@ namespace multiplayer::session
             feedback = update;
     }
 
+    bool Session::HasDefeat() const noexcept
+    {
+        return feedback && feedback->Down && feedback->Placement && feedback->Placement == prediction.GetPlacement();
+    }
+
     std::optional<Correction> Session::TakeCorrection() noexcept
     {
         const auto current = std::exchange(feedback, std::nullopt);

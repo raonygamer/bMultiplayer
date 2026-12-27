@@ -33,6 +33,9 @@ namespace multiplayer::campaign
         void Hurt(std::uint8_t slot, float power);
         /// @param slot Recipient of an immediate-use kit committed by the pickup authority.
         void FirstAid(std::uint8_t slot);
+        /// Applies the server's defeat before processing inventory grants, even when the event stream stalls.
+        /// @param local Current guest body sample, marked down immediately.
+        void Defeat(Player& local) const;
         /// @param event Confirmed health after a server hit or treatment.
         /// @param world Resident mission.
         void Receive(const Event& event, black::World& world);

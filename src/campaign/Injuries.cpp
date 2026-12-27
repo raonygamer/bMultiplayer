@@ -18,6 +18,14 @@ namespace multiplayer::campaign
     {
         using foundry::game::CodeSite;
 
+        /// @param body Living guest whose server health reached zero.
+        void Fall(Character& body)
+        {
+            body.Health = 0;
+            foundry::Logger::Info("multiplayer: downed by server fire");
+            LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
+        }
+
         /// EAX is the target's brain. Squad types override the range-dependent blank chance with one.
         constexpr CodeSite SquadTarget = { { 0x00189E9E }, "83 B8 90 00 00 00 01 75 1A 8B 80 A8 0C 00 00 83 F8 1D 74 0A 83 F8 1E 74 05 83 F8 1F 75 05 F3 0F 11 46 6C" };
         /// Continue with the shooter's own constraints and BLACK's normal random roll.
@@ -166,6 +174,20 @@ namespace multiplayer::campaign
             patients[slot].Pending = true;
     }
 
+    void Injuries::Defeat(Player& local) const
+    {
+        if (network.GetRoom().Mode != Role::Guest || !local.Ready || local.Joining)
+            return;
+        auto* world = World::Get();
+        if (!world || world->Level != local.Level)
+            return;
+        auto& body = world->Local;
+        local.Down = 1;
+        local.Playing = 0;
+        if (body.LifeState == Character::Alive)
+            Fall(body);
+    }
+
     void Injuries::Receive(const Event& event, World& world)
     {
         const auto room = network.GetRoom();
@@ -179,11 +201,9 @@ namespace multiplayer::campaign
             return;
         // The value already includes accepted healing and every contribution.
         // Reapplying a delta here would double local environmental damage.
-        body.Health = ceiling;
-        if (!body.Health)
-        {
-            foundry::Logger::Info("multiplayer: downed by server fire");
-            LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
-        }
+        if (!ceiling)
+            Fall(body);
+        else
+            body.Health = ceiling;
     }
 }

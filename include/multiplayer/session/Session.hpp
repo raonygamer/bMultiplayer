@@ -132,6 +132,8 @@ namespace multiplayer::session
         /// @param body Resolved character motion and view.
         void Resolve(std::uint8_t slot, const Player& body) noexcept;
 
+        /// @return Whether the last validated server reply downs the current body.
+        bool HasDefeat() const noexcept;
         /// @return The newest command-relative correction, or no value on a host.
         std::optional<Correction> TakeCorrection() noexcept;
         /// @param step Correction actually applied by the local controller.

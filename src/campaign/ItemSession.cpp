@@ -85,7 +85,7 @@ namespace multiplayer::campaign
                 peer.Identity = identity;
                 peer.Load = sample ? sample->Load : 0;
             }
-            if (peer.Held && now >= peer.Expires)
+            if (peer.Held && (now >= peer.Expires || !sample || sample->Down || sample->Joining))
             {
                 const auto ticket = peer.Held->Ticket;
                 Cancel(i);
