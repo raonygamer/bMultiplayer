@@ -1,0 +1,12 @@
+# Campaign decisions for review
+
+These defaults are provisional. Admission always requires exact versions and the same set of loaded mods.
+
+| Open choice | Current working assumption | Reason to revisit |
+| --- | --- | --- |
+| Dedicated seats | Reserve route zero for the simulation and admit up to seven players. | An eighth human would need separate addressing for the simulation and additional actor capacity. |
+| Starting a dedicated mission | Wait for the first admitted guest, then run the configured retail mission. | An operator might want a ready check or a minimum party size. |
+| Empty server | Keep the room open for reconnection. | Decide how long to retain a deserted mission and whether to reset its objectives. |
+| Full squad defeat | Restart the current mission on an unattended server. | A checkpoint vote or a retry budget would change the campaign rules. |
+| Streaming | Keep the party within the retail streaming windows. | Distant simultaneous simulation needs separate work on resident units, scripts and actor pools. |
+| Trust boundary | Run on a trusted LAN. | Public play needs authenticated and encrypted transport plus a server admission policy. Matching manifests alone cannot verify a running client. |

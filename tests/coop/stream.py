@@ -1,0 +1,96 @@
+"""Forward bFoundry's private loopback test stream with bounded, ordered stalls."""
+
+import socket
+
+
+def packet_id(name):
+    """Match foundry::Identifier for the typed campaign frames under test."""
+    value = 14695981039346656037
+    for byte in ("multiplayer:" + name).encode("ascii"):
+        value = ((value ^ byte) * 1099511628211) & 0xffffffffffffffff
+    return value.to_bytes(8, "little")
+
+
+WORLD = packet_id("world")
+VALUE = packet_id("value")
+POPULATION = packet_id("population")
+
+
+def observe(link, down, frame):
+    """Observe the application tickets before delaying delivery to the receiver."""
+    if frame[4:12] != WORLD:
+        return
+    body = frame[4 + 10 + 13:]
+    offset = 8
+    for _ in range(body[4]):
+        kind = body[offset + 8]
+        if down and kind == 8:
+            link.impacts.add(body[offset + 14:offset + 22])
+        elif kind == 9:
+            action = body[offset + 11]
+            ticket = int.from_bytes(body[offset + 34:offset + 38], "little")
+            if not down and action in (2, 3, 6, 7):
+                link.pickups.add((action, body[offset + 40], ticket))
+            elif down and action == 4:
+                link.grants.add(ticket)
+        offset += 138 if kind == 3 else 46
+    assert offset == len(body)
+
+
+class Pipe:
+    """One direction of an ordered stream. Apply backpressure at 512 KiB."""
+
+    def __init__(self, source, target, down):
+        self.source = source
+        self.target = target
+        self.down = down
+        self.buffer = bytearray()
+        self.outgoing = bytearray()
+        self.blocked = None
+
+    def readable(self):
+        return len(self.outgoing) < 512 * 1024
+
+    def receive(self, link):
+        data = self.source.recv(65536)
+        if not data:
+            raise ConnectionAbortedError
+        self.buffer.extend(data)
+        while len(self.buffer) >= 4:
+            length = int.from_bytes(self.buffer[:4], "little")
+            assert 10 <= length <= 65535, length
+            if len(self.buffer) < length + 4:
+                break
+            frame = bytes(self.buffer[:length + 4])
+            del self.buffer[:length + 4]
+            observe(link, self.down, frame)
+            if link.block in ("both", "down" if self.down else "up") or (
+                    self.down and (link.block, frame[4:12]) in (("world", WORLD), ("value", VALUE))):
+                self.blocked = link.block
+                link.filtered += 1
+            self.outgoing.extend(frame)
+
+    def writable(self, block):
+        if block != self.blocked:
+            self.blocked = None
+        return self.outgoing and not self.blocked
+
+    def send(self):
+        sent = self.target.send(self.outgoing)
+        if not sent:
+            raise ConnectionAbortedError
+        del self.outgoing[:sent]
+
+
+def accept(listener, host):
+    """Connect both ends of one admitted test link, including a retry after timeout."""
+    guest, _ = listener.accept()
+    try:
+        upstream = socket.create_connection(host, timeout=.5)
+    except OSError:
+        guest.close()
+        return []
+    for endpoint in (guest, upstream):
+        endpoint.setblocking(False)
+        endpoint.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    return [Pipe(guest, upstream, False), Pipe(upstream, guest, True)]

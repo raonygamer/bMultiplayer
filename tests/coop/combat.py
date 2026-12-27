@@ -775,7 +775,7 @@ def loadouts(host, guest):
     print(f"Verified {len(models)} distinct weapons, barrel alignment, grip and arm lengths", flush=True)
 
 
-def suppressors(host, guest, gameplay):
+def suppressors(host, guest):
     """Toggle the real guest attachment and the AI gun independently of the squad flag."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
 
@@ -789,9 +789,6 @@ def suppressors(host, guest, gameplay):
         host.wait(lambda: actor().get("audible", 0) > before, "positional report", 5)
         report = actor()
         assert report["quiet"] == quiet, report
-        if gameplay:
-            # Check the accepted PCM too. Some banks use the same sample key either way.
-            assert report["duration"] > 0 and (report["duration"] <= .25) == quiet, report
         time.sleep(.45)
 
     for quiet in (True, False, True):

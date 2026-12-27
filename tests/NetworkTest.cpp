@@ -1,3 +1,5 @@
+#include <foundry/events/EventBus.hpp>
+#include <foundry/network/NetworkService.hpp>
 #include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Flight.hpp>
@@ -116,13 +118,55 @@ namespace
         }
     }
 
-    /// @param session Local copy of a campaign.
+    /// @param image Retail image fingerprint.
+    /// @return Matching stock packages for a simulated process.
+    Compatibility Stock(std::string_view image)
+    {
+        Compatibility packages;
+        packages.Image = image;
+        packages.Runner = "1.1.2";
+        packages.Kernel = packages.JIT = "1.0.0";
+        packages.Runtime = { "7c37cc81-34cb-4d7f-a735-c9ff2c4ae7fd", "bfoundry", "foundry", "1.4.4", 66 };
+        packages.Mods.push_back({ "db196f8c-a167-409e-90fd-be46fad97684", "bmultiplayer", "multiplayer", "0.2.0", 66 });
+        return packages;
+    }
+
+    /// Each process owns a separate real network reactor.
+    struct Node
+    {
+        const foundry::ModIdentity Owner = { "bmultiplayer", "test", "multiplayer" }; ///< Loader identity.
+        foundry::events::EventBus Events;                                             ///< Context lifecycle.
+        foundry::network::NetworkService Service{ Events };                           ///< Title-thread socket poller.
+        Session Campaign{ Service.GetContexts(), Owner };                             ///< Independent room state.
+
+        /// @param image Executable identity.
+        explicit Node(std::string_view image)
+        {
+            REQUIRE(Service.Attach(Owner));
+            Campaign.SetInstallation(Stock(image));
+        }
+    };
+
+    /// @param node One title process.
     /// @param time Synthetic monotonic time in milliseconds.
     /// @param pose State prepared before the frame.
-    void Tick(Session& session, std::uint64_t time, const Player& pose)
+    void Tick(Node& node, std::uint64_t time, const Player& pose)
     {
-        session.BeginFrame(time, pose);
-        session.EndFrame();
+        node.Service.Poll();
+        node.Campaign.BeginFrame(time, pose);
+        node.Campaign.EndFrame();
+    }
+
+    /// @param host Listening endpoint.
+    /// @param guest Connecting endpoint.
+    /// @param time Stable time while the independent transports are being negotiated.
+    void Exchange(Node& host, Node& guest, std::uint64_t time)
+    {
+        for (unsigned i = 0; i < 24; ++i)
+        {
+            Tick(guest, time, {});
+            Tick(host, time, {});
+        }
     }
 
     /// A nonintegral ratio of render and network rates must not round every update up to another frame.
@@ -130,22 +174,22 @@ namespace
     {
         for (const unsigned fps : { 15, 29, 30, 31, 40, 45, 50, 59, 60, 72, 90, 120, 144, 165, 240, 1000 })
         {
-            auto host = std::make_unique<Session>(Image);
-            REQUIRE(host->Start(Role::Host, Loopback, 0, "Timing"));
+            auto host = std::make_unique<Node>(Image);
+            REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Timing"));
             unsigned updates = 0;
             for (unsigned frame = 0; frame < 10 * fps; ++frame)
             {
                 const auto now = 1000 + frame * 1000 / fps;
-                updates += host->IsSampleDue(now);
+                updates += host->Campaign.IsSampleDue(now);
                 Tick(*host, now, {});
-                REQUIRE(!host->IsSampleDue(now));
+                REQUIRE(!host->Campaign.IsSampleDue(now));
             }
             const auto expected = 10 * std::min(fps, 30u);
             REQUIRE(updates + 1 >= expected && updates <= expected + 1);
-            REQUIRE(host->IsSampleDue(15000));
+            REQUIRE(host->Campaign.IsSampleDue(15000));
             Tick(*host, 15000, {});
-            REQUIRE(!host->IsSampleDue(15010));
-            REQUIRE(host->IsSampleDue(15033));
+            REQUIRE(!host->Campaign.IsSampleDue(15010));
+            REQUIRE(host->Campaign.IsSampleDue(15033));
         }
     }
 
@@ -692,10 +736,7 @@ namespace
     void TestWire()
     {
         Buffer packet = {};
-        Header header = {};
-        header.Type = Kind::State;
-        header.Session = 5;
-        Write(packet, 0, header);
+
         auto body = Output(packet).subspan(HeaderSize, StateSize);
         Player sample = {};
         sample.Feet = { 1, 2, 3 };
@@ -704,12 +745,21 @@ namespace
         sample.Speed = 4;
         Receipts receipts = { 23, 6, 14, 10 };
         EncodeState(body, sample, receipts);
-        REQUIRE(packet[0] == 'B' && packet[1] == 'K' && packet[2] == 'C' && packet[3] == 'O');
-        REQUIRE(packet[4] == 19 && packet[6] == 3 && packet[100] == 44);
-        REQUIRE(Read<float>(packet, 155) == 1 && Read<float>(packet, 179) == 4);
-        REQUIRE(Read<std::uint32_t>(packet, 195) == 10);
-        for (unsigned n = 0; n <= packet.size(); ++n)
-            REQUIRE(Decode(Bytes(packet).first(n)).has_value() == (n == 199));
+        REQUIRE(body[80] == 44 && Read<float>(body, 135) == 1 && Read<float>(body, 159) == 4);
+        REQUIRE(Read<std::uint32_t>(body, 175) == 10);
+        Frame<Kind::State> original;
+        original.Routing = { Kind::State, 1, 5, 2, 9 };
+        original.Payload = body;
+        Buffer raw;
+        auto stream = foundry::io::MemoryStream::Writable(raw);
+        foundry::network::Packet::Writer writer(stream);
+        REQUIRE(original.Write(writer));
+        for (unsigned n = 0; n <= raw.size(); ++n)
+        {
+            Frame<Kind::State> decoded;
+            const auto view = foundry::network::PacketView::Parse(Bytes(raw).first(n));
+            REQUIRE((view && decoded.Read(*view)) == (n == stream.GetBytes().size()));
+        }
         for (unsigned i = 77; i < 80; ++i)
         {
             body[i] = 2;
@@ -723,15 +773,14 @@ namespace
         Write(body, 87, std::numeric_limits<float>::quiet_NaN());
         REQUIRE(!DecodeState(body, sample, receipts));
         REQUIRE(IsNewer(0, 0xFFFFFFFFu) && !IsNewer(1, 1) && !IsNewer(3, 4));
-        header.Type = Kind::Mission;
-        Write(packet, 0, header);
+
         Write(body, 0, 1u);
         Write(body, 4, 1500u);
         Write(body, 8, std::uint16_t(0));
         Write(body, 10, std::uint16_t(1100));
-        REQUIRE(Decode(Bytes(packet).first(1134)).has_value());
+        REQUIRE(Validate(Kind::Mission, Bytes(packet).subspan(HeaderSize, 1114)));
         Write(body, 4, 262145u);
-        REQUIRE(!Decode(Bytes(packet).first(1134)));
+        REQUIRE(!Validate(Kind::Mission, Bytes(packet).subspan(HeaderSize, 1114)));
     }
 
     /// Validates player launch ranges, elapsed time and the host-only AI sides.
@@ -1081,10 +1130,10 @@ namespace
     /// Cross a retry and an area boundary after transmission but before the guest samples the socket.
     void TestPopulation()
     {
-        auto host = std::make_unique<Session>(Image);
-        auto guest = std::make_unique<Session>(Image);
-        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
-        REQUIRE(guest->Start(Role::Guest, Loopback, host->GetRoom().Port, "Guest"));
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, host->Campaign.GetRoom().Port, "Guest"));
         auto local = Pose();
         auto remote = local;
         Population original;
@@ -1104,23 +1153,24 @@ namespace
         packet.Unit = local.Unit;
         REQUIRE(!packet.Matches(local, remote));
         std::uint64_t now = 0;
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < 20; ++i)
         {
             now += 34;
             Tick(*guest, now, remote);
             Tick(*host, now, local);
         }
-        REQUIRE(guest->GetRoom().Local == 1);
+        REQUIRE(guest->Campaign.GetRoom().Local == 1);
         std::array<std::uint8_t, NPCSize> actor = { 91 };
         Buffer output = {};
         const auto receive = [&]
         {
             now += 34;
-            host->BeginFrame(now, local);
-            REQUIRE(host->Send(1, Stream::NPC, actor));
-            host->EndFrame();
+            host->Service.Poll();
+            host->Campaign.BeginFrame(now, local);
+            REQUIRE(host->Campaign.Send(1, Stream::NPC, actor));
+            host->Campaign.EndFrame();
             Tick(*guest, now, remote);
-            return guest->Receive(0, Stream::NPC, output);
+            return guest->Campaign.Receive(0, Stream::NPC, output);
         };
         REQUIRE(receive() == actor.size() && output[0] == 91);
         ++remote.Load;
@@ -1132,113 +1182,233 @@ namespace
         REQUIRE(receive() == actor.size());
         // An update already buffered by the receiver must expire too.
         now += 34;
-        host->BeginFrame(now, local);
-        REQUIRE(host->Send(1, Stream::NPC, actor));
-        host->EndFrame();
+        host->Service.Poll();
+        host->Campaign.BeginFrame(now, local);
+        REQUIRE(host->Campaign.Send(1, Stream::NPC, actor));
+        host->Campaign.EndFrame();
         Tick(*guest, now, remote);
         ++remote.Unit;
         Tick(*guest, now + 1, remote);
-        REQUIRE(!guest->Receive(0, Stream::NPC, output));
+        REQUIRE(!guest->Campaign.Receive(0, Stream::NPC, output));
     }
 
     /// Verifies that discovery returns a usable endpoint without consuming a slot.
     void TestDiscovery()
     {
-        auto host = std::make_unique<Session>(Image);
-        auto browser = std::make_unique<Session>(Image);
-        REQUIRE(host->Start(Role::Host, Loopback, 0, "Campaign"));
-        REQUIRE(browser->Start(Role::Discover, Loopback, host->GetRoom().Port, "Local"));
+        auto host = std::make_unique<Node>(Image);
+        auto browser = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Campaign"));
+        REQUIRE(browser->Campaign.Start(Role::Discover, Loopback, host->Campaign.GetRoom().Port, "Local"));
         for (unsigned i = 0; i < 4; ++i)
         {
             Tick(*browser, 500 * i, {});
             Tick(*host, 500 * i, {});
         }
-        REQUIRE(browser->GetOffers().size() == 1 && host->GetRoom().Members == 1);
-        const auto room = browser->GetOffers().front();
+        REQUIRE(browser->Campaign.GetOffers().size() == 1 && host->Campaign.GetRoom().Members == 1);
+        const auto room = browser->Campaign.GetOffers().front();
         REQUIRE(!room.Full && !room.Different && std::string_view(room.Name.data()) == "Campaign" && std::string_view(room.Address.data()) == Loopback);
         Tick(*browser, 1501, {});
         Tick(*browser, 3502, {});
-        REQUIRE(browser->GetOffers().empty());
-        browser->Stop();
-        REQUIRE(browser->GetOffers().empty());
-        REQUIRE(browser->Start(Role::Guest, room.Address.data(), room.Port, "Local"));
+        REQUIRE(browser->Campaign.GetOffers().empty());
+        browser->Campaign.Stop();
+        REQUIRE(browser->Campaign.GetOffers().empty());
+        REQUIRE(browser->Campaign.Start(Role::Guest, room.Address.data(), room.Port, "Local"));
         Tick(*browser, 4000, {});
         Tick(*host, 4000, {});
-        Tick(*browser, 4010, {});
-        REQUIRE(browser->GetRoom().Local == 1);
+        Exchange(*host, *browser, 4010);
+        REQUIRE(browser->Campaign.GetRoom().Local == 1);
     }
 
     /// Report an incompatible host without consuming a seat. Keep retrying if the server goes away.
     void TestRevision()
     {
-        auto host = std::make_unique<Session>(Image);
-        auto guest = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
-        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
-        const auto port = host->GetRoom().Port;
-        REQUIRE(guest->Start(Role::Discover, Loopback, port, "Browser"));
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>("1123456789abcdef0123456789abcdef01234567");
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->Campaign.GetRoom().Port;
+        REQUIRE(guest->Campaign.Start(Role::Discover, Loopback, port, "Browser"));
         Tick(*guest, 40000, {});
         Tick(*host, 40000, {});
         Tick(*guest, 40010, {});
-        REQUIRE(guest->GetOffers().size() == 1 && guest->GetOffers().front().Different);
-        guest->Stop();
-        REQUIRE(guest->Start(Role::Guest, Loopback, port, "Guest"));
+        REQUIRE(guest->Campaign.GetOffers().size() == 1 && guest->Campaign.GetOffers().front().Different);
+        guest->Campaign.Stop();
+        REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, port, "Guest"));
         Tick(*guest, 60000, {});
-        REQUIRE(guest->GetRoom().Error == JoinError::None);
+        REQUIRE(guest->Campaign.GetRoom().Error == JoinError::None);
         Tick(*host, 60000, {});
-        Tick(*guest, 60010, {});
-        REQUIRE(guest->GetRoom().Error == JoinError::Revision && guest->GetRoom().Local == Unassigned);
-        REQUIRE(host->GetRoom().Members == 1);
-        host->Stop();
+        Exchange(*host, *guest, 60010);
+        REQUIRE(guest->Campaign.GetRoom().Error == JoinError::Revision && guest->Campaign.GetRoom().Local == Unassigned);
+        REQUIRE(host->Campaign.GetRoom().Members == 1);
+        host->Campaign.Stop();
         Tick(*guest, 65100, {});
-        REQUIRE(guest->GetRoom().Error == JoinError::Unanswered);
-        host = std::make_unique<Session>("1123456789abcdef0123456789abcdef01234567");
-        REQUIRE(host->Start(Role::Host, Loopback, port, "Compatible"));
+        REQUIRE(guest->Campaign.GetRoom().Error == JoinError::Unanswered);
+        host = std::make_unique<Node>("1123456789abcdef0123456789abcdef01234567");
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, port, "Compatible"));
         Tick(*guest, 66000, {});
         Tick(*host, 66000, {});
-        Tick(*guest, 66010, {});
-        REQUIRE(guest->GetRoom().Error == JoinError::None && guest->GetRoom().Local == 1);
-        REQUIRE(host->GetRoom().Members == 3);
+        Exchange(*host, *guest, 66010);
+        REQUIRE(guest->Campaign.GetRoom().Error == JoinError::None && guest->Campaign.GetRoom().Local == 1);
+        REQUIRE(host->Campaign.GetRoom().Members == 3);
+    }
+
+    /// Every incompatible peer must be rejected before its first roster entry.
+    void TestCompatibility()
+    {
+        auto host = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Server"));
+        const auto reject = [&](JoinError expected, auto change)
+        {
+            auto guest = std::make_unique<Node>(Image);
+            auto changed = Stock(Image);
+            change(changed);
+            guest->Campaign.SetInstallation(changed);
+            REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, host->Campaign.GetRoom().Port, "Guest"));
+            Exchange(*host, *guest, 100);
+            REQUIRE(guest->Campaign.GetRoom().Error == expected);
+            REQUIRE(guest->Campaign.GetRoom().Local == Unassigned);
+            REQUIRE(host->Campaign.GetRoom().Members == 1 && !host->Campaign.GetParticipant(1));
+            if (expected != JoinError::Protocol)
+                REQUIRE(!guest->Campaign.GetMismatch().empty());
+        };
+        reject(JoinError::Protocol, [](auto& peer)
+        {
+            ++peer.Protocol;
+        });
+        reject(JoinError::Runtime, [](auto& peer)
+        {
+            peer.Runner += "-dev";
+        });
+        reject(JoinError::Runtime, [](auto& peer)
+        {
+            peer.JIT += "-dev";
+        });
+        reject(JoinError::Runtime, [](auto& peer)
+        {
+            peer.Kernel += "-dev";
+        });
+        reject(JoinError::Runtime, [](auto& peer)
+        {
+            ++peer.Runtime.API;
+        });
+        reject(JoinError::Runtime, [](auto& peer)
+        {
+            peer.Runtime.Version += "-dev";
+        });
+        reject(JoinError::Mods, [](auto& peer)
+        {
+            peer.Mods.front().Version += "-dev";
+        });
+        reject(JoinError::Mods, [](auto& peer)
+        {
+            peer.Mods.front().Namespace = "another";
+        });
+        reject(JoinError::Mods, [](auto& peer)
+        {
+            peer.Mods.push_back({ "ffffffff-0000-0000-0000-000000000001", "example", "example", "1.0.0", 66 });
+        });
+    }
+
+    /// A forged route, replayed recipient or server-only frame cannot replace another player's sample.
+    void TestIsolation()
+    {
+        using foundry::network::Transport;
+        auto host = std::make_unique<Node>(Image);
+        auto first = std::make_unique<Node>(Image);
+        auto second = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.StartDedicated(Loopback, 0, "Dedicated"));
+        const auto room = host->Service.GetContexts().GetContext("multiplayer:campaign");
+        REQUIRE(room.GetLocalServer() && !room.GetLocalClient() && room.GetLocalServer()->GetClients().empty());
+        REQUIRE(!host->Campaign.GetRoom().Members);
+        const auto port = host->Campaign.GetRoom().Port;
+        REQUIRE(first->Campaign.Start(Role::Guest, Loopback, port, "One"));
+        Exchange(*host, *first, 100);
+        REQUIRE(second->Campaign.Start(Role::Guest, Loopback, port, "Two"));
+        Exchange(*host, *second, 200);
+        for (unsigned i = 0; i < 10; ++i)
+        {
+            const auto now = 250 + 34 * i;
+            Tick(*host, now, {});
+            Tick(*first, now, Pose());
+            Tick(*second, now, Pose());
+        }
+        REQUIRE(host->Campaign.GetRoom().Members == 6 && first->Campaign.GetRoom().Members == 6);
+        REQUIRE(first->Campaign.GetRoom().Dedicated && first->Campaign.GetRoom().Local == 1);
+        REQUIRE(second->Campaign.GetRoom().Local == 2);
+        const auto sender = first->Service.GetContexts().GetContext("multiplayer:campaign").GetLocalClient();
+        const auto server = host->Campaign.GetParticipant(0);
+        auto forged = Pose();
+        forged.Feet[0] = 1234;
+        Buffer body;
+        EncodeState(body, forged, {});
+        Frame<Kind::State> message;
+        message.Routing = { Kind::State, 2, host->Campaign.GetParticipant(2), server, 500 };
+        message.Payload = Bytes(body).first(StateSize);
+        REQUIRE(sender->Send(message, Transport::UDP).has_value());
+        message.Routing = { Kind::State, 1, host->Campaign.GetParticipant(1), server + 1, 501 };
+        REQUIRE(sender->Send(message, Transport::UDP).has_value());
+        message.Routing.Recipient = server;
+        REQUIRE(sender->Send(message, Transport::TCP).has_value());
+        Frame<Kind::Value> value;
+        value.Routing = { Kind::Value, 1, host->Campaign.GetParticipant(1), server, 502 };
+        Write(body, 0, PauseChannel);
+        Write(body, 4, server);
+        body[8] = 1;
+        value.Payload = Bytes(body).first(9);
+        REQUIRE(sender->Send(value, Transport::TCP).has_value());
+        for (unsigned i = 0; i < 12; ++i)
+        {
+            first->Service.Poll();
+            host->Service.Poll();
+        }
+        REQUIRE(host->Campaign.GetPlayer(1) && host->Campaign.GetPlayer(1)->Feet == Pose().Feet);
+        REQUIRE(host->Campaign.GetPlayer(2) && host->Campaign.GetPlayer(2)->Feet == Pose().Feet);
+        REQUIRE(host->Campaign.GetValue(PauseChannel).empty());
+        first->Campaign.Stop();
+        Exchange(*host, *second, 800);
+        REQUIRE(host->Campaign.GetRoom().Members == 4 && room.GetLocalServer()->GetClients().size() == 1);
+        host->Campaign.Stop();
+        REQUIRE(!room && !host->Service.GetContexts().GetContext("multiplayer:campaign"));
     }
 
     /// Verifies admission at capacity and recovery after the first guest leaves.
     void TestAdmission()
     {
-        auto host = std::make_unique<Session>(Image);
-        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
-        std::array<std::unique_ptr<Session>, Capacity> guests;
+        auto host = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        std::array<std::unique_ptr<Node>, Capacity> guests;
         for (auto& guest : guests)
         {
-            guest = std::make_unique<Session>(Image);
-            REQUIRE(guest->Start(Role::Guest, Loopback, host->GetRoom().Port, "Peer"));
-            Tick(*guest, 1, {});
+            guest = std::make_unique<Node>(Image);
+            REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, host->Campaign.GetRoom().Port, "Peer"));
+            Exchange(*host, *guest, 1);
         }
         Tick(*host, 2, {});
         for (auto& guest : guests)
             Tick(*guest, 3, {});
-        REQUIRE(host->GetRoom().Members == 255 && guests.back()->GetRoom().Error == JoinError::Full);
-        guests.front()->Stop();
+        REQUIRE(host->Campaign.GetRoom().Members == 255 && guests.back()->Campaign.GetRoom().Error == JoinError::Full);
+        guests.front()->Campaign.Stop();
         Tick(*host, 4, {});
         Tick(*guests.back(), 510, {});
         Tick(*host, 511, {});
-        Tick(*guests.back(), 512, {});
-        REQUIRE(guests.back()->GetRoom().Error == JoinError::None && guests.back()->GetRoom().Local == 1);
-        host->Stop();
+        Exchange(*host, *guests.back(), 512);
+        REQUIRE(guests.back()->Campaign.GetRoom().Error == JoinError::None && guests.back()->Campaign.GetRoom().Local == 1);
+        host->Campaign.Stop();
         Tick(*guests.back(), 514, {});
-        REQUIRE(guests.back()->GetRoom().Local == Unassigned);
+        REQUIRE(guests.back()->Campaign.GetRoom().Local == Unassigned);
     }
 
     /// Exercises real sockets, routed guests, replication and timeouts.
     void TestRoom()
     {
-        auto host = std::make_unique<Session>(Image);
-        auto first = std::make_unique<Session>(Image);
-        auto second = std::make_unique<Session>(Image);
-        REQUIRE(!host->Start(Role::Guest, "10.0.257.2", DefaultPort, "bad"));
-        REQUIRE(host->Start(Role::Host, Loopback, 0, "Host"));
-        const auto port = host->GetRoom().Port;
-        REQUIRE(port && !first->Start(Role::Host, Loopback, port, "duplicate"));
-        REQUIRE(first->Start(Role::Guest, Loopback, port, " sEcOnD "));
-        REQUIRE(second->Start(Role::Guest, Loopback, port, "Second"));
+        auto host = std::make_unique<Node>(Image);
+        auto first = std::make_unique<Node>(Image);
+        auto second = std::make_unique<Node>(Image);
+        REQUIRE(!host->Campaign.Start(Role::Guest, "10.0.257.2", DefaultPort, "bad"));
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->Campaign.GetRoom().Port;
+        REQUIRE(port && !first->Campaign.Start(Role::Host, Loopback, port, "duplicate"));
+        REQUIRE(first->Campaign.Start(Role::Guest, Loopback, port, " sEcOnD "));
+        REQUIRE(second->Campaign.Start(Role::Guest, Loopback, port, "Second"));
         std::uint64_t now = 0;
         auto pose = Pose();
         const auto advance = [&]
@@ -1248,26 +1418,26 @@ namespace
             Tick(*second, now, pose);
             Tick(*host, now, pose);
         };
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < 20; ++i)
             advance();
-        REQUIRE(first->GetRoom().Local == 1 && second->GetRoom().Local == 2);
-        REQUIRE(second->GetRoom().Members == 7 && first->GetRoom().Members == 7);
-        REQUIRE(host->GetParticipant(0) != 0 && host->GetParticipant(0) == first->GetParticipant(0));
-        REQUIRE(first->GetParticipant(1) != 0 && second->GetParticipant(1) == first->GetParticipant(1));
-        REQUIRE(host->GetParticipant(3) == 0 && !host->GetParticipant(Unassigned));
-        REQUIRE(first->GetPlayer(2) && std::string_view(first->GetPlayer(2)->Name.data()) == "Second");
+        REQUIRE(first->Campaign.GetRoom().Local == 1 && second->Campaign.GetRoom().Local == 2);
+        REQUIRE(second->Campaign.GetRoom().Members == 7 && first->Campaign.GetRoom().Members == 7);
+        REQUIRE(host->Campaign.GetParticipant(0) != 0 && host->Campaign.GetParticipant(0) == first->Campaign.GetParticipant(0));
+        REQUIRE(first->Campaign.GetParticipant(1) != 0 && second->Campaign.GetParticipant(1) == first->Campaign.GetParticipant(1));
+        REQUIRE(host->Campaign.GetParticipant(3) == 0 && !host->Campaign.GetParticipant(Unassigned));
+        REQUIRE(first->Campaign.GetPlayer(2) && std::string_view(first->Campaign.GetPlayer(2)->Name.data()) == "Second");
         ui::Callsigns names;
-        names.Update(*first);
+        names.Update(first->Campaign);
         REQUIRE(names.Get(0) == "HOST" && names.Get(1) == "SECOND [2]" && names.Get(2) == "SECOND [3]");
         REQUIRE(names.Get(1, true) == "SECOND [2]  PAUSED" && names.Get(0, true) == "HOST  PAUSED");
         REQUIRE(ui::Caption(" [] ") == "PLAYER" && ui::Caption("alpha") == "ALPHA");
-        REQUIRE(!host->GetPath(0) && !first->GetPath(1) && !host->GetPath(3));
+        REQUIRE(!host->Campaign.GetPath(0) && !first->Campaign.GetPath(1) && !host->Campaign.GetPath(3));
         for (unsigned i = 1; i <= 68; ++i)
         {
             pose.Feet[0] = static_cast<float>(i);
             advance();
         }
-        const auto* path = host->GetPath(1);
+        const auto* path = host->Campaign.GetPath(1);
         REQUIRE(path && path->End - path->First == path->Points.size());
         REQUIRE(path->Points[path->First % path->Points.size()][0] == 5);
         REQUIRE(path->Points[(path->End - 1) % path->Points.size()][0] == 68);
@@ -1279,17 +1449,14 @@ namespace
         advance();
         REQUIRE(path->First + 1 == path->End);
         std::array<std::uint8_t, 3> rules = { 9, 8, 7 };
-        REQUIRE(host->Publish(9, rules) && !first->Publish(9, rules));
-        for (unsigned i = 1; i <= 16; ++i)
-            REQUIRE(host->Publish(i, rules));
-        REQUIRE(!host->Publish(17, rules));
-        REQUIRE(host->Publish(AreaSequence::Channel(1), rules));
-        REQUIRE(host->Publish(AreaSequence::Channel(2), rules));
-        REQUIRE(host->Publish(FlowChannel, rules));
-        REQUIRE(host->Publish(CrossingChannel, rules));
-        REQUIRE(host->Publish(GrenadeChannel, rules));
-        REQUIRE(host->Publish(LoadoutChannel, rules));
-        REQUIRE(host->Publish(PauseChannel, rules));
+        REQUIRE(!host->Campaign.Publish(9, rules) && !first->Campaign.Publish(PauseChannel, rules));
+        REQUIRE(host->Campaign.Publish(AreaSequence::Channel(1), rules));
+        REQUIRE(host->Campaign.Publish(AreaSequence::Channel(2), rules));
+        REQUIRE(host->Campaign.Publish(FlowChannel, rules));
+        REQUIRE(host->Campaign.Publish(CrossingChannel, rules));
+        REQUIRE(host->Campaign.Publish(GrenadeChannel, rules));
+        REQUIRE(host->Campaign.Publish(LoadoutChannel, rules));
+        REQUIRE(host->Campaign.Publish(PauseChannel, rules));
         for (std::uint8_t multiple = 1; multiple <= ServerRules::PopulationLimit; ++multiple)
         {
             campaign::SpawnRate rate;
@@ -1310,8 +1477,8 @@ namespace
         REQUIRE(!ServerRules::Decode({}));
         constexpr std::array<std::uint8_t, 4> previous = { 1, 1, ServerRules::Weapons | ServerRules::Health, 2 };
         REQUIRE(ServerRules::Decode(previous) == settings);
-        REQUIRE(authority.Set(*host, settings));
-        REQUIRE(std::ranges::equal(host->GetValue(ServerRules::Channel), previous));
+        REQUIRE(authority.Set(host->Campaign, settings));
+        REQUIRE(std::ranges::equal(host->Campaign.GetValue(ServerRules::Channel), previous));
         REQUIRE(!settings.FriendlyFire && ServerRules::Scale(settings.EnemyDamage) == 1.f);
         settings.EnemyDamage = 3;
         settings.EnemyHealth = 11;
@@ -1336,87 +1503,88 @@ namespace
             malformed[i] = 0xFF;
             REQUIRE(!ServerRules::Decode(malformed));
         }
-        REQUIRE(authority.Set(*host, settings));
-        REQUIRE(!follower.Set(*first, settings));
-        REQUIRE(!first->Publish(ServerRules::Channel, settings.Encode()));
+        REQUIRE(authority.Set(host->Campaign, settings));
+        REQUIRE(!follower.Set(first->Campaign, settings));
+        REQUIRE(!first->Campaign.Publish(ServerRules::Channel, settings.Encode()));
         std::vector<std::uint8_t> mission(3301, 46);
         mission[2200] = 5;
-        REQUIRE(host->Send(1, Stream::Mission, mission));
-        REQUIRE(!first->Send(0, Stream::Mission, mission));
+        REQUIRE(host->Campaign.Send(1, Stream::Mission, mission));
+        REQUIRE(!first->Campaign.Send(0, Stream::Mission, mission));
         std::array<std::uint8_t, NPCSize * NPCCount> npc = {};
         npc[3] = 9;
         npc[npc.size() - NPCSize] = 77;
-        REQUIRE(!host->Send(2, Stream::NPC, std::array<std::uint8_t, NPCSize*(NPCCount + 1)>{}));
-        REQUIRE(host->Send(2, Stream::NPC, npc));
+        REQUIRE(!host->Campaign.Send(2, Stream::NPC, std::array<std::uint8_t, NPCSize*(NPCCount + 1)>{}));
+        REQUIRE(host->Campaign.Send(2, Stream::NPC, npc));
         std::array<std::uint8_t, 42> event = {};
         event[4] = 2;
-        REQUIRE(first->Send(2, Stream::World, event));
+        REQUIRE(!first->Campaign.Send(2, Stream::World, event));
+        REQUIRE(first->Campaign.Send(0, Stream::World, event));
         std::array<std::uint8_t, ArmsSize> arms{};
-        REQUIRE(!first->Send(2, Stream::Arms, Bytes(arms).subspan(1)));
-        REQUIRE(first->Send(2, Stream::Arms, arms));
+        REQUIRE(!first->Campaign.Send(2, Stream::Arms, Bytes(arms).subspan(1)));
+        REQUIRE(first->Campaign.Send(2, Stream::Arms, arms));
         arms.back() = 79;
-        REQUIRE(first->Send(2, Stream::Arms, arms));
-        REQUIRE(first->Send(0, Stream::Arms, arms));
-        REQUIRE(host->Send(1, Stream::Arms, arms));
+        REQUIRE(first->Campaign.Send(2, Stream::Arms, arms));
+        REQUIRE(first->Campaign.Send(0, Stream::Arms, arms));
+        REQUIRE(host->Campaign.Send(1, Stream::Arms, arms));
         for (int i = 0; i < 12; ++i)
             advance();
-        REQUIRE(std::ranges::equal(first->GetValue(9), rules));
-        REQUIRE(std::ranges::equal(second->GetValue(AreaSequence::Channel(1)), rules));
-        REQUIRE(std::ranges::equal(first->GetValue(AreaSequence::Channel(2)), rules));
-        REQUIRE(std::ranges::equal(first->GetValue(FlowChannel), rules));
-        REQUIRE(std::ranges::equal(second->GetValue(CrossingChannel), rules));
-        REQUIRE(std::ranges::equal(second->GetValue(GrenadeChannel), rules));
-        REQUIRE(std::ranges::equal(first->GetValue(LoadoutChannel), rules));
-        REQUIRE(std::ranges::equal(second->GetValue(PauseChannel), rules));
-        follower.Update(*first);
+        REQUIRE(std::ranges::equal(first->Campaign.GetValue(PauseChannel), rules));
+        REQUIRE(std::ranges::equal(second->Campaign.GetValue(AreaSequence::Channel(1)), rules));
+        REQUIRE(std::ranges::equal(first->Campaign.GetValue(AreaSequence::Channel(2)), rules));
+        REQUIRE(std::ranges::equal(first->Campaign.GetValue(FlowChannel), rules));
+        REQUIRE(std::ranges::equal(second->Campaign.GetValue(CrossingChannel), rules));
+        REQUIRE(std::ranges::equal(second->Campaign.GetValue(GrenadeChannel), rules));
+        REQUIRE(std::ranges::equal(first->Campaign.GetValue(LoadoutChannel), rules));
+        REQUIRE(std::ranges::equal(second->Campaign.GetValue(PauseChannel), rules));
+        follower.Update(first->Campaign);
         REQUIRE(follower.Get() == settings && follower.Unlimited() == false);
-        REQUIRE(ServerRules::Decode(second->GetValue(ServerRules::Channel)) == settings);
+        REQUIRE(ServerRules::Decode(second->Campaign.GetValue(ServerRules::Channel)) == settings);
         Buffer output = {};
-        REQUIRE(second->Receive(1, Stream::Arms, {}) == arms.size());
-        REQUIRE(second->Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
-        REQUIRE(!second->Receive(1, Stream::Arms, output));
-        REQUIRE(host->Receive(1, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
-        REQUIRE(first->Receive(0, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
-        REQUIRE(second->Receive(1, Stream::World, output) == event.size() && output[4] == 2);
-        REQUIRE(!second->Receive(1, Stream::World, output));
-        REQUIRE(second->Receive(0, Stream::NPC, output) == npc.size());
+        REQUIRE(second->Campaign.Receive(1, Stream::Arms, {}) == arms.size());
+        REQUIRE(second->Campaign.Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
+        REQUIRE(!second->Campaign.Receive(1, Stream::Arms, output));
+        REQUIRE(host->Campaign.Receive(1, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
+        REQUIRE(first->Campaign.Receive(0, Stream::Arms, output) == arms.size() && output[ArmsSize - 1] == 79);
+        REQUIRE(host->Campaign.Receive(1, Stream::World, output) == event.size() && output[4] == 2);
+        REQUIRE(!second->Campaign.Receive(1, Stream::World, output));
+        REQUIRE(second->Campaign.Receive(0, Stream::NPC, output) == npc.size());
         REQUIRE(std::ranges::equal(npc, Bytes(output).first(npc.size())));
-        REQUIRE(first->Receive(0, Stream::Mission, output) == mission.size());
+        REQUIRE(first->Campaign.Receive(0, Stream::Mission, output) == mission.size());
         std::vector<std::uint8_t> copy(mission.size());
-        REQUIRE(first->Receive(0, Stream::Mission, copy) == mission.size() && copy == mission);
-        REQUIRE(!first->Receive(0, Stream::Mission, copy));
-        REQUIRE(host->Publish(9, {}));
-        advance();
-        advance();
-        REQUIRE(second->GetValue(9).empty());
-        second->Stop();
-        advance();
-        advance();
-        REQUIRE(!first->GetPlayer(2) && first->GetRoom().Members == 3);
-        names.Update(*first);
+        REQUIRE(first->Campaign.Receive(0, Stream::Mission, copy) == mission.size() && copy == mission);
+        REQUIRE(!first->Campaign.Receive(0, Stream::Mission, copy));
+        REQUIRE(host->Campaign.Publish(PauseChannel, {}));
+        for (unsigned i = 0; i < 8 && !second->Campaign.GetValue(PauseChannel).empty(); ++i)
+            advance();
+        REQUIRE(second->Campaign.GetValue(PauseChannel).empty());
+        second->Campaign.Stop();
+        for (unsigned i = 0; i < 8 && first->Campaign.GetRoom().Members != 3; ++i)
+            advance();
+        REQUIRE(!first->Campaign.GetPlayer(2) && first->Campaign.GetRoom().Members == 3);
+        names.Update(first->Campaign);
         REQUIRE(names.Get(1) == "SECOND" && names.Get(2).empty() && names.Get(2, true).empty());
         // Only the host can still send. Even a fresh state immediately before
         // expiry must not cost a second timeout on the guest.
-        const auto previousID = first->GetParticipant(1);
+        const auto previousID = first->Campaign.GetParticipant(1);
         Tick(*host, now + 14900, pose);
         Tick(*host, now + 15100, pose);
-        REQUIRE(host->GetRoom().Members == 1);
+        REQUIRE(host->Campaign.GetRoom().Members == 1);
         Tick(*first, now + 15101, pose);
-        REQUIRE(first->GetRoom().Local == Unassigned);
+        REQUIRE(first->Campaign.GetRoom().Local == Unassigned);
         Tick(*host, now + 15102, pose);
-        Tick(*first, now + 15103, pose);
-        REQUIRE(first->GetRoom().Local == 1 && host->GetRoom().Members == 3);
-        REQUIRE(first->GetParticipant(1) != previousID && host->GetParticipant(1) == first->GetParticipant(1));
-        now += 15103;
+        Exchange(*host, *first, now + 15700);
+        REQUIRE(first->Campaign.GetRoom().Local == 1 && host->Campaign.GetRoom().Members == 3);
+        REQUIRE(first->Campaign.GetParticipant(1) != previousID && host->Campaign.GetParticipant(1) == first->Campaign.GetParticipant(1));
+        now += 15700;
         advance();
         Tick(*first, now + 1, pose); // Read the last host datagram before simulating silence.
         Tick(*first, now + 3000, pose);
-        REQUIRE(!first->GetPlayer(0));
+        REQUIRE(!first->Campaign.GetPlayer(0));
         Tick(*first, now + 16000, pose);
-        REQUIRE(first->GetRoom().Local == Unassigned && first->GetRoom().Members == 0);
-        host->Stop();
-        REQUIRE(host->Start(Role::Host, Loopback, port, "Again"));
-        REQUIRE(host->GetValue(9).empty());
+        REQUIRE(first->Campaign.GetRoom().Local == Unassigned && first->Campaign.GetRoom().Members == 0);
+        host->Campaign.Stop();
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, port, "Again"));
+        REQUIRE(host->Campaign.GetValue(PauseChannel).empty());
     }
 }
 
@@ -1463,6 +1631,8 @@ static int Run()
     TestPopulation();
     TestDiscovery();
     TestRevision();
+    TestCompatibility();
+    TestIsolation();
     TestAdmission();
     TestRoom();
     return 0;

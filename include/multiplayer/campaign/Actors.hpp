@@ -44,27 +44,27 @@ namespace multiplayer::campaign
         }
     };
 
-    /// Fixed actor sample in BKCO v19 order.
+    /// Fixed actor sample in campaign wire order.
     struct MULTIPLAYER_API Pose
     {
-        Identity Key;          ///< Spawn key, independent of the local brain index.
-        std::uint8_t Life;     ///< Native life state.
-        std::uint8_t Crouch;   ///< Lower stance.
-        std::uint8_t Fire;     ///< Trigger.
-        std::uint8_t Actions;  ///< Melee in bit zero and the primary magazine in bits one through seven.
-        Vector Feet;           ///< World coordinates.
-        black::Vector4 Angles; ///< Body, torso, aim and pitch angles in degrees.
-        Vector Movement;       ///< Locomotion direction.
-        float Rate;            ///< Animation speed.
-        float Health;          ///< Host hit points.
-        Vector Aim;            ///< Aim vector.
-        Reaction Hit;          ///< Hit animation sequence and parameters.
+        Identity Key;                  ///< Spawn key, independent of the local brain index.
+        std::uint8_t Life;             ///< Native life state.
+        std::uint8_t Crouch;           ///< Lower stance.
+        std::uint8_t Fire;             ///< Trigger.
+        std::uint8_t Actions;          ///< Melee in bit zero and the primary magazine in bits one through seven.
+        Vector Feet;                   ///< World coordinates.
+        black::Vector4 Angles;         ///< Body, torso, aim and pitch angles in degrees.
+        std::array<float, 2> Movement; ///< Horizontal direction. The native controller always sets Y to zero.
+        float Rate;                    ///< Animation speed.
+        float Health;                  ///< Host hit points.
+        Vector Aim;                    ///< Aim vector.
+        Reaction Hit;                  ///< Hit animation sequence and parameters.
 
         /// @return Whether this sample can be used by a native actor.
         bool IsValid() const noexcept;
     };
 
-    static_assert(offsetof(Pose, Hit) == 72 && sizeof(Pose) == protocol::NPCSize);
+    static_assert(offsetof(Pose, Hit) == 68 && sizeof(Pose) == protocol::NPCSize);
     static_assert(std::tuple_size_v<decltype(black::AIManager::Brains)> == protocol::NPCCount);
 
     /// Owns session partners and applies the host's character samples on the title thread.

@@ -26,17 +26,10 @@ namespace multiplayer::protocol
         {
             switch (type)
             {
-            case Kind::Hello:
-            case Kind::Discover:
-                return body.size() == 40;
-            case Kind::Offer:
-                return body.size() == 105;
-            case Kind::Welcome:
-            case Kind::Full:
-            case Kind::Bye:
-                return body.empty();
+            case Kind::Count:
+                return false;
             case Kind::Roster:
-                return body.size() == 33 && (body[32] & 1);
+                return body.size() == 33;
             case Kind::Arms:
                 return body.size() == ArmsSize;
             case Kind::State:
@@ -45,7 +38,7 @@ namespace multiplayer::protocol
                 if (body.size() < sizeof(Population) || body.size() != sizeof(Population) + NPCSize * Read<Population>(body, 0).Count)
                     return false;
                 for (std::size_t offset = sizeof(Population); offset < body.size(); offset += NPCSize)
-                    if (!IsFinite(body, offset + 12, 15))
+                    if (!IsFinite(body, offset + 12, 14))
                         return false;
                 return true;
             case Kind::Shots:
@@ -110,14 +103,9 @@ namespace multiplayer::protocol
         return 46;
     }
 
-    std::optional<Header> Decode(Bytes packet) noexcept
+    bool Validate(Kind type, Bytes body) noexcept
     {
-        if (packet.size() < HeaderSize || packet.size() > DatagramSize)
-            return {};
-        const auto header = Read<Header>(packet, 0);
-        if (header.Signature != Magic || header.Revision != Version || !header.Session || !IsValid(header.Type, packet.subspan(HeaderSize)))
-            return {};
-        return header;
+        return body.size() <= DatagramSize - HeaderSize && IsValid(type, body);
     }
 
     // The wire puts the first float at byte 87. Keep all host-side loads aligned.

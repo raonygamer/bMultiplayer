@@ -117,25 +117,33 @@ def throwing(host, guest, link):
 
     # BLACK still runs pickup contacts during the fall. Hold a fresh grant
     # until that transition and make the survivor collect the same item.
+    assert guest.call("player", action="health", fraction=1.)["ok"]
     guest.move(start)
     before = tickets(claim, kit)
     assert host.call("experiment", action="pickup", kind=kit, variant=1, position=point)["ok"]
     guest.wait(lambda: drop_of(guest, kit), "receive a second first-aid kit", 6)
-    assert guest.call("player", action="health", fraction=.35)["ok"]
+    # Contact can be immediate when the player is already in the pickup radius.
+    # Stall grants before changing eligibility, including on low latency TCP.
     link.block = "world"
     try:
+        assert guest.call("player", action="health", fraction=.35)["ok"]
         guest.move(point)
         delayed = guest.wait(lambda: link.grants.intersection(tickets(claim, kit) - before),
                              "hold the grant during knockdown", 5)
+        assert delayed.isdisjoint(tickets(commit, kit)) and drop_of(guest, kit)
         guest.probe("down")
         guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall with a reservation", 4)
     finally:
         link.block = None
+    # Native contact can collect the kit in the frame that applies the wound.
+    assert host.call("player", action="health", fraction=1.)["ok"]
+    wounded = host.probe()["health"] * .35
     assert host.call("player", action="health", fraction=.35)["ok"]
-    wounded = host.probe()["health"]
     host.move(point)
-    host.wait(lambda: delayed <= tickets(cancel, kit) and not drops(host) and not drops(guest)
-              and host.probe()["health"] > wounded, "recover the downed guest's reservation", 6)
+    guest.wait(lambda: delayed <= tickets(cancel, kit), "cancel the downed player's claim", 6)
+    host.wait(lambda: not drops(host), "release the kit to the survivor", 6)
+    guest.wait(lambda: not drops(guest), "retire the survivor's pickup on the guest", 6)
+    assert host.probe()["health"] > wounded, (wounded, host.probe()["health"])
     assert collected(kit).isdisjoint(delayed) and guest.probe()["state"] in (2, 3)
     print("Knockdown released first aid to the survivor despite a delayed grant")
 

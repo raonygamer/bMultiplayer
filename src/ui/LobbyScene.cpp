@@ -309,6 +309,8 @@ namespace multiplayer::ui
             panel.Rows[0].Label = room.Local == Unassigned ? "CANCEL CONNECTION" : "LEAVE SERVER";
             panel.Hint = room.Local == Unassigned ? Admission(room.Error) : "WAITING FOR THE HOST TO SELECT A MISSION";
             panel.Alert = room.Error != JoinError::None;
+            if (panel.Alert && !lobby.Network.GetMismatch().empty())
+                panel.Hint = std::string(Admission(room.Error)) + "  " + std::string(lobby.Network.GetMismatch().substr(0, 44));
             if (room.Local < Capacity)
                 panel.Rows[1].Label = "SERVER RULES";
         }

@@ -7,13 +7,12 @@
 #include <span>
 #include <string_view>
 
-/// Campaign networking shared with native bFoundry mods.
+/// Campaign services used by the title and its multiplayer interface.
 namespace multiplayer
 {
-    inline constexpr std::uint32_t ABIVersion = 6;      ///< Revision of this SDK.
     inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
     inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
-    inline constexpr std::uint16_t DefaultPort = 45410; ///< Campaign UDP service.
+    inline constexpr std::uint16_t DefaultPort = 45410; ///< Shared TCP and UDP service port.
     using Vector = std::array<float, 3>;                ///< Three components in world coordinates.
     using Bytes = std::span<const std::uint8_t>;        ///< Borrowed data for this call.
 
@@ -31,7 +30,7 @@ namespace multiplayer
     {
         std::array<char, 16> Address = {}; ///< Numeric IPv4 host for Start.
         std::array<char, 64> Name = {};    ///< Room name, null terminated.
-        std::uint16_t Port = 0;            ///< UDP port to join.
+        std::uint16_t Port = 0;            ///< Server port.
         bool Full = false;                 ///< The host has no vacant slot.
         bool Different = false;            ///< The server uses a different retail release.
     };
@@ -42,6 +41,9 @@ namespace multiplayer
         None,       ///< No rejection or timeout.
         Full,       ///< No free player slots.
         Revision,   ///< Different retail executable.
+        Protocol,   ///< Incompatible campaign packet revision.
+        Runtime,    ///< Bootstrap, kernel, translator or runtime mismatch.
+        Mods,       ///< Loaded mod identities or versions differ.
         Unanswered, ///< No recent admission reply.
     };
 
@@ -52,6 +54,7 @@ namespace multiplayer
         std::uint8_t Local = Unassigned;   ///< Slot to use for this instance.
         std::uint8_t Members = 0;          ///< One bit per connected slot.
         std::uint16_t Port = 0;            ///< Bound UDP port.
+        bool Dedicated = false;            ///< Server runs without a local player.
         JoinError Error = JoinError::None; ///< Current guest admission issue.
     };
 
@@ -114,7 +117,7 @@ namespace multiplayer
         Arms,    ///< Latest view-relative weapon and support-hand pose.
     };
 
-    /// Services borrowed until the calling mod stops.
+    /// Campaign services owned by this mod.
     /// @note Use on the title thread or during mod startup and shutdown. Slots can be reused.
     class API
     {
@@ -132,6 +135,8 @@ namespace multiplayer
 
         /// @return Local role and current membership.
         virtual Room GetRoom() const noexcept = 0;
+        /// @return First differing installation component, borrowed until the next update.
+        virtual std::string_view GetMismatch() const noexcept = 0;
 
         /// @param slot Participant to inspect.
         /// @return Latest sample, null if absent or stale. Valid until the next tick or Stop.
@@ -149,11 +154,10 @@ namespace multiplayer
         /// @return Session ID for this occupant or zero when the slot is empty.
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
-        /// Publishes a replacement host value. Guests receive it again on join and periodically.
-        /// @param channel Nonzero application identifier. The campaign reserves 0x41524500 and
-        ///                0x41524501 for unit scripts, 0x574F4C46 for mission flow and 0x43525353 for crossings.
+        /// Publishes a replacement host value. Guests receive a baseline on join and changes over TCP.
+        /// @param channel Reserved campaign channel.
         /// @param data Up to 256 bytes, empty to withdraw.
-        /// @return False outside the host or if capacity is exhausted.
+        /// @return False outside the host or for an invalid channel or size.
         virtual bool Publish(std::uint32_t channel, Bytes data) noexcept = 0;
 
         /// @param channel Application identifier.
@@ -182,7 +186,3 @@ namespace multiplayer
         ~API() = default;
     };
 }
-
-/// @param version SDK revision requested by a dependent mod.
-/// @return Active title-thread service or null if incompatible or stopped.
-extern "C" MULTIPLAYER_API multiplayer::API* MultiplayerQueryAPI(std::uint32_t version) noexcept;

@@ -1,0 +1,304 @@
+#include <multiplayer/session/Session.hpp>
+
+#include <algorithm>
+#include <random>
+
+namespace multiplayer::session
+{
+    using namespace protocol;
+
+    Session::Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self) :
+        registry(contexts),
+        owner(self)
+    {
+    }
+
+    Session::~Session()
+    {
+        Stop();
+    }
+
+    void Session::SetInstallation(const Compatibility& packages)
+    {
+        Stop();
+        installation = packages;
+    }
+
+    std::string_view Session::GetMismatch() const noexcept
+    {
+        return mismatch;
+    }
+
+    bool Session::Start(Role mode, std::string_view address, std::uint16_t port, std::string_view name)
+    {
+        return Open(mode, address, port, name, false);
+    }
+
+    bool Session::StartDedicated(std::string_view address, std::uint16_t port, std::string_view name)
+    {
+        return Open(Role::Host, address, port, name, true);
+    }
+
+    bool Session::Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated)
+    {
+        if (room.Mode != Role::Offline || (mode != Role::Host && mode != Role::Guest && mode != Role::Discover) ||
+            installation.Image.size() != 40 || installation.Mods.empty() || name.empty() || name.size() >= nickname.size() || name.find('\0') != name.npos)
+            return false;
+        platform::Endpoint target;
+        if (!target.Parse(address) || (mode != Role::Host && !port) || (mode == Role::Guest && !target.IsUnicast()))
+            return false;
+
+        server = { target.Text(), port };
+        nickname.fill(0);
+        std::ranges::copy(name, nickname.begin());
+        room.Mode = mode;
+        room.Dedicated = dedicated;
+        incarnation = std::random_device{}() | 1u;
+        nextParticipant = incarnation;
+        Reset();
+        if (mode == Role::Discover)
+        {
+            browser = std::make_unique<net::ServerBrowser>(owner.Identify("campaign"));
+            return true;
+        }
+
+        net::NetworkOptions options;
+        options.Capabilities = net::Transport::Both;
+        options.DefaultTransport = net::Transport::TCP;
+        options.Services = { foundry::Identifier("foundry:campaign") };
+        options.MaxClients = pending.size();
+        auto result = registry.Register(owner, "campaign", std::move(options));
+        if (result)
+        {
+            registration = std::move(*result);
+            if (Subscribe())
+            {
+                if (mode == Role::Host && registration.Listen(server, net::Transport::Both, dedicated))
+                {
+                    room.Port = registration.GetContext().GetLocalServer()->GetEndpoint().Port;
+                    UpdateContext();
+                    return true;
+                }
+                if (mode == Role::Guest && registration.Connect(server, net::Transport::Both))
+                    return true;
+            }
+        }
+        Stop();
+        return false;
+    }
+
+    void Session::Stop() noexcept
+    {
+        subscriptions.clear();
+        browser.reset();
+        registration.Reset();
+        room = {};
+        Reset();
+    }
+
+    void Session::UpdateContext()
+    {
+        contextDirty = false;
+        net::NetworkProperties data;
+        data.Values[owner.Identify("dedicated")] = room.Dedicated;
+        data.Values[owner.Identify("members")] = std::uint64_t(room.Members);
+        data.Values[owner.Identify("local_slot")] = std::uint64_t(room.Local);
+        data.Values[owner.Identify("admitted")] = room.Mode == Role::Host || room.Local < Capacity;
+        if (room.Mode == Role::Host)
+        {
+            Listing listing;
+            listing.Server = incarnation;
+            listing.Image = installation.Image;
+            listing.Title = nickname.data();
+            listing.Full = (room.Members & 0xFE) == 0xFE;
+            if (!registration.Advertise(&listing))
+                contextDirty = true;
+        }
+        if (!registration.Update(std::move(data)))
+            contextDirty = true;
+    }
+
+    void Session::ConnectionChanged(const net::ConnectionEvent& event)
+    {
+        const auto& link = event.Peer;
+        if (event.IsConnected())
+        {
+            if (room.Mode == Role::Guest)
+            {
+                attempted = now;
+                room.Error = JoinError::None;
+                mismatch.clear();
+                if (!link.Send(installation, net::Transport::TCP))
+                    registration.Close();
+                return;
+            }
+            if (link.GetTransports() == net::Transport::Both)
+            {
+                for (auto& candidate : pending)
+                    if (!candidate.Peer)
+                    {
+                        candidate = { link, now + 5000, false };
+                        return;
+                    }
+            }
+            registration.Disconnect(link);
+            return;
+        }
+        if (room.Mode == Role::Guest)
+        {
+            const auto error = room.Error;
+            auto reason = std::move(mismatch);
+            const auto started = attempted;
+            Reset();
+            room.Error = error;
+            mismatch = std::move(reason);
+            attempted = started;
+            retry = now + 500;
+            return;
+        }
+        for (auto& candidate : pending)
+            if (candidate.Peer && candidate.Peer->GetID() == link.GetID())
+                candidate = {};
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+            if (peers[slot].Link && peers[slot].Link->GetID() == link.GetID())
+            {
+                Clear(slot);
+                rosterPending = room.Members & 0xFE;
+                contextDirty = true;
+                break;
+            }
+    }
+
+    void Session::Check(const Compatibility& other, const net::Connection& peer)
+    {
+        if (room.Mode == Role::Guest)
+        {
+            if (room.Local != Unassigned || matched)
+                return;
+            room.Error = installation.Compare(other, mismatch);
+            matched = room.Error == JoinError::None;
+            return;
+        }
+        const auto found = std::ranges::find_if(pending, [&](const Candidate& entry)
+        {
+            return entry.Peer && entry.Peer->GetID() == peer.GetID();
+        });
+        if (found == pending.end() || found->Answered)
+            return;
+        found->Answered = true;
+        std::string detail;
+        if (!peer.Send(installation, net::Transport::TCP) || installation.Compare(other, detail) != JoinError::None)
+            return;
+        Assignment assignment;
+        assignment.Server = incarnation;
+        assignment.Dedicated = room.Dedicated;
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        {
+            if (peers[slot].ID)
+                continue;
+            assignment.Slot = slot;
+            do
+                ++nextParticipant;
+            while (!nextParticipant || nextParticipant == incarnation);
+            assignment.Participant = nextParticipant;
+            if (!peer.Send(assignment, net::Transport::TCP))
+                return;
+            *found = {};
+            peers[slot].ID = assignment.Participant;
+            peers[slot].Link = peer;
+            peers[slot].Heard = now;
+            room.Members |= 1 << slot;
+            rosterPending = room.Members & 0xFE;
+            for (auto& value : values)
+                value.Pending |= 1 << slot;
+            contextDirty = true;
+            return;
+        }
+        if (!peer.Send(assignment, net::Transport::TCP))
+            registration.Disconnect(peer);
+    }
+
+    void Session::Assign(const Assignment& assignment, const net::Connection& peer)
+    {
+        if (room.Mode != Role::Guest || !matched || room.Local != Unassigned)
+            return;
+        if (assignment.Slot == Unassigned)
+        {
+            room.Error = JoinError::Full;
+            return;
+        }
+        room.Dedicated = assignment.Dedicated;
+        room.Local = assignment.Slot;
+        room.Members = (room.Dedicated ? 0 : 1) | (1 << room.Local);
+        room.Error = JoinError::None;
+        peers[0].ID = assignment.Server;
+        peers[0].Link = peer;
+        peers[0].Heard = now;
+        peers[room.Local].ID = incarnation = assignment.Participant;
+        attempted = nextSend = 0;
+        contextDirty = true;
+    }
+
+    void Session::UpdateAdmission()
+    {
+        if (browser)
+        {
+            if (now >= nextControl)
+            {
+                const bool sent = browser->Query(server).has_value();
+                if (server.Address == "255.255.255.255")
+                    (void)browser->Query({ "127.0.0.1", server.Port });
+                nextControl = now + (sent ? 500 : 1000);
+            }
+            Listing entry;
+            net::Endpoint source;
+            for (unsigned i = 0; i < offers.size() && browser->Receive(source, entry); ++i)
+                if (source.Port == server.Port)
+                    RecordOffer(source, entry);
+            return;
+        }
+        if (room.Mode == Role::Host)
+        {
+            for (auto& candidate : pending)
+                if (candidate.Peer && now >= candidate.Deadline)
+                {
+                    const auto link = *candidate.Peer;
+                    candidate = {};
+                    registration.Disconnect(link);
+                }
+            for (std::uint8_t i = 1; i < Capacity; ++i)
+                if (peers[i].Link && now - peers[i].Heard > 15000)
+                {
+                    const auto link = *peers[i].Link;
+                    registration.Disconnect(link);
+                }
+        }
+        else if (room.Local < Capacity)
+        {
+            if (now - peers[0].Heard > 15000)
+                registration.Close();
+        }
+        else
+        {
+            if (!attempted)
+                attempted = now;
+            const auto state = registration.GetContext().GetState();
+            if (state == net::NetworkState::Closed && now >= retry)
+            {
+                retry = now + 500;
+                if (!registration.Connect(server, net::Transport::Both))
+                    room.Error = JoinError::Unanswered;
+            }
+            else if (state == net::NetworkState::Connected && (room.Error != JoinError::None || now - attempted >= 5000))
+            {
+                if (room.Error == JoinError::None)
+                    room.Error = JoinError::Unanswered;
+                registration.Close();
+            }
+            if (now - attempted >= 5000 && state != net::NetworkState::Connected)
+                room.Error = JoinError::Unanswered;
+        }
+        if (contextDirty)
+            UpdateContext();
+    }
+}

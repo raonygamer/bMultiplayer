@@ -8,6 +8,8 @@ import socket
 import threading
 import time
 
+from stream import POPULATION, accept
+
 
 class Link:
     """A bounded, one-guest loopback link with jitter, loss, reordering and duplication."""
@@ -18,6 +20,9 @@ class Link:
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.socket.bind(("127.0.0.1", 0))
         self.port = self.socket.getsockname()[1]
+        self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.listener.bind(("127.0.0.1", self.port))
+        self.listener.listen(1)
         self.done = threading.Event()
         self.thread = threading.Thread(target=self.forward)
         self.error = None
@@ -35,6 +40,7 @@ class Link:
         self.done.set()
         self.thread.join(2)
         self.socket.close()
+        self.listener.close()
         assert not self.thread.is_alive()
         if self.error:
             raise self.error
@@ -44,6 +50,8 @@ class Link:
         return {ticket for op, item, ticket in self.pickups.copy() if (op, item) == (action, kind)}
 
     def forward(self):
+        """Interrupt datagrams independently while preserving reliable stream order."""
+        pipes = []
         try:
             rng = random.Random(1771)
             pending = []
@@ -51,57 +59,59 @@ class Link:
                 now = time.monotonic()
                 while pending and pending[0][0] <= now:
                     _, target, data = heapq.heappop(pending)
-                    # BKCO v19's kind is byte 6. Block a stream independently
-                    # of the session's state and membership traffic.
-                    if data[6] == 6:
-                        # The world stream batches 46-byte records, except for launches.
-                        offset = 28
-                        for _ in range(data[24]):
-                            kind = data[offset + 8]
-                            if target == self.guest and kind == 8:
-                                self.impacts.add(data[offset + 14:offset + 22])
-                            elif kind == 9:
-                                # Match a delayed host grant to the guest's claim or offer.
-                                action = data[offset + 11]
-                                ticket = int.from_bytes(data[offset + 34:offset + 38], "little")
-                                if target == self.host and action in (2, 3, 6, 7):
-                                    self.pickups.add((action, data[offset + 40], ticket))
-                                elif target == self.guest and action == 4:
-                                    self.grants.add(ticket)
-                            offset += 138 if kind == 3 else 46
-                    if self.block == "both":
-                        self.filtered += 1
-                        continue
-                    if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)
-                                                 or (self.block == "npc" and data[6] == 7)
-                                                 or (self.block == "value" and data[6] == 128)):
-                        self.filtered += 1
-                        continue
-                    if target == self.host and self.block == "up":
+                    down = target == self.guest
+                    if self.block in ("both", "down" if down else "up") or (
+                            down and self.block == "npc" and data[8:16] == POPULATION):
                         self.filtered += 1
                         continue
                     self.socket.sendto(data, target)
-                wait = min(.025, pending[0][0] - now) if pending else .025
-                if not select.select([self.socket], [], [], wait)[0]:
+                wait = min(.01, pending[0][0] - now) if pending else .01
+                reads = [self.listener, self.socket] + [pipe.source for pipe in pipes if pipe.readable()]
+                writes = [pipe.target for pipe in pipes if pipe.writable(self.block)]
+                readable, writable, _ = select.select(reads, writes, [], wait)
+                if self.listener in readable:
+                    for pipe in pipes:
+                        pipe.source.close()
+                    pipes = accept(self.listener, self.host)
+                    pending.clear()
+                    self.guest = None
+                    continue
+                try:
+                    for pipe in pipes:
+                        if pipe.source in readable:
+                            pipe.receive(self)
+                        if pipe.target in writable and pipe.writable(self.block):
+                            pipe.send()
+                except BlockingIOError:
+                    pass
+                except ConnectionError:
+                    for pipe in pipes:
+                        pipe.source.close()
+                    pipes.clear()
+                if self.socket not in readable:
                     continue
                 data, address = self.socket.recvfrom(2048)
-                if address[0] != "127.0.0.1" or len(data) < 20 or data[:4] != b"BKCO":
+                if address[0] != "127.0.0.1" or len(data) < 18:
                     continue
                 if self.guest is None and address != self.host:
                     self.guest = address
                 if address not in (self.host, self.guest) or not self.guest:
                     continue
-                if rng.random() < .09 or len(pending) >= 512:
+                control = data[:8] == bytes(8)
+                if len(pending) >= 512 or (not control and rng.random() < .09):
                     self.dropped += 1
                     continue
                 target = self.host if address == self.guest else self.guest
                 now = time.monotonic()
                 heapq.heappush(pending, (now + rng.uniform(.012, .079), target, data))
-                if rng.random() < .07:
+                if not control and rng.random() < .07:
                     self.duplicates += 1
                     heapq.heappush(pending, (now + rng.uniform(.012, .1), target, data))
         except Exception as error:
             self.error = error
+        finally:
+            for pipe in pipes:
+                pipe.source.close()
 
 
 def body(client, slot):
@@ -276,6 +286,8 @@ def reconnect(host, guest, link):
     dropped = link.filtered
     link.block = "world"
     host.probe("victory")
+    guest.wait(lambda: link.filtered > dropped, "hold the ordered victory report", 5)
+    link.block = None
     stats = host.probe("objectives")["counts"]
     assert stats[0] == 1
     guest.wait(lambda: guest.probe("objectives").get("counts") == stats, "restore the retained report", 9)

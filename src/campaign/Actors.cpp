@@ -39,7 +39,7 @@ namespace multiplayer::campaign
 
         /// @param position Remote coordinates.
         /// @return Whether the axes are finite and within the playable coordinate range.
-        bool Bounded(const Vector& position)
+        bool Bounded(std::span<const float> position)
         {
             return std::ranges::all_of(position, [](float value)
             {
@@ -536,7 +536,7 @@ namespace multiplayer::campaign
                 {
                     brain.Fire = pose->Fire;
                     brain.Rate = pose->Rate;
-                    brain.Direction = { pose->Movement[0], 0, pose->Movement[2], 0 };
+                    brain.Direction = { pose->Movement[0], 0, pose->Movement[1], 0 };
                     Act(brain, control, *pose);
                 }
             }

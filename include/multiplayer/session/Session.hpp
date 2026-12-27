@@ -2,17 +2,30 @@
 
 #include <multiplayer/Export.hpp>
 
-#include <multiplayer/platform/Socket.hpp>
+#include <foundry/Network.hpp>
+#include <multiplayer/platform/Endpoint.hpp>
 #include <multiplayer/session/Replication.hpp>
 
 namespace multiplayer::session
 {
+    namespace net = foundry::network; ///< Runtime-owned transport.
+
     /// Host-routed eight-player session. All network work is bounded and nonblocking.
     class MULTIPLAYER_API Session final : public API
     {
     public:
-        /// @param image Forty characters identifying the loaded XBE, valid through destruction.
-        explicit Session(std::string_view image);
+        /// @param contexts Runtime registry for this process.
+        /// @param self Stable loader identity through shutdown.
+        Session(net::NetworkContextRegistry& contexts, const foundry::ModIdentity& self);
+        /// @param packages Exact running installation. A change terminates the previous session.
+        void SetInstallation(const protocol::Compatibility& packages);
+        /// @copydoc API::GetMismatch
+        std::string_view GetMismatch() const noexcept override;
+        /// @param address Interface for both sockets.
+        /// @param port Service port, zero for ephemeral.
+        /// @param name Listing title.
+        /// @return True after binding with no local client.
+        bool StartDedicated(std::string_view address, std::uint16_t port, std::string_view name);
         /// Closes the transport and informs peers.
         ~Session();
 
@@ -60,14 +73,16 @@ namespace multiplayer::session
         /// One occupied room slot.
         struct Participant
         {
-            platform::Endpoint Address = {}; ///< Physical peer, host and direct guests only.
-            std::uint32_t ID = 0;            ///< Zero for a free slot.
-            std::uint32_t Serial = 0;        ///< Most recent player state.
-            std::uint64_t Heard = 0;         ///< Last accepted traffic.
-            std::uint64_t Sampled = 0;       ///< Arrival of last pose.
-            Path Steps = {};                 ///< Positions still available to consumers.
-            Player Pose = {};                ///< Latest participant sample.
-            bool Sample = false;             ///< A state has arrived.
+            std::optional<net::Connection> Link; ///< Only for a direct connection.
+            std::uint64_t Window = 0;            ///< Packet accounting interval.
+            unsigned Frames = 0;                 ///< Accepted packets in this interval.
+            std::uint32_t ID = 0;                ///< Zero for a free slot.
+            std::uint32_t Serial = 0;            ///< Most recent player state.
+            std::uint64_t Heard = 0;             ///< Last accepted traffic.
+            std::uint64_t Sampled = 0;           ///< Arrival of last pose.
+            Path Steps = {};                     ///< Positions still available to consumers.
+            Player Pose = {};                    ///< Latest participant sample.
+            bool Sample = false;                 ///< A state has arrived.
         };
 
         /// Small host-authoritative replication channel.
@@ -75,7 +90,7 @@ namespace multiplayer::session
         {
             std::uint32_t ID = 0;                                   ///< Mod-defined channel.
             std::uint32_t Serial = 0;                               ///< Last accepted update.
-            std::uint64_t Updated = 0;                              ///< Local reception time.
+            std::uint8_t Pending = 0;                               ///< Recipients still awaiting reliable delivery.
             std::size_t Size = 0;                                   ///< Bytes of active data.
             std::array<std::uint8_t, protocol::MaxValue> Data = {}; ///< Payload owned by the room.
         };
@@ -87,10 +102,39 @@ namespace multiplayer::session
             std::uint64_t Seen = 0; ///< Last reply on the selected interface.
         };
 
+        /// One dual-protocol connection awaiting a bounded compatibility exchange.
+        struct Candidate
+        {
+            std::optional<net::Connection> Peer; ///< Empty for a free entry.
+            std::uint64_t Deadline = 0;          ///< Never refreshed by malformed messages.
+            bool Answered = false;               ///< At most one inventory response per attempt.
+        };
+
+        /// @param mode Requested role.
+        /// @param address Numeric interface or server.
+        /// @param port Service port.
+        /// @param name Callsign or room name.
+        /// @param dedicated Omit the local host player.
+        /// @return Whether discovery or transport startup succeeded.
+        bool Open(Role mode, std::string_view address, std::uint16_t port, std::string_view name, bool dedicated);
+        /// @param event Logical TCP and UDP peer change.
+        void ConnectionChanged(const net::ConnectionEvent& event);
+        /// @param other Remote installation.
+        /// @param peer Transport source.
+        void Check(const protocol::Compatibility& other, const net::Connection& peer);
+        /// @param assignment New server-issued identity.
+        /// @param peer Transport source.
+        void Assign(const protocol::Assignment& assignment, const net::Connection& peer);
+        /// Installs handlers scoped to this registration.
+        /// @return False when a listener failed to register.
+        bool Subscribe();
+        /// Drives discovery, candidate expiry and retry deadlines.
+        void UpdateAdmission();
+        /// Publishes roster metadata after changes.
+        void UpdateContext();
         /// @param from Physical sender.
-        /// @param id Hosting incarnation.
-        /// @param body Validated offer payload.
-        void RecordOffer(platform::Endpoint from, std::uint32_t id, Bytes body) noexcept;
+        /// @param listing Validated LAN reply.
+        void RecordOffer(const net::Endpoint& from, const protocol::Listing& listing);
         /// @param index Participant whose lifetime ended.
         void Clear(std::uint8_t index) noexcept;
         /// Forgets peer identities and snapshots.
@@ -98,40 +142,54 @@ namespace multiplayer::session
         /// @param index Destination slot.
         /// @param type Wire message.
         /// @param size Prepared payload length.
-        /// @param endpoint Optional direct reply to an unassigned participant.
-        void Transmit(std::uint8_t index, protocol::Kind type, std::size_t size, platform::Endpoint endpoint = {}) noexcept;
-        /// @param from Physical source.
-        /// @param packet Complete received datagram.
-        void Dispatch(platform::Endpoint from, Bytes packet);
+        /// @return Whether the chosen transport accepted the frame.
+        bool Transmit(std::uint8_t index, protocol::Kind type, std::size_t size);
+        /// @param from Physical connection.
+        /// @param header Validated campaign route.
+        /// @param body Typed packet contents.
+        void Dispatch(const net::Connection& from, const protocol::Header& header, Bytes body);
+        /// @param header Route authorized for this recipient.
+        /// @param body Packet body validated by its decoder.
+        void Apply(const protocol::Header& header, Bytes body);
         /// @param header Validated host control header.
         /// @param body Validated roster or host channel.
         void Control(const protocol::Header& header, Bytes body);
         /// @param slot Confirmed logical destination.
-        /// @param refresh Include periodic host control traffic.
-        void Flush(std::uint8_t slot, bool refresh);
+        void Flush(std::uint8_t slot);
         /// @param channel Application identifier.
-        /// @return Existing channel or first vacant entry.
+        /// @return Reserved slot or null for a non-campaign channel.
         Value* Find(std::uint32_t channel) noexcept;
 
-        std::array<Offer, 32> offers = {};              ///< Deduplicated LAN responses.
-        std::array<Advertisement, 32> sources = {};     ///< Discovery metadata in offer order.
-        std::size_t offerCount = 0;                     ///< Occupied entries.
-        std::string_view identity;                      ///< Revision used by Hello.
-        platform::Socket socket;                        ///< Open only in an active room.
-        platform::Endpoint server;                      ///< Sole accepted guest-side endpoint.
-        Room room;                                      ///< Local role and presence mask.
-        std::uint32_t incarnation = 0;                  ///< Local session ID.
-        std::uint32_t sequence = 0;                     ///< Outgoing packet serial.
-        std::uint32_t rosterSerial = 0;                 ///< Latest membership revision.
-        std::uint32_t transfer = 0;                     ///< Next baseline ID.
-        std::uint64_t now = 0;                          ///< Current tick.
-        std::uint64_t nextSend = 0;                     ///< Next state deadline in milliseconds times SampleRate.
-        std::uint64_t nextControl = 0;                  ///< Roster or handshake deadline.
-        std::array<char, 64> nickname = {};             ///< Local nickname.
-        std::array<Participant, Capacity> peers = {};   ///< Indexed by room slot.
-        std::array<Replication, Capacity> traffic;      ///< Per-destination receipts and queues.
-        static constexpr std::size_t ModChannels = 16;  ///< Host values available to other mods.
-        std::array<Value, ModChannels + 8> values = {}; ///< Mod values, two unit histories and campaign control.
-        protocol::Buffer outgoing;                      ///< Scratch packet reused for each send.
+        std::array<Offer, 32> offers = {};            ///< Deduplicated LAN responses.
+        std::array<Advertisement, 32> sources = {};   ///< Discovery metadata in offer order.
+        std::size_t offerCount = 0;                   ///< Occupied entries.
+        net::NetworkContextRegistry& registry;        ///< Owned by the runtime.
+        const foundry::ModIdentity& owner;            ///< Loader identity.
+        net::NetworkRegistration registration;        ///< Lifetime of the current campaign context.
+        std::vector<net::Subscription> subscriptions; ///< Removed before closing the context.
+        std::unique_ptr<net::ServerBrowser> browser;  ///< Present only while searching.
+        net::Endpoint server;                         ///< Server to contact or discover.
+        protocol::Compatibility installation;         ///< Validated at both endpoints.
+        std::array<Candidate, 16> pending = {};       ///< Includes rejected connections waiting for shutdown.
+        std::string mismatch;                         ///< First package that differs.
+        std::uint64_t attempted = 0;                  ///< Start of admission retries.
+        std::uint64_t retry = 0;                      ///< Earliest permitted reconnect.
+        bool matched = false;                         ///< Local compatibility check completed.
+        bool contextDirty = false;                    ///< Refresh metadata outside network callbacks.
+        std::uint32_t nextParticipant = 0;            ///< Per-room occupant ID allocator.
+        Room room;                                    ///< Local role and presence mask.
+        std::uint32_t incarnation = 0;                ///< Local session ID.
+        std::uint32_t sequence = 0;                   ///< Outgoing packet serial.
+        std::uint32_t rosterSerial = 0;               ///< Latest membership revision.
+        std::uint32_t transfer = 0;                   ///< Next baseline ID.
+        std::uint64_t now = 0;                        ///< Current tick.
+        std::uint64_t nextSend = 0;                   ///< Next state deadline in milliseconds times SampleRate.
+        std::uint64_t nextControl = 0;                ///< Roster or handshake deadline.
+        std::array<char, 64> nickname = {};           ///< Local nickname.
+        std::array<Participant, Capacity> peers = {}; ///< Indexed by room slot.
+        std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
+        std::array<Value, 8> values = {};             ///< Two resident script histories and six campaign controls.
+        std::uint8_t rosterPending = 0;               ///< Send on admission, departure and backpressure only.
+        protocol::Buffer outgoing;                    ///< Scratch packet reused for each send.
     };
 }

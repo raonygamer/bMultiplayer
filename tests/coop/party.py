@@ -56,7 +56,7 @@ def launch():
 class Party:
     """One host and independently controlled guests, each with its own copy of a test profile."""
 
-    def __init__(self, root, runner, mods, disc, profiles, gameplay=True, guest_fps=30, release=False):
+    def __init__(self, root, runner, mods, disc, profiles, guest_fps=30, release=False):
         self.root = root
         self.runner = runner
         self.disc = disc
@@ -68,18 +68,14 @@ class Party:
         self.archives = []
         if self.folder:
             packages = ["bmultiplayer"]
-            if gameplay:
-                packages.append("gameplay-enhancements")
-            if release:
-                packages.extend(name for name in ("baudio", "bgraphics") if (self.folder / name / "mod.json").is_file())
             self.manifests = {name: json.loads((self.folder / name / "mod.json").read_text()) for name in packages}
         else:
             if len({path.name for path in sources}) != len(sources):
                 raise ValueError("Archive filenames must be distinct")
-            expected = {"bfoundry", "bmultiplayer", "gameplay-enhancements", "baudio", "bgraphics"}
+            expected = {"bfoundry", "bmultiplayer"}
             self.manifests = {}
             # Share only private, immutable copies. A full room can otherwise fill a temporary
-            # filesystem with eight copies of the same universal pack and inference weights.
+            # filesystem with eight copies of the same universal pack.
             packages = self.root / "packages"
             packages.mkdir()
             for source in sources:
@@ -97,9 +93,6 @@ class Party:
             if not {"bfoundry", "bmultiplayer"} <= self.manifests.keys():
                 raise ValueError("Provide both bFoundry and bMultiplayer")
             del self.manifests["bfoundry"]
-            if gameplay and "gameplay-enhancements" not in self.manifests:
-                raise ValueError("Missing Gameplay+ package")
-        self.gameplay = "gameplay-enhancements" in self.manifests
         self.clients = []
         self.request = runpy.run_path(str(runner / "packages/bFoundry/tools/debug-client.py"))["request"]
         self.port = free_port(socket.SOCK_DGRAM)
@@ -136,11 +129,11 @@ class Party:
         if error is None:
             self.check_stop()
 
-    def add(self, name, host=False, lobby=False, port=None, settings=None, disc=None, bindings=None, rules=None):
+    def add(self, name, host=False, lobby=False, port=None, disc=None, bindings=None, rules=None):
         self.check_stop()
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port, settings, disc or self.disc, bindings, rules)
+        client.start(host, lobby, self.port if port is None else port, disc or self.disc, bindings, rules)
         return client
 
 
@@ -186,10 +179,6 @@ class Client:
             settings["bmultiplayer/session.json"] = {
                 **(rules or {}), "role": "host" if host else "guest", "address": "127.0.0.1", "port": port, "name": self.name,
             }
-        if "bgraphics" in packages:
-            settings["bgraphics/settings.json"] = {"bgraphics": {
-                "shaders": False, "rt_enabled": False, "upscalers_frame_generation": False, "upscalers_upscaler": 0,
-            }}
         for relative, data in settings.items():
             path = mods / "data" / relative
             path.parent.mkdir(parents=True)
@@ -197,13 +186,8 @@ class Client:
         enabled = {info["uuid"]: True for info in packages.values()}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port, settings, disc, bindings, rules):
+    def start(self, host, lobby, port, disc, bindings, rules):
         self.prepare(host, lobby, port, bindings, rules)
-        if settings is not None:
-            assert self.party.gameplay
-            path = self.root / "mods/data/gameplay-enhancements/settings.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"gameplay-enhancements": settings}))
         self.runtime = tempfile.TemporaryDirectory(prefix="bmultiplayer-")
         runtime = self.runtime.name
         self.env = os.environ.copy()

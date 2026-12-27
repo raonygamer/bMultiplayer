@@ -16,9 +16,3 @@ namespace multiplayer
         return kind < ammo.size() && size <= std::numeric_limits<std::uint16_t>::max() && ammo[kind] < size;
     }
 }
-
-/// Supplies the campaign's ammunition defaults without changing the equipped finish.
-/// The room can override the local player. No callbacks or pointers cross module lifetimes.
-/// @param player Local campaign or synchronized reward decision.
-/// @param soldiers Native AI reward decision before any texture replacement.
-extern "C" MULTIPLAYER_API void MultiplayerSetReserveDefaults(multiplayer::RuleMode player, multiplayer::RuleMode soldiers) noexcept;

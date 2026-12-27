@@ -1,10 +1,10 @@
 # bMultiplayer
 
-A native bFoundry mod for campaign networking on bRunner. The host assigns up to seven guest slots and routes participant traffic. One instance owns the UDP socket. Other mods access it through [the SDK](include/multiplayer/API.hpp).
+Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. One campaign server admits up to seven guests.
 
 ## Running
 
-Download the [universal bMultiplayer package](https://github.com/raonygamer/bMultiplayer/releases/latest) or build it locally. Use the same versions on each machine. Version 0.1.84 requires bRunner 1.1.1 and bFoundry 1.4.0 or newer with mod API 66. The [bRunner release](https://github.com/raonygamer/bRunner/releases/latest) includes bFoundry and offers a separate pack with the co-op mods.
+Build this branch with bFoundry 1.4.4 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -37,11 +37,11 @@ For scripted testing, create `mods/data/bmultiplayer/session.json` before launch
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
-Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Do not expose this port to the Internet. UDP traffic is unauthenticated and unencrypted.
+Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Keep the port on a trusted LAN. The peers report their own versions. The transport does not authenticate identities or encrypt traffic.
 
 ## Scope
 
-A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. Player and enemy poses share a 30 Hz schedule. Each send uses the current frame, with at most one update per rendered frame. Other mods can read the latest remote state. The host responds to discovery, repeats the roster every 500 ms and releases silent slots after 15 seconds. Guests reconnect automatically. A downed guest waits for the same host during an interruption and can still be revived when play resumes. A replacement host starts a fresh load even at the same address and checkpoint. Samples expire after two seconds without updates.
+A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. Player and enemy poses share a 30 Hz schedule. Each send uses the current frame, with at most one update per rendered frame. The host responds to discovery, sends the roster when membership changes and releases silent slots after 15 seconds. Guests reconnect automatically. A downed guest waits for the same host during an interruption and can still be revived when play resumes. A replacement host starts a fresh load even at the same address and checkpoint. Samples expire after two seconds without updates.
 
 The host runs AI. A guest holds its last enemy positions if the host pauses or character updates stall for 250 ms. It only resumes local AI after losing authority for that mission area. Enemy updates carry the streaming unit and both players’ load numbers so a late packet cannot bring back enemies from the last checkpoint attempt. Guests drive corresponding native actors from 30 Hz snapshots by script key. While connected, guests defer local spawns to the host and use loaded mission definitions to fill missing actors. Disconnecting restores local AI and spawning.
 
@@ -61,27 +61,27 @@ Tests use a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Eac
 
 When you supply archives, the test takes one private, read-only copy of each file and hard-links it into each player's mods folder where supported. Settings, caches and saves stay separate. Set `TMPDIR` to a larger filesystem if your temporary directory cannot hold the packages.
 
-To test the unpacked Release build, use a profile with a mission to continue. The `release` scenario leaves debugger writes off and starts both players without a session file. It loads bAudio and bGraphics when present, using low graphics settings. Omit `--gameplay` to run without Gameplay+.
+To test the unpacked Release build, use a profile with a mission to continue. The `release` scenario leaves debugger writes off and starts both players without a session file.
 
 ```sh
-python3 -B tests/coop/campaign.py --scenario release --mods ../bRunner/run/mods --gameplay
+python3 -B tests/coop/campaign.py --scenario release --mods ../bRunner/run/mods
 ```
 
-For an archive run, pass trusted first-party files directly. Include bFoundry and bMultiplayer once each. The test enables the supplied mods, including Gameplay+ when present. It checks the startup versions and verifies that the loader left the archives in place without extracting mod directories.
+For an archive run, pass trusted first-party files directly. Include bFoundry and bMultiplayer once each. The test checks the startup versions and verifies that the loader left the archives in place without extracting mod directories.
 
 ```sh
-python3 -B tests/coop/campaign.py --scenario release --mods /path/to/runner-mods.bpack /path/to/baudio.bmod
+python3 -B tests/coop/campaign.py --scenario release --mods /path/to/bfoundry.bmod /path/to/bmultiplayer.bmod
 ```
 
 All other scenarios require a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds.
 
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
-python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --gameplay
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario launch --guest-fps 20
 ```
 
-Add `--gameplay` to load Gameplay+ from a staging directory. Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
+Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
 
 ### Choosing a scenario
 
@@ -146,24 +146,12 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
-## SDK
+## Campaign networking
 
-`bMultiplayer::SDK` gives native mods the [public headers](include/multiplayer) and the shared library that owns the live session. Use the query API for session access. Code that calls C++ helpers directly, such as [JointTrack](include/multiplayer/campaign/JointTrack.hpp) or [PlayerTrack](include/multiplayer/campaign/PlayerTrack.hpp), should use the same SDK revision and toolchain as the installed mod.
+Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
-Build the bMultiplayer target first, link `bMultiplayer::SDK` and declare a required dependency on `bmultiplayer` version `^0.1.53`. Call `MultiplayerQueryAPI(multiplayer::ABIVersion)` at startup. The pointer is borrowed through the dependent mod's Stop. All calls run on the title thread or during startup and teardown. Poll GetRoom and GetPlayer for current membership and snapshots. Use GetParticipant to distinguish successive occupants of a slot, GetSampleAge for the time since a snapshot arrived and GetPath to read any movement samples between updates.
-
-Use [PartnerSlot and IsPartner](include/multiplayer/Partner.hpp) with a character’s script key to distinguish squadmates from AI. A mission may reuse an enemy model for a partner. GetParticipant identifies the current occupant of the returned slot.
-
-To browse LAN rooms, call Start with Role::Discover, the target IPv4 address (255.255.255.255 for LAN broadcast), port and a local nickname. GetOffers returns up to 32 matching hosts. Copy your selection, call Stop and use Start with Role::Guest. No discovery packets are sent in normal offline play.
-
-Publish and GetValue provide up to 16 distinct host-owned channels per session, each with up to 256 bytes. Choose a stable nonzero channel ID and version the payload. The campaign reserves four additional IDs. `0x41524500` and `0x41524501` hold the two resident units’ script histories, `0x574F4C46` carries mission decisions and `0x43525353` advertises support for guest crossings. Empty values withdraw state. Guests cannot publish. Snapshots repeat for late joins and losses.
-
-Before a guest loads a mission, the runtime publishes [MissionJoining](include/multiplayer/Mission.hpp) on bFoundry's event bus. Use the host sample and GetValue to prepare any rules that affect resource loading. If the matching values have yet to arrive, set Defer and return. The loader keeps servicing the network and tries again for up to 1.5 seconds. When Final is true, use local defaults for missing values. The retail silver and bonus M16A2 flags already follow the host.
-
-Send and Receive operate on the campaign wire records described by [Packet.hpp](include/multiplayer/protocol/Packet.hpp). Shots and World accept one little-endian record without its leading four-byte serial. Each peer has a 32-record queue per direction and stream. A full queue applies backpressure. NPC carries up to 16 records of 76 bytes each. A full cast uses a 1244-byte UDP datagram. Older builds capped at 1170 bytes cannot receive that snapshot. Mission carries a host baseline up to 256 KiB in acknowledged 1100-byte chunks. Both require a ready peer on the same level. Read into a caller-owned buffer. A short buffer returns the required size without consuming data. Validate gameplay semantics and load epochs before applying records.
+The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
 ## Protocol credits
 
-The campaign wire format and routing follow [BLACK-XBEMultiplayer, revision 646bf86](https://github.com/Peterson047/BLACK-XBEMultiplayer/tree/646bf860be6d7cfa8611f817df3a59ad59f26183/src/game/seamless) by Peterson Alves and [black-seamless-coop](https://github.com/MuriloDagustin/black-seamless-coop) by Murilo D'agustin. Their MIT notices ship under [licenses](licenses/). bMultiplayer adds host mod values as packet 128. Hosts advertise support for reliable area crossings on the `CRSS` channel. Only guests that receive this advertisement send world operation 7 with the script key and both endpoints. The host checks the mission, unit and trigger before testing that movement in BLACK.
-
-Peers set `Player::ImpactReports` in the state record to accept world operation 8. The host sends the contact point and, for rockets, the impact direction and effect selection. The tag combines the shooter’s session identity and a counter shared by both projectile pools. A host also publishes `GRND` when it handles grenade contacts. A guest that sees only rocket support continues to simulate grenades locally. The transport targets BKCO v19. Full cross-client play with the reference executable remains unverified.
+The original campaign records and routing draw on [BLACK-XBEMultiplayer, revision 646bf86](https://github.com/Peterson047/BLACK-XBEMultiplayer/tree/646bf860be6d7cfa8611f817df3a59ad59f26183/src/game/seamless) by Peterson Alves and [black-seamless-coop](https://github.com/MuriloDagustin/black-seamless-coop) by Murilo D'agustin. Their MIT notices ship under [licenses](licenses/). The current bFoundry transport uses a different wire protocol.

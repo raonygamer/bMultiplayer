@@ -152,7 +152,6 @@ def main():
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
-    parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
         "recovery", "rules", "inventory", "drops", "interrupted-drop", "retained", "readmission", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
@@ -170,7 +169,7 @@ def main():
     disc = (args.game or runner / "run/game.iso").resolve()
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
-        with Party(Path(root), runner, [path.resolve() for path in args.mods], disc, profiles, args.gameplay, args.guest_fps,
+        with Party(Path(root), runner, [path.resolve() for path in args.mods], disc, profiles, args.guest_fps,
                    release=args.scenario == "release") as party:
             if party.release:
                 release(party)
@@ -332,7 +331,7 @@ def main():
                 paused_join(party, host, guest)
             elif args.scenario == "suppressors":
                 ready(host, guest)
-                suppressors(host, guest, args.gameplay)
+                suppressors(host, guest)
             elif args.scenario in ("voices", "squad-voices"):
                 ready(host, guest)
                 voices(host, guest, args.scenario == "squad-voices")

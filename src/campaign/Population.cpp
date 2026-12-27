@@ -33,7 +33,7 @@ namespace multiplayer::campaign
             sample.Actions = brain.Melee != 0;
             std::copy_n(actor.Position.begin(), 3, sample.Feet.begin());
             sample.Angles = brain.Angles;
-            std::copy_n(brain.Direction.begin(), 3, sample.Movement.begin());
+            sample.Movement = { brain.Direction[0], brain.Direction[2] };
             sample.Rate = brain.Rate;
             sample.Health = actor.Health;
             if (const auto weapon = actor.Carried.Weapon)

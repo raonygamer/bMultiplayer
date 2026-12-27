@@ -7,6 +7,7 @@
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/WorldEvents.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/session/Validation.hpp>
 #include <multiplayer/ui/Backpack.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/HUD.hpp>
@@ -47,7 +48,9 @@ namespace multiplayer
             /// @param context Mod identity and asset root.
             Campaign(std::string_view image, foundry::ModContext& context) :
                 texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
-                Network(image)
+                validation(image),
+                configuration(context.DataDirectory / "session.json"),
+                Network(foundry::GetRuntime().GetNetworkContexts(), context.Self)
             {
                 lobby.Region = image == USA ? "USA" : "EUROPE";
                 if (!texts || !texts->Asset("assets/translations/menu.json"))
@@ -122,6 +125,17 @@ namespace multiplayer
             /// Services packets on the title thread, including in the front end.
             void Update()
             {
+                if (const auto* installation = validation.Refresh())
+                {
+                    if (Network.GetRoom().Mode != Role::Offline)
+                        foundry::Logger::Warn("multiplayer: loaded packages changed, leaving session");
+                    Network.SetInstallation(*installation);
+                    if (!configuration.empty())
+                    {
+                        Configure(configuration);
+                        configuration.clear();
+                    }
+                }
                 const auto mode = Network.GetRoom().Mode;
                 if (mode == Role::Host || mode == Role::Guest)
                 {
@@ -189,6 +203,8 @@ namespace multiplayer
             campaign::RoomSettings Settings;                                       ///< Rules elected by the host.
             campaign::Ammunition Reserves;                                         ///< Shared reserve and HUD decisions.
             campaign::Progression Missions;                                        ///< Guest mission transitions.
+            session::Validation validation;                                        ///< Tracks changes since the last admission.
+            std::filesystem::path configuration;                                   ///< Consumed only after the loader has finished startup.
             session::Session Network;                                              ///< Shared service.
             campaign::Actors Characters{ Network, Settings };                      ///< Native partner and AI controllers.
             campaign::Combat Shots{ Network, Characters };                         ///< Native shot replay.
@@ -232,7 +248,6 @@ namespace multiplayer
                 foundry::Logger::Warn("multiplayer: required campaign bindings unavailable");
                 return false;
             }
-            campaign->Configure(context.DataDirectory / "session.json");
             if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
             {
                 if (Active)
@@ -249,17 +264,6 @@ namespace multiplayer
             Active.reset();
         }
     }
-}
-
-multiplayer::API* MultiplayerQueryAPI(std::uint32_t version) noexcept
-{
-    return version == multiplayer::ABIVersion && multiplayer::Active ? &multiplayer::Active->Network : nullptr;
-}
-
-void MultiplayerSetReserveDefaults(multiplayer::RuleMode player, multiplayer::RuleMode soldiers) noexcept
-{
-    if (multiplayer::Active)
-        multiplayer::Active->Reserves.SetDefaults(player, soldiers);
 }
 
 /// @param version Requested bFoundry ABI.

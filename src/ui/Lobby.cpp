@@ -24,6 +24,12 @@ namespace multiplayer::ui
             return "SERVER FULL";
         case JoinError::Revision:
             return "DIFFERENT REGION";
+        case JoinError::Protocol:
+            return "DIFFERENT PROTOCOL";
+        case JoinError::Runtime:
+            return "DIFFERENT RUNTIME";
+        case JoinError::Mods:
+            return "DIFFERENT MODS";
         case JoinError::Unanswered:
             return "NO RESPONSE";
         case JoinError::None:

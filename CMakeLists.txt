@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.1.84 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.2.0 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -26,22 +26,21 @@ add_library(CampaignNetwork OBJECT
     src/campaign/Transfer.cpp
     src/campaign/Volume.cpp
     src/platform/Endpoint.cpp
+    src/protocol/Admission.cpp
     src/protocol/Mission.cpp
     src/protocol/Packet.cpp
+    src/session/Admission.cpp
     src/session/Replication.cpp
     src/session/Routing.cpp
+    src/session/Transport.cpp
     src/session/Session.cpp)
-if(WIN32)
-    target_sources(CampaignNetwork PRIVATE src/platform/windows/Socket.cpp)
-    target_link_libraries(CampaignNetwork PRIVATE ws2_32)
-else()
-    target_sources(CampaignNetwork PRIVATE src/platform/posix/Socket.cpp)
-endif()
+target_link_libraries(CampaignNetwork PRIVATE bFoundry::SDK)
 target_include_directories(CampaignNetwork PUBLIC include)
 target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
 
 add_library(bMultiplayer SHARED
     src/Mod.cpp
+    src/session/Validation.cpp
     src/campaign/ActorActions.cpp
     src/campaign/Ammunition.cpp
     src/campaign/AreaHistory.cpp
@@ -107,7 +106,7 @@ if(NOT MSVC)
 endif()
 
 foundry_add_mod(bMultiplayer ID bmultiplayer LIBRARY bMultiplayer UUID db196f8c-a167-409e-90fd-be46fad97684
-    NAME "bMultiplayer" AUTHOR rydev DESCRIPTION "Campaign networking and mod channels over UDP."
+    NAME "bMultiplayer" AUTHOR rydev DESCRIPTION "Campaign co-op over TCP and UDP."
     MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/mod.json.in" PACKAGE_DIR "${package}")
 foreach(file LICENSE licenses/BLACK-XBEMultiplayer.txt licenses/black-seamless-coop.txt assets/translations/menu.json)
     configure_file("${file}" "${package}/${file}" COPYONLY)
