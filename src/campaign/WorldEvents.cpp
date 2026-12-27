@@ -58,7 +58,10 @@ namespace multiplayer::campaign
         scenery.Update(local, *world);
         if (room.Mode == Role::Host && local.Playing)
             for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
+            {
                 projectiles.Input(slot, local, armory, *world, sight);
+                damage.Strike(slot, *world, armory, sight);
+            }
         for (std::uint8_t source = 0; source < Capacity; ++source)
         {
             Event event;
@@ -67,7 +70,6 @@ namespace multiplayer::campaign
                 switch (event.Type())
                 {
                 case Operation::Wound:
-                case Operation::Treat:
                     injuries.Receive(event, *world);
                     break;
                 case Operation::Revive:
@@ -81,9 +83,6 @@ namespace multiplayer::campaign
                     break;
                 case Operation::Death:
                     damage.Apply(event, *world);
-                    break;
-                case Operation::Melee:
-                    damage.Strike(event, *world, now);
                     break;
                 case Operation::Flow:
                     outcome.Apply(event);

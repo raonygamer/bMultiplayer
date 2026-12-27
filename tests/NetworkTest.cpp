@@ -1001,7 +1001,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow, Operation::Objective, Operation::Impact })
+        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Flow, Operation::Objective, Operation::Impact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -1011,9 +1011,9 @@ namespace
         REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
 
         std::array<std::uint8_t, 4 + Event::Short> swing = {};
-        swing[8] = static_cast<std::uint8_t>(Operation::Melee);
+        swing[8] = 4; // Removed client-authored target and hit ray.
         Write(swing, 42, 0xFFFFFFFFu);
-        REQUIRE(RecordSize(Kind::World, swing) == swing.size());
+        REQUIRE(!RecordSize(Kind::World, swing));
         Write(swing, 26, 0xFFFFFFFFu);
         REQUIRE(!RecordSize(Kind::World, swing));
         std::array<std::uint8_t, 4 + Event::Short> step = {};

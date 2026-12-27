@@ -139,11 +139,8 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 12)
+        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 11)
             return 0;
-        // Only a guest may request treatment. The server chooses both the cost and the healing.
-        if (data[8] == 12)
-            return data[12] && data[12] < Capacity ? 46 : 0;
         if (data[8] == 11)
         {
             const auto ceiling = Read<float>(data, 18);
@@ -160,13 +157,9 @@ namespace multiplayer::protocol
         // effects, then a launch tag, contact point and direction.
         if (data[8] == 8)
             return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
-        // No client may submit a pair of positions to activate a script.
-        if (data[8] == 7)
+        // The server chooses both melee contacts and script crossings.
+        if (data[8] == 4 || data[8] == 7)
             return 0;
-        // A strike carries four direction lanes. The last word stamps the
-        // target participant and can contain any 32-bit pattern.
-        if (data[8] == 4)
-            return IsFinite(data, 26, 4) ? 46 : 0;
         if (data[8] != 6 && !IsFinite(data, 26, 5))
             return 0;
         if (data[8] == 3)

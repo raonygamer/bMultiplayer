@@ -1,7 +1,10 @@
+#include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Damage.hpp>
 #include <multiplayer/campaign/Injuries.hpp>
+#include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
+#include <multiplayer/protocol/Control.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/GAllocator.hpp>
@@ -13,6 +16,7 @@
 #include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -69,6 +73,11 @@ namespace multiplayer::campaign
     {
     }
 
+    Damage::~Damage()
+    {
+        foundry::GAllocator::Free(allocation);
+    }
+
     std::uint8_t Damage::GetAttacker() const noexcept
     {
         return source != Unassigned ? source : shots.GetShooter();
@@ -115,7 +124,7 @@ namespace multiplayer::campaign
     bool Damage::Install(foundry::HookGroup& hooks)
     {
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
-            !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
+            !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
             return false;
         constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd };
         if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign strikes", sites))
@@ -159,6 +168,15 @@ namespace multiplayer::campaign
             kind |= static_cast<std::uint8_t>(score->KillFlags);
             score->KillFlags = 0;
         });
+        hooks.HookFunction(WeaponInstance::Melee, [this](auto& original, GPointer<WeaponInstance> weapon)
+        {
+            // The animation marker fires for misses as well. The authority chooses
+            // the victim without a name, damage amount or ray from the caller.
+            if (weapon && network.GetRoom().Mode == Role::Guest)
+                if (const auto* world = World::Get(); world && weapon->Owner.Get() == &world->Local)
+                    network.RequestAction(protocol::Action::Strike);
+            original(weapon);
+        });
         hooks.HookFunction(Character::Strike, [this](auto& original, GPointer<Character> body, unsigned first, GPointer<const Vector4> direction, unsigned third, GPointer<Character> attacker)
         {
             if (!body || !actors.IsRemote(*body))
@@ -173,23 +191,7 @@ namespace multiplayer::campaign
                 const bool local = attacker.Get() == &world->Local && !network.GetRoom().IsDedicatedServer();
                 if (Actors::IsEnemy(*attacker) || (actors.FriendlyFire() && (local || source != Unassigned)))
                     original(body, first, direction, third, attacker);
-                if (!local)
-                    return;
             }
-            if (attacker.Get() != &world->Local)
-                return;
-            Event event(Operation::Melee);
-            Write(event.Data, 10, body->Object.Key);
-            if (const auto target = PartnerSlot(body->Object.Key); target != Unassigned)
-            {
-                if (!actors.FriendlyFire())
-                    return;
-                Write(event.Data, 38, network.GetParticipant(target));
-            }
-            else
-                event.SetGeneration(actors.Generation(body->Object.Key));
-            Write(event.Data, 22, Vector4{ (*direction)[0], (*direction)[1], (*direction)[2], 0 });
-            events.Post(event);
         });
         hooks.HookInstruction(BlastPower.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -277,10 +279,10 @@ namespace multiplayer::campaign
     {
         if (!ray)
         {
-            const auto block = foundry::GAllocator::Allocate(31);
-            if (!block)
+            allocation = foundry::GAllocator::Allocate(31);
+            if (!allocation)
                 return false;
-            ray = GPointer<Vector4>((block.GetAddress() + 15) & ~15u);
+            ray = GPointer<Vector4>((allocation.GetAddress() + 15) & ~15u);
         }
         const auto length = std::hypot(vector[0], vector[1], vector[2]);
         if (!(length < 4096))
@@ -292,82 +294,32 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Damage::Strike(const Event& event, World& world, std::uint64_t now)
+    void Damage::Strike(std::uint8_t slot, World& world, Armory& supplies, Sightline& sight)
     {
-        const auto room = network.GetRoom();
-        const auto* player = network.GetPlayer(event.Actor());
-        if (!player || !player->Ready || !player->InMission || player->Down || player->Joining || player->Unit != world.Unit ||
-            (room.Mode == Role::Host && network.GetSampleAge(event.Actor()) > 500))
+        const auto* player = network.GetPlayer(slot);
+        protocol::Controls pad;
+        if (!player || !player->Playing || !player->Weapon || !actors.Simulated(slot) || !supplies.Ready(slot) ||
+            !network.TakeAction(slot, protocol::Action::Strike, &pad))
             return;
-        const auto accepted = [&]
-        {
-            return Direction(Read<Vector4>(event.Data, 22)) &&
-                   (room.Mode != Role::Host || windows[event.Actor()].Accept(network.GetParticipant(event.Actor()), now, 350));
-        };
-        const auto key = Read<Identity>(event.Data, 10);
-        const auto slot = PartnerSlot(key);
-        if (slot != Unassigned)
-        {
-            if (!actors.FriendlyFire() || slot == event.Actor() || network.GetParticipant(slot) != Read<std::uint32_t>(event.Data, 38))
-                return;
-            const auto* victim = network.GetPlayer(slot);
-            if (!victim || !victim->Ready || victim->Down || victim->Joining || victim->Unit != world.Unit || victim->Level != player->Level)
-                return;
-            const auto& a = victim->Feet;
-            const auto& b = player->Feet;
-            if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 3.f) || !accepted())
-                return;
-            if (slot != room.Local)
-            {
-                if (room.Mode == Role::Host)
-                {
-                    auto* partner = actors.Partner(event.Actor());
-                    auto* body = actors.Partner(slot);
-                    if (!partner || !body)
-                        return;
-                    const auto previous = std::exchange(source, event.Actor());
-                    Character::Strike(GPointer<Character>::Of(body), 0, ray, 0, GPointer<Character>::Of(partner));
-                    source = previous;
-                    events.Post(event, true);
-                }
-                return;
-            }
-            auto* partner = actors.Partner(event.Actor());
-            if (partner)
-            {
-                using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
-                const StrikePlayer strike(PlayerStrike.Address);
-                // Attribute the native call only for its duration, including the
-                // score guard if the blow downs this player.
-                const auto previous = std::exchange(source, event.Actor());
-                strike(GPointer<Character>::Of(&world.Local), 0, ray, 1.f, GPointer<Character>::Of(partner));
-                source = previous;
-                kind = 0;
-            }
+        auto* attacker = actors.Partner(slot);
+        if (!attacker || !supplies.Use(slot, protocol::Action::Strike, player->Weapon - 1u))
             return;
+        const auto forward = Joint::View(pad.Yaw, pad.Pitch).Forward;
+        auto* target = Melee::Select(world, sight, actors, network, slot, player->View[3], forward);
+        if (!target || !Direction({ forward[0], forward[1], forward[2], 0 }))
+            return;
+        const auto previous = std::exchange(source, slot);
+        const auto category = std::exchange(kind, 0);
+        if (target == &world.Local)
+        {
+            using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
+            const StrikePlayer strike(PlayerStrike.Address);
+            strike(GPointer<Character>::Of(target), 0, ray, 60.f, GPointer<Character>::Of(attacker));
         }
-        if (room.Mode != Role::Host)
-            return;
-        auto* target = Actors::Find(key);
-        auto* attacker = actors.Partner(event.Actor());
-        if (!target || !attacker || target->LifeState != Character::Alive || IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
-            return;
-        if (event.GetGeneration() != actors.Generation(key))
-            return;
-        // Allow one snapshot of movement, but never a hit across the room.
-        float gap = 0;
-        for (unsigned i = 0; i < 3; ++i)
-        {
-            const float delta = target->Position[i] - player->Feet[i];
-            gap += delta * delta;
-        }
-        if (gap <= 9 && accepted())
-        {
-            source = event.Actor();
-            Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));
-            source = Unassigned;
-            kind = 0;
-        }
+        else
+            Character::Strike(GPointer<Character>::Of(target), 0, ray, std::bit_cast<std::uint32_t>(60.f), GPointer<Character>::Of(attacker));
+        source = previous;
+        kind = category;
     }
 
     void Damage::Apply(const Event& event, World& world)

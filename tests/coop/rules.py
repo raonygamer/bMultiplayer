@@ -24,7 +24,9 @@ def duel(shooter, target):
     target.wait(lambda: target.probe()["health"] < health, "receive a partner's bullet", 3)
     time.sleep(.65)
     after = target.probe()["health"]
-    assert shooter.probe("strike", target=key)["struck"] == key
+    shooter.look(math.atan2(dx, dz), math.atan2(b[1] - a[1] - .35, math.hypot(dx, dz)))
+    swing = shooter.probe("strike", target=key) if shooter.host else shooter.probe("swing")
+    assert swing.get("swing") or swing.get("struck") == key
     target.wait(lambda: target.probe()["health"] < after, "apply a partner's melee hit", 3)
     time.sleep(.5)
     assert after - target.probe()["health"] in (50, 100), "strike charged incorrectly"
@@ -68,15 +70,20 @@ def server_rules(party, ready):
             guest.move(home)
             time.sleep(3)
             assert set(enemies(host)) == set(enemies(guest)) == {key}, "refilled a partially cleared wave"
-        for _ in range(5):
+        for attempt in range(10):
             victim = enemies(host).get(key)
             if not victim:
                 break
-            x, y, z = victim["position"][:3]
-            guest.move([x, y, z - .9])
-            time.sleep(.3)
-            if key in enemies(guest):
-                assert guest.probe("strike", target=key)["struck"] == key
+            # Keep the fixture out of corners and clear of the other bodies.
+            # A guest cannot choose which soldier a swing will hit.
+            x, y, z = guest.probe()["position"][:3]
+            assert host.call("enemy", action="move", slot=victim["slot"],
+                             position=[x, y, z + .89], heading=math.pi)["ok"]
+            if attempt == 0:
+                guest.look(0, -.25)
+            time.sleep(.18)
+            if key in enemies(guest) and host.probe("locomotion", slot=1, target=key).get("exposed"):
+                assert guest.probe("swing")["swing"]
             time.sleep(.45)
         guest.wait(lambda: key not in enemies(host) and key not in enemies(guest), f"clear wave member {key:x}", 3)
     guest.move(home)
@@ -165,9 +172,8 @@ def dedicated_duel(party):
     second.move([x + 5, y, z])
     time.sleep(1)
     assert math.dist(first.probe()["position"][:3], second.probe()["position"][:3]) > 3
-    key = next(a["key"] for a in first.probe("actors")["actors"] if a["partner"] == 2)
     protected = second.probe()["health"]
-    assert first.probe("strike", target=key)["struck"] == key
+    assert first.probe("swing")["swing"]
     time.sleep(.7)
     assert second.probe()["health"] == protected
     second.move([x + 1.4, y, z])

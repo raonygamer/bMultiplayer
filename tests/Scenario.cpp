@@ -1,6 +1,7 @@
 #include "Scenario.hpp"
 
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/protocol/Mission.hpp>
@@ -128,6 +129,27 @@ namespace multiplayer::tests
             result["spawning"] = service.NeedsSpawn(slot);
             result["age"] = service.GetSampleAge(slot);
             result["time"] = world->Timer.Time;
+            result["equipment"] = player->Weapon;
+            result["recovered"] = supplies.Ready(slot);
+            if (const auto target = request.Arguments.value("target", std::uint64_t{}))
+                if (const auto* body = campaign::Actors::Find(std::bit_cast<campaign::Identity>(target)))
+                {
+                    const auto& feet = body->Position;
+                    const auto hit = campaign::Melee::Contact(player->View[3], player->View[2], { feet[0], feet[1], feet[2] }, body->Diameter, body->Height);
+                    result["shape"] = { body->Diameter, body->Height };
+                    result["feet"] = feet;
+                    result["reaches"] = hit.has_value();
+                    if (hit)
+                    {
+                        campaign::Sightline sight;
+                        WorldHit block = {};
+                        const bool clear = sight.Clear(*world, player->View[3], *hit, &block);
+                        result["exposed"] = clear;
+                        if (!clear)
+                            result["obstacle"] = { block.Fraction, block.Sector, bool(block.Entity), block.Material, block.Flags, block.Point };
+                        result["point"] = *hit;
+                    }
+                }
             result["joining"] = player->Joining;
             result["ready"] = player->Ready;
             result["down"] = player->Down;
@@ -179,6 +201,14 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "swing")
+        {
+            // Exercise the guest animation marker without consulting the target roster.
+            if (room.Mode != Role::Guest || !body.Carried.Weapon)
+                return { { "swing", false } };
+            WeaponInstance::Melee(body.Carried.Weapon);
+            return { { "swing", true } };
+        }
         if (action == "weapon_pose")
         {
             const auto rig = body.Rig;
@@ -502,7 +532,7 @@ namespace multiplayer::tests
                             Character::QueueBlast(brain.Body, 0, 0, power, point, radius, ProjectilePool::Player, 0);
                         return { { "queued", actor.Explosion.Active ? actor.Explosion.Power : 0.f } };
                     }
-                    if (action == "strike" && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
+                    if (action == "strike" && room.Mode == Role::Host && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
                     {
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
                         return { { "struck", id } };

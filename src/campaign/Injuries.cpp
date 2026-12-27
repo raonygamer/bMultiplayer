@@ -75,7 +75,7 @@ namespace multiplayer::campaign
                 return;
             const auto* world = World::Get();
             if (world && body.Get() == &world->Local)
-                events.SendTo(0, Event(Operation::Treat));
+                network.RequestAction(protocol::Action::Treat);
         });
         return true;
     }
@@ -134,6 +134,13 @@ namespace multiplayer::campaign
             if (!peer || !peer->Ready || peer->Joining || peer->Level != local.Level)
                 continue;
             patient.Points.Observe(id, local.Difficulty, peer->Down);
+            if (network.TakeAction(slot, protocol::Action::Treat))
+            {
+                if (patient.Points.Injured() && armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
+                    patient.Points.Treat(false);
+                // Correct predicted healing even for an empty server pouch.
+                patient.Pending = true;
+            }
             if (patient.Pending)
                 Flush(slot);
         }
@@ -162,18 +169,6 @@ namespace multiplayer::campaign
     void Injuries::Receive(const Event& event, World& world)
     {
         const auto room = network.GetRoom();
-        if (event.Type() == Operation::Treat && room.Mode == Role::Host)
-        {
-            const auto slot = event.Actor();
-            const auto* peer = network.GetPlayer(slot);
-            if (!slot || !peer || peer->Down || !peer->Ready || peer->Joining || peer->Unit != world.Unit)
-                return;
-            auto& patient = patients[slot];
-            if (armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
-                patient.Points.Treat(false);
-            patient.Pending = true;
-            return;
-        }
         auto& body = world.Local;
         if (event.Type() != Operation::Wound || room.Mode != Role::Guest || event.Actor() || body.LifeState != Character::Alive ||
             protocol::Read<std::uint32_t>(event.Data, 10) != network.GetParticipant(room.Local))
@@ -182,7 +177,9 @@ namespace multiplayer::campaign
         const float damage = protocol::Read<float>(event.Data, 18);
         if (!(ceiling >= 0 && ceiling <= 1200 && damage >= 0 && damage <= 1200))
             return;
-        body.Health = std::clamp(body.Health - damage, 0.f, ceiling);
+        // The value already includes accepted healing and every contribution.
+        // Reapplying a delta here would double local environmental damage.
+        body.Health = ceiling;
         if (!body.Health)
         {
             foundry::Logger::Info("multiplayer: downed by server fire");

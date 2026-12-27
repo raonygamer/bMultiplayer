@@ -23,6 +23,12 @@ namespace multiplayer::campaign
         /// @return Whether the patient benefited from the kit.
         bool Treat(bool small) noexcept;
 
+        /// @return Whether a carried kit can benefit this living player.
+        bool Injured() const noexcept
+        {
+            return current > 0 && current < maximum;
+        }
+
         /// @return Server budget remaining before a mandatory fall.
         float Remaining() const noexcept
         {

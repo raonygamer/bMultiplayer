@@ -102,11 +102,18 @@ namespace multiplayer::campaign
         // Reserve the clock only if the corresponding debit succeeds. All buttons
         // share one recovery, so switching modes cannot stack attacks on a tick.
         auto next = clocks[slot];
-        const float interval = action == protocol::Action::Throw ? 1.f : mode->Player.ShotInterval;
+        float interval = mode->Player.ShotInterval;
+        if (action == protocol::Action::Throw)
+            interval = 1.f;
+        if (action == protocol::Action::Strike)
+            interval = .35f;
         if (!next.Accept(owners[slot], time, interval))
             return false;
         switch (action)
         {
+        case protocol::Action::Strike:
+            // A missed swing consumes its recovery time too.
+            break;
         case protocol::Action::Fire:
         case protocol::Action::Launch:
             if (!Fire(slot, weapon, suppressed))

@@ -1,5 +1,5 @@
-#include <multiplayer/campaign/ActionWindow.hpp>
 #include <multiplayer/campaign/Launch.hpp>
+#include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 
 #include <foundry/black/ResourceKey.hpp>
@@ -17,42 +17,50 @@ namespace
     using runner::tests::Suite;
     constexpr std::uint64_t Owner = 82ull << 32; ///< Synthetic assigned identity.
 
-    /// Missing, stale and replayed launch tags never spend or reset another guest's allowance.
-    void Identity()
+    /// Horizontal, elevated and crouched swings use the actual capsule dimensions.
+    void Contact()
     {
-        ActionWindow window;
-        RUNNER_CHECK(!window.Accept(0, 0, 400));
-        RUNNER_CHECK(!window.Accept(81, 0, 400, Owner | 10));
-        RUNNER_CHECK(window.Accept(82, 0, 400, Owner | 10));
-        RUNNER_CHECK(!window.Accept(82, 400, 400, Owner | 10));
-        RUNNER_CHECK(!window.Accept(82, 400, 400, Owner | 9));
-        RUNNER_CHECK(window.Accept(82, 400, 400, Owner | 11));
-        RUNNER_CHECK(window.Accept(83, 400, 400, 83ull << 32));
-        RUNNER_CHECK(!window.Accept(83, 800, 400, Owner | 12));
+        constexpr Vector Eye = { 0, 1.45f, 0 };
+        constexpr Vector Ahead = { 0, 0, 1 };
+        const auto standing = Melee::Contact(Eye, Ahead, { 0, 0, 1.4f }, 1, 1.65f);
+        RUNNER_CHECK(standing && (*standing)[2] > .9f && (*standing)[2] < 1.f);
+        // Each participant has the same unobstructed reach in both directions.
+        const auto east = Melee::Contact(Eye, { .97f, -.24f, 0 }, { 1.4f, 0, 0 }, 1, 1.65f);
+        const auto west = Melee::Contact({ 1.4f, 1.45f, 0 }, { -.97f, -.24f, 0 }, {}, 1, 1.65f);
+        RUNNER_CHECK(east && west && (*east)[0] < 1.f && (*west)[0] > .4f);
+        RUNNER_CHECK(std::abs((*east)[0] + (*west)[0] - 1.4f) < .001f);
+        RUNNER_CHECK(!Melee::Contact(Eye, Ahead, { 0, 0, 1.501f }, 1, 1.65f));
+        RUNNER_CHECK(!Melee::Contact(Eye, Ahead, { 0, 0, 1.4f }, 1, 1.2f));
+        RUNNER_CHECK(Melee::Contact(Eye, { 0, -.6f, .8f }, { 0, 0, 1.1f }, 1, 1.2f));
+        RUNNER_CHECK(!Melee::Contact(Eye, Ahead, { 0, 0, -.01f }, 1, 1.65f));
+        RUNNER_CHECK(!Melee::Contact(Eye, Ahead, { 1.1f, 0, .5f }, 1, 1.65f));
+        RUNNER_CHECK(!Melee::Contact(Eye, Ahead, { 0, 3, .5f }, 1, 1.65f));
     }
 
-    /// An untagged action cannot reset a tracked sequence. Check rollover and the half-range ambiguity.
-    void Sequence()
+    /// Reject malformed rays and non-human shapes before any native collision query.
+    void InvalidContact()
     {
-        ActionWindow window;
-        RUNNER_CHECK(window.Accept(82, 50, 300, Owner | 0xFFFFFFFF));
-        RUNNER_CHECK(window.Accept(82, 350, 300, Owner));
-        RUNNER_CHECK(window.Accept(82, 650, 300));
-        RUNNER_CHECK(!window.Accept(82, 950, 300, Owner | 0xFFFFFFFF));
-        RUNNER_CHECK(!window.Accept(82, 950, 300, Owner | 0x80000000));
-        RUNNER_CHECK(window.Accept(82, 950, 300, Owner | 1));
+        constexpr Vector Eye = { 1, 1, 1 };
+        constexpr Vector Ahead = { 0, 0, 1 };
+        constexpr Vector Feet = { 1, 0, 2 };
+        for (float bad : { -1.f, 0.f, 100.f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+        {
+            RUNNER_CHECK(!Melee::Contact(Eye, { 0, 0, bad }, Feet, 1, 1.65f));
+            RUNNER_CHECK(!Melee::Contact(Eye, Ahead, Feet, bad, 1.65f));
+            RUNNER_CHECK(!Melee::Contact(Eye, Ahead, Feet, 1, bad));
+        }
     }
 
-    /// Server time alone controls the next action regardless of packet timing.
+    /// Server time alone controls the next action regardless of button or weapon changes.
     void Pace()
     {
-        ActionWindow window;
-        RUNNER_CHECK(window.Accept(82, 2000, 350));
+        FireCadence window;
+        RUNNER_CHECK(window.Accept(82, 2000, .35f));
         for (unsigned time = 0; time < 2350; ++time)
-            RUNNER_CHECK(!window.Accept(82, time, 350));
-        RUNNER_CHECK(window.Accept(82, 2350, 350));
-        RUNNER_CHECK(window.Accept(82, 90000, 350));
-        RUNNER_CHECK(!window.Accept(82, 90000, 350));
+            RUNNER_CHECK(!window.Accept(82, time, .01f));
+        RUNNER_CHECK(window.Accept(82, 2350, .35f));
+        RUNNER_CHECK(window.Accept(82, 90000, .35f));
+        RUNNER_CHECK(!window.Accept(82, 90000, .35f));
     }
 
     /// A downed server's native enemies still shoot. A dead or loading player cannot.
@@ -297,8 +305,8 @@ namespace
     const Suite Buckshot(BRUNNER_TEST_NAME, "pellet-cones", Pellets);            ///< Inconsistent trigger pulls.
     const Suite Paths(BRUNNER_TEST_NAME, "launch-trajectories", Trajectories);   ///< Input-only throw, RPG and launcher.
     const Suite Lanes(BRUNNER_TEST_NAME, "launch-fields", Fields);               ///< Launch transforms.
-    const Suite Actors(BRUNNER_TEST_NAME, "actor-tags", Identity);               ///< Slot reuse.
-    const Suite Wrap(BRUNNER_TEST_NAME, "wrap", Sequence);                       ///< Unsigned rollover.
+    const Suite Close(BRUNNER_TEST_NAME, "melee-contact", Contact);              ///< Standing and crouched contacts.
+    const Suite Invalid(BRUNNER_TEST_NAME, "melee-bounds", InvalidContact);      ///< Invalid shapes.
     const Suite Flood(BRUNNER_TEST_NAME, "clock", Pace);                         ///< Server pacing.
     const Suite Sides(BRUNNER_TEST_NAME, "launch-sides", Roles);                 ///< Host AI authority.
     const Suite Tools(BRUNNER_TEST_NAME, "launch-weapons", Weapons);             ///< Projectile class.

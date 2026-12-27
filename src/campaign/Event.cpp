@@ -18,7 +18,6 @@ namespace multiplayer::campaign
         {
         case Operation::Item:
         case Operation::Wound:
-        case Operation::Treat:
         case Operation::Revive:
         case Operation::Impact:
             Data[9] = load;
@@ -29,7 +28,6 @@ namespace multiplayer::campaign
             break;
         case Operation::Prop:
         case Operation::Projectile:
-        case Operation::Melee:
             Data[9] = load;
             Data[21] = 1;
             break;
@@ -50,7 +48,6 @@ namespace multiplayer::campaign
         {
         case Operation::Item:
         case Operation::Wound:
-        case Operation::Treat:
         case Operation::Revive:
         case Operation::Impact:
             return Data[9] == load;
@@ -59,7 +56,6 @@ namespace multiplayer::campaign
             return protocol::Read<std::uint16_t>(Data, 18) == load;
         case Operation::Prop:
         case Operation::Projectile:
-        case Operation::Melee:
             return Data[21] == 1 && Data[9] == load;
         case Operation::Death:
             return (Data[20] & Stamped) && Data[18] == load;
@@ -72,23 +68,13 @@ namespace multiplayer::campaign
         if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || (Actor() == receiver && Type() != Operation::Projectile))
             return false;
         if (source)
-        {
-            if (receiver || Actor() != source)
-                return false;
-            switch (Type())
-            {
-            case Operation::Item:
-            case Operation::Treat:
-            case Operation::Melee:
-                return true;
-            default:
-                return false;
-            }
-        }
-        // The server preserves a guest's slot when it forwards an accepted action.
+            return !receiver && Actor() == source && Type() == Operation::Item;
         if (Type() == Operation::Revive || Type() == Operation::Wound)
             return !Actor();
-        return Type() >= Operation::Death && Type() <= Operation::Item && Data[4] != 7;
+        if (Type() == Operation::Projectile)
+            return true;
+        return !Actor() && (Type() == Operation::Death || Type() == Operation::Prop || Type() == Operation::Flow ||
+                            Type() == Operation::Objective || Type() == Operation::Impact || Type() == Operation::Item);
     }
 
     std::uint8_t Event::Actor() const noexcept

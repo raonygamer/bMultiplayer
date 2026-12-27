@@ -315,6 +315,23 @@ def pressure(host, guest):
     print("Threat scans, expired formation references and mission spawn priority passed on both copies", flush=True)
 
 
+def strike_patrol(host, guest, target):
+    """Try the open sides of a patrol, then swing from a real contact point."""
+    slot = guest.probe("lobby")["slot"]
+    for angle in (0, math.pi / 2, math.pi, -math.pi / 2) * 2:
+        victim = enemies(host).get(target)
+        if not victim:
+            return
+        # Veblensk can freeze the same patrol on different sides of cover.
+        x, y, z = victim["position"][:3]
+        guest.move([x - .95 * math.sin(angle), y, z - .95 * math.cos(angle)], angle)
+        guest.look(angle, -.23)
+        contact = host.probe("locomotion", slot=slot, target=target)
+        if contact.get("exposed") and contact["playing"]:
+            assert guest.probe("swing")["swing"]
+            time.sleep(.48)
+
+
 def strikes(host, guest):
     """Check both enemy dictionaries in Veblensk and apply a melee strike through the guest."""
     def matched():
@@ -333,20 +350,19 @@ def strikes(host, guest):
         threats = client.probe("threats", target=target)
         assert threats["nearest"] == target and threats["points"], threats
     assert math.dist(guest.probe()["position"][:3], actors[target]["position"][:3]) > 10
-    assert guest.probe("strike", target=target)["struck"] == target
+    assert guest.probe("swing")["swing"]
     time.sleep(.4)
     assert enemies(host)[target]["health"] == actors[target]["health"]
-    print(f"Matched {len(actors)} enemies and rejected distant melee", flush=True)
+    x, y, z = actors[target]["position"][:3]
+    guest.move([x, y, z - 1], math.pi)
+    guest.look(math.pi)
+    time.sleep(.3)
+    assert guest.probe("swing")["swing"]
+    time.sleep(.45)
+    assert enemies(host)[target]["health"] == actors[target]["health"]
+    print(f"Matched {len(actors)} enemies and rejected distant and backward melee", flush=True)
     kills = host.probe()["kills"], guest.probe()["kills"]
-    for _ in range(4):
-        victim = enemies(host).get(target)
-        if not victim:
-            break
-        x, y, z = victim["position"][:3]
-        guest.move([x, y, z - 1])
-        time.sleep(.23)
-        assert guest.probe("strike", target=target)["struck"] == target
-        time.sleep(.45)
+    strike_patrol(host, guest, target)
     guest.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                "remove the melee victim on both peers", 3)
     assert host.probe()["control"] and guest.probe()["control"]
@@ -363,15 +379,7 @@ def delayed_death(host, guest, link, replace):
     target = max(actors, key=lambda key: (actors[key]["health"], -actors[key]["position"][0]))
     initial = host.probe()["kills"], guest.probe()["kills"]
     link.block = "world"
-    for _ in range(4):
-        victim = enemies(host).get(target)
-        if not victim:
-            break
-        x, y, z = victim["position"][:3]
-        guest.move([x, y, z - 1])
-        time.sleep(.3)
-        assert guest.probe("strike", target=target)["struck"] == target
-        time.sleep(.48)
+    strike_patrol(host, guest, target)
     assert target not in enemies(host)
     guest.wait(lambda: target not in enemies(guest), "retire the missing victim before its death arrives", 5)
     if replace:

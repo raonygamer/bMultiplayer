@@ -136,8 +136,8 @@ namespace
     /// Check all eight-bit mission generations, especially generation zero after a wrap.
     void Retries()
     {
-        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow,
-                           Operation::Objective, Operation::Impact, Operation::Item, Operation::Revive, Operation::Wound, Operation::Treat })
+        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Flow,
+                           Operation::Objective, Operation::Impact, Operation::Item, Operation::Revive, Operation::Wound })
         {
             Event event(kind);
             for (unsigned attempt = 0; attempt < 256; ++attempt)
@@ -158,8 +158,7 @@ namespace
         {
             const auto type = static_cast<Operation>(code);
             Event event(type);
-            const bool request = type == Operation::Treat || type == Operation::Item ||
-                                 type == Operation::Melee;
+            const bool request = type == Operation::Item;
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
                 for (std::uint8_t actor = 0; actor <= Capacity; ++actor)
@@ -174,7 +173,7 @@ namespace
                 event.Data[8] = slot;
                 RUNNER_CHECK(event.Authorized(0, slot) == (type == Operation::Projectile));
                 event.Data[8] = 0;
-                const bool decision = type >= Operation::Death && type <= Operation::Wound && code != 7;
+                const bool decision = type >= Operation::Death && type <= Operation::Wound && code != 4 && code != 7;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);
             }
         }
@@ -236,7 +235,7 @@ namespace
     /// Old unaddressed formats must never stand in for an active load.
     void Unaddressed()
     {
-        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Melee })
+        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile })
         {
             Event event(kind);
             RUNNER_CHECK(!event.Targets(0));

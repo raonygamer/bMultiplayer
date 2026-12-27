@@ -12,7 +12,7 @@ namespace multiplayer::campaign
         foundry::GAllocator::Free(allocation);
     }
 
-    bool Sightline::Clear(black::World& world, const Vector& from, const Vector& to)
+    bool Sightline::Clear(black::World& world, const Vector& from, const Vector& to, black::WorldHit* obstacle)
     {
         using namespace black;
         if (!WorldHit::Trace)
@@ -29,6 +29,9 @@ namespace multiplayer::campaign
         }
         arguments->From = { from[0], from[1], from[2], 0 };
         arguments->To = { to[0], to[1], to[2], 0 };
-        return !WorldHit::Trace(GPointer<Vector4>::Of(&arguments->From), GPointer<Vector4>::Of(&arguments->To), GPointer<World>::Of(&world), WorldHit::Ground, 0, 0, GPointer<WorldHit>::Of(&arguments->Hit));
+        const bool hit = WorldHit::Trace(GPointer<Vector4>::Of(&arguments->From), GPointer<Vector4>::Of(&arguments->To), GPointer<World>::Of(&world), WorldHit::Ground, 0, 0, GPointer<WorldHit>::Of(&arguments->Hit));
+        if (hit && obstacle)
+            *obstacle = arguments->Hit;
+        return !hit;
     }
 }

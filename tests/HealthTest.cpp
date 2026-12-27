@@ -113,11 +113,11 @@ namespace
                 RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, copy));
             }
         }
-        frame[8] = static_cast<std::uint8_t>(Operation::Treat);
+        frame[8] = 12; // Removed client-authored treatment record.
         for (unsigned i = 0; i <= 255; ++i)
         {
             frame[12] = static_cast<std::uint8_t>(i);
-            RUNNER_CHECK(bool(protocol::RecordSize(protocol::Kind::World, frame)) == (i && i < Capacity));
+            RUNNER_CHECK(!protocol::RecordSize(protocol::Kind::World, frame));
         }
     }
 

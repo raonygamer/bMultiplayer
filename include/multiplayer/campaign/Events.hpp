@@ -12,14 +12,12 @@ namespace multiplayer::campaign
         Death = 1,  ///< Host-confirmed death.
         Prop,       ///< Destroyed scenery.
         Projectile, ///< Launched grenade or rocket.
-        Melee,      ///< Strike against an enemy or another player.
-        Flow,       ///< Mission outcome.
+        Flow = 5,   ///< Mission outcome.
         Objective,  ///< Secondary objective collected.
         Impact = 8, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
         Item,       ///< Host-arbitrated pickup and drop requests.
         Revive,     ///< Server grants one recovery to a downed player.
-        Wound,      ///< Server health ceiling and confirmed bullet damage for one guest.
-        Treat,      ///< Guest spent one carried health kit.
+        Wound,      ///< Authoritative health and hit feedback for one guest.
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.

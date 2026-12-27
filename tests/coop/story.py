@@ -222,7 +222,7 @@ def defend(host, guest):
         guest.move([x, y, z - .9])
         time.sleep(.18)
         if target in enemies(guest):
-            guest.probe("strike", target=target)
+            assert guest.probe("swing")["swing"]
             time.sleep(.24)
     kills = guest.probe()["kills"] - initial
     assert 0 < kills <= len(attackers) * passes, kills

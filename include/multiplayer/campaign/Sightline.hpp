@@ -18,8 +18,9 @@ namespace multiplayer::campaign
         /// @param world Server mission containing the two points.
         /// @param from Origin established by the simulation.
         /// @param to Point the interaction would reach.
+        /// @param obstacle Optional first obstruction for inspecting an occluded contact.
         /// @return True only after a successful, unobstructed sector and prop query.
-        bool Clear(black::World& world, const Vector& from, const Vector& to);
+        bool Clear(black::World& world, const Vector& from, const Vector& to, black::WorldHit* obstacle = nullptr);
 
     private:
         /// Native aligned arguments for the ground and prop collision mask.
