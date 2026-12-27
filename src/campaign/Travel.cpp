@@ -98,31 +98,25 @@ namespace multiplayer::campaign
     bool Travel::Waiting(const World& world) const
     {
         const auto room = network.GetRoom();
-        if (room.Mode == Role::Guest && room.Local == Unassigned)
-            return true;
-        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+        if (room.Mode == Role::Guest)
         {
-            if (slot == room.Local || (slot && !(room.Members & (1 << slot))))
+            // Route zero owns the streaming decision even when its player is down.
+            const auto* server = network.GetSample(0);
+            return room.Local == Unassigned || !server || !server->Ready || server->Level != world.Level || server->Unit <= world.Unit;
+        }
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        {
+            if (!(room.Members & (1 << slot)))
                 continue;
             const auto* peer = network.GetSample(slot);
             // A position expires long before the session removes a silent peer.
             // Unloading the old buffer on that gap cannot be undone on reconnect.
             if (!peer)
                 return true;
-            if (!peer->Ready || peer->Level != world.Level)
-            {
-                if (slot == 0)
-                    return true;
+            if (!peer->Ready || peer->Level != world.Level || peer->Down)
                 continue;
-            }
-            if (peer->Down || (room.Mode == Role::Guest && peer->Unit > world.Unit))
-                continue;
-            // A guest can reach the gate first. Keep the old unit until the
-            // host commits, including when more than two players are present.
-            if (slot == 0 || peer->Joining || peer->Unit != world.Unit)
+            if (peer->Joining || peer->Unit != world.Unit)
                 return true;
-            if (room.Mode == Role::Guest && peer->Waiting == world.Unit + 1)
-                continue;
             const auto& walker = walkers[slot];
             if (walker.Participant != network.GetParticipant(slot) || walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1)
                 return true;

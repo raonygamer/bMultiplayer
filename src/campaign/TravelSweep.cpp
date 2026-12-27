@@ -97,17 +97,21 @@ namespace multiplayer::campaign
                 if (!area || area->Object.Methods.Get() != AreaTrigger::Methods.Get() || area->Mode != 0)
                     continue;
                 const bool advance = area->Operation == AreaTrigger::Action::Advance;
-                if (key && (advance || area->Object.ID() != key))
+                // A peer can reach the next activation gate while the previous
+                // unit is still held. A gap in the path loses the earlier crossing.
+                // Test that second gate against its resident unit on the server.
+                const bool beyond = adjacent && area->Operation == AreaTrigger::Action::Activate;
+                if (key && (advance || beyond || area->Object.ID() != key))
                     continue;
-                if (!advance && (!active || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
+                if (!advance && !beyond && (!active || !area->Armed || area->Operation != AreaTrigger::Action::Fire))
                     continue;
 
                 const Volume box(area->Inverse, area->Half);
-                if (advance && walker.Reached.Target && walker.Reached.Key == area->Object.ID() && box.Returned(end, walker.Reached.Direction))
+                if ((advance || beyond) && walker.Reached.Target && walker.Reached.Key == area->Object.ID() && box.Returned(end, walker.Reached.Direction))
                     walker.Reached = {};
                 if (!box.Near(start, end))
                     continue;
-                if (advance)
+                if (advance || beyond)
                 {
                     if (walker.Reached.Target <= world.Unit && AreaTrigger::Crosses(area, point))
                     {

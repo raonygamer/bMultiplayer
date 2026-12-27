@@ -115,19 +115,25 @@ def boundary_loss(host, guest, link):
     print("Reconnected without reloading, then the host advanced after the guest left", flush=True)
 
 
-def checkpoint(host, guest):
-    """The guest reaches the next door, stalls, then recovers a downed host."""
-    activate(guest, host, 1)
-    wait_at_door(guest, host, 1)
-    enter(guest, 1, 2)
-    guest.wait(lambda: guest.probe()["stalled"], "wait for the spare unit")
-    host.probe("down")
-    for client in (guest, host):
-        client.wait(lambda: settled(client, 2), "release the stall and regroup in unit two", 12)
-    host.logged("multiplayer: revived by checkpoint")
-    distance = math.dist(host.probe()["position"][:3], guest.probe()["position"][:3])
+def checkpoint(patient, leader):
+    """Either player can reach the second gate while still waiting on their teammate."""
+    activate(leader, patient, 1)
+    wait_at_door(leader, patient, 1)
+    enter(leader, 1, 2)
+    leader.wait(lambda: leader.probe()["stalled"], "wait for the spare unit")
+    patient.probe("down")
+    for client in (leader, patient):
+        try:
+            client.wait(lambda: settled(client, 2), "release the stall and regroup in unit two", 12)
+        except TimeoutError:
+            for peer in (patient, leader):
+                state = peer.probe()
+                print(peer.name, {k: state.get(k) for k in ("unit", "stalled", "transition", "state", "players")}, flush=True)
+            raise
+    patient.logged("multiplayer: revived by checkpoint")
+    distance = math.dist(patient.probe()["position"][:3], leader.probe()["position"][:3])
     assert .75 < distance < 6, distance
-    print(f"Recovered the host {distance:.2f} m from the guest after a streaming stall", flush=True)
+    print(f"Recovered {patient.name} {distance:.2f} m from {leader.name} after a streaming stall", flush=True)
 
 
 def scripts(host, guest, current=True):

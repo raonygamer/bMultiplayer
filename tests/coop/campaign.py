@@ -158,7 +158,7 @@ def main():
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
-        "finish", "crossing", "checkpoint", "boundary-loss", "door-regroup", "scripts", "late", "quit", "abandon", "results", "wait",
+        "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
@@ -328,9 +328,10 @@ def main():
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)
-            elif args.scenario == "checkpoint":
+            elif args.scenario in ("checkpoint", "checkpoint-guest"):
                 ready(host, guest)
-                checkpoint(host, guest)
+                patient, leader = (host, guest) if args.scenario == "checkpoint" else (guest, host)
+                checkpoint(patient, leader)
             elif args.scenario == "late":
                 ready(host, guest)
                 late(party, host, guest, ready)
