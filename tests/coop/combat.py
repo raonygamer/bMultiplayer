@@ -929,6 +929,52 @@ def suppressors(host, guest):
     print("Verified independent guest and enemy suppressors at positional playback", flush=True)
 
 
+def switch_recovery(host, guest):
+    """Switch launchers during recoil and check both sides of the server's firing interval."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    host.look(math.atan2(gx - hx, gz - hz), -.15)
+    guest.look(math.remainder(host.call("mission")["camera"]["heading"] + 1.5, math.tau), .65)
+
+    def partner():
+        return next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+
+    def draw(name):
+        equip(guest, name, 1)
+        guest.wait(lambda: not guest.call("mission")["player"].get("switching", True)
+                   and partner()["held"] == name and not guest.probe()["animation"], f"raise {name}", 8)
+        return guest.probe("rewards")["weapon"]
+
+    def loaded():
+        return next(rounds for weapon, rounds, _ in host.probe("balance", slot=1)["slots"] if weapon == launcher)
+
+    draw("BG1_RPG")
+    guest.wait(lambda: guest.probe()["can_predict"], "receive initial firing permission", 3)
+    before = launch_counts(host, guest)
+    guest.key("Mouse1", .22)
+    host.wait(lambda: launch_counts(host, guest)["rockets"] == before["rockets"] + 1, "fire the rocket", 3)
+    launcher = draw("BG1_GRL")
+    count = partner()["attempted"]
+    reports = host.probe("gunfire")["sounds"]
+    assert not host.probe("balance", slot=1)["ready"]
+    assert not guest.probe()["can_predict"]
+    with guest.holding("Mouse1"):
+        time.sleep(.12)
+        state = guest.probe()
+        assert not state["animation"] and state["rounds"] == 1 and not state["can_predict"], state
+    host.wait(lambda: host.probe("balance", slot=1)["ready"], "finish rocket recovery", 6)
+    guest.wait(lambda: guest.probe()["can_predict"], "release the guest trigger", 3)
+    assert loaded() == guest.probe()["rounds"] == 1
+    assert partner()["attempted"] == count and host.probe("gunfire")["sounds"] == reports
+    assert launch_counts(host, guest)["launcher"] == before["launcher"]
+    guest.key("Mouse1", .31)
+    host.wait(lambda: launch_counts(host, guest)["launcher"] == before["launcher"] + 1, "launch once", 3)
+    assert loaded() == guest.probe()["rounds"] == 0
+    assert partner()["attempted"] == count + 1 and host.probe("gunfire")["sounds"] == reports + 1
+    print("Both launchers fired once. The early trigger spent no round and produced no animation or sound.", flush=True)
+
+
 def voices(host, guest, squad):
     """Require a successful positional play on each weapon, including imported sound banks."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
@@ -967,6 +1013,7 @@ def voices(host, guest, squad):
                         and partner().get("held") == name and guest.probe()["animation"] == 0)
 
             guest.wait(equipped, f"finish raising {name}", 8)
+            host.wait(lambda: host.probe("balance", slot=1)["ready"], f"recover before firing {name}", 6)
             time.sleep(.45)
             before = guest.probe()["rounds"]
             prior = partner()

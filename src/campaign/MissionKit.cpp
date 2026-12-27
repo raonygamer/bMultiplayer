@@ -3,6 +3,7 @@
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Runner.hpp>
+#include <foundry/black/CombatFrames.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -50,9 +51,22 @@ namespace multiplayer::campaign
     bool Armory::Install(foundry::HookGroup& hooks, session::Session& network)
     {
         constexpr std::array Sites = { Respawn, Prepared, CheckBonus, CheckWeapon, ApplyBonus, ApplyWeapon, Primary };
-        if (!black::Loadout::SetDefault || !black::Loadout::Save || !black::WeaponInstance::SetRounds || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
+        if (!black::WeaponInstance::UpdateFire || !black::Loadout::SetDefault || !black::Loadout::Save || !black::WeaponInstance::SetRounds || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "mission supplies", Sites))
             return false;
+        // The two trigger bytes forwarded at USA 0x1F027A select the primary
+        // and alternate branches at 0x1EF3C8 and 0x1EF419. Let BLACK update
+        // timers, raising, aiming and reloads while the old weapon recovers.
+        hooks.HookFunction(black::WeaponInstance::UpdateFire, [&network](auto& original, GPointer<black::WeaponInstance> weapon, std::uint32_t primary, std::uint32_t alternate, auto... rest)
+        {
+            if ((primary || alternate) && network.GetRoom().Mode == Role::Guest && weapon && weapon->Owner &&
+                weapon->Owner->Type == black::Character::Player && !network.CanPredictFire(weapon->ID))
+            {
+                primary = 0;
+                alternate = 0;
+            }
+            original(weapon, primary, alternate, rest...);
+        });
         hooks.HookFunction(black::Loadout::Save, [this, &network](auto& original, GPointer<black::Loadout> loadout, std::uint32_t checkpoint)
         {
             original(loadout, checkpoint);
@@ -78,7 +92,7 @@ namespace multiplayer::campaign
                 return;
             // A checkpoint can be the first mission opened in this process. Ask
             // BLACK for the original issue, independent of the host's saved gear.
-            const auto start = *GPointer<GPointer<const void>>(cpu.GetRegister(Register::EBP) + 8);
+            const auto start = GPointer<const black::RespawnFrame>(cpu.GetRegister(Register::EBP))->Start;
             if (!world || !start)
                 return;
             const auto issue = foundry::GAllocator::Allocate<black::Loadout>();

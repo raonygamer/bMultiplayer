@@ -48,9 +48,8 @@ namespace multiplayer::campaign
 
     void Ammunition::SetOverride(std::optional<bool> rule) noexcept
     {
-        server.store(!rule ? RuleMode::Campaign : *rule ? RuleMode::On
-                                                        : RuleMode::Off,
-                     std::memory_order_relaxed);
+        const auto value = rule.value_or(false) ? RuleMode::On : RuleMode::Off;
+        server.store(rule ? value : RuleMode::Campaign, std::memory_order_relaxed);
     }
 
     RuleMode Ammunition::PlayerRule() const noexcept

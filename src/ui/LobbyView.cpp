@@ -221,20 +221,28 @@ namespace multiplayer::ui
             const bool active = panel.Selected == i + first;
             const bool editing = active && draft;
             auto& layout = tree.EditLayout(line.Box);
-            layout.Height = Length::Fixed(row.Field ? 66.f : visible > 5 ? 39.f
-                                                                         : 46.f);
+            const auto height = visible > 5 ? 39.f : 46.f;
+            layout.Height = Length::Fixed(row.Field ? 66.f : height);
             tree.Edit<Fill>(line.Box)->Tint = active ? Active : Panel;
             tree.Edit<Stack>(line.Box)->Direction = row.Field ? Stack::Axis::Vertical : Stack::Axis::Horizontal;
             auto& label = tree.EditLayout(line.Label);
             label.Height = row.Field ? Length::Fixed(23.f) : Length::Fill();
             label.Width = Length::Fill();
-            tree.EditLayout(line.Value).Width = row.Field ? Length::Fill() : row.Value.empty() ? Length::Fixed(0.f)
-                                                                                               : Length::Fraction(panel.CompactValues ? .36f : .55f);
+            auto& value = tree.EditLayout(line.Value);
+            if (row.Field)
+                value.Width = Length::Fill();
+            else if (row.Value.empty())
+                value.Width = Length::Fixed(0.f);
+            else
+                value.Width = Length::Fraction(panel.CompactValues ? .36f : .55f);
             tree.Edit<Text>(line.Value)->Size = row.Field ? EntrySize : Small;
             tree.Edit<Text>(line.Value)->Align.X = row.Field ? 0.f : 1.f;
-            set(line.Label, row.Label, !row.Enabled ? Secondary : active  ? Accent
-                                                              : row.Field ? Secondary
-                                                                          : Shaded);
+            auto tint = Secondary;
+            if (row.Enabled && active)
+                tint = Accent;
+            else if (row.Enabled && !row.Field)
+                tint = Shaded;
+            set(line.Label, row.Label, tint);
             set(line.Value, editing ? std::string(draft->Text()) : row.Value, row.Enabled ? Shaded : Secondary);
             if (editing)
             {
@@ -262,8 +270,8 @@ namespace multiplayer::ui
                 tree.EditLayout(line.Box).Height = panel.Roster ? Length::Fill() : Length::Fixed(42.f);
                 tree.EditLayout(line.Label).Width = Length::Fraction(panel.Roster ? .6f : .36f);
                 tree.Edit<Fill>(line.Box)->Tint = local ? Active : Panel;
-                set(line.Label, row.Label, local ? Accent : panel.Roster && row.Enabled ? Shaded
-                                                                                        : Secondary);
+                const auto tint = panel.Roster && row.Enabled ? Shaded : Secondary;
+                set(line.Label, row.Label, local ? Accent : tint);
                 set(line.Value, row.Value, panel.Roster ? Secondary : Shaded);
             }
         }
@@ -271,10 +279,12 @@ namespace multiplayer::ui
         tree.Edit<ButtonGlyph>(tree.Find(prompts[1], "glyph"))->Button = draft ? 12 : 0;
         set(tree.Find(prompts[0], "label"), draft ? "CANCEL" : "BACK", Shaded);
         tree.EditTransform(prompts[1]).Visible = !panel.CompactValues || panel.Rows[0].Enabled;
-        set(tree.Find(prompts[1], "label"), panel.CompactValues ? "CHANGE" : draft  ? "APPLY"
-                                                                         : editable ? "EDIT"
-                                                                                    : "SELECT",
-            Shaded);
+        const char* action = editable ? "EDIT" : "SELECT";
+        if (panel.CompactValues)
+            action = "CHANGE";
+        else if (draft)
+            action = "APPLY";
+        set(tree.Find(prompts[1], "label"), action, Shaded);
         changed = true;
     }
 

@@ -46,6 +46,13 @@ namespace multiplayer::session
         return &state;
     }
 
+    bool Session::CanPredictFire(unsigned weapon) const noexcept
+    {
+        const auto* state = EquipmentForLoad();
+        return state && state->Attempt == attempt && weapon < Equipment::WeaponCount &&
+               state->Selected == weapon + 1 && !(state->Flags & Equipment::Recovering);
+    }
+
     const Equipment* Session::EquipmentForPlay() const noexcept
     {
         const auto* state = EquipmentForLoad();

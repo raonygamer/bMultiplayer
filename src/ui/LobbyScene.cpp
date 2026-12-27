@@ -443,14 +443,14 @@ namespace multiplayer::ui
         panel.Title = "SERVER RULES";
         panel.Status = host ? "HOST" : "VIEW ONLY";
         panel.CompactValues = true;
+        const auto partial = value.Exclusive ? "CUSTOM" : "OFF";
         const std::array<LobbyRow, FirstPickup> main = { { { "INFINITE AMMO", Modes[static_cast<unsigned>(value.Infinite)] },
                                                            { "M16A2", Modes[static_cast<unsigned>(value.M16A2)] },
                                                            { "ENEMY DAMAGE", Multiplier(value.EnemyDamage) },
                                                            { "ENEMY HEALTH", Multiplier(value.EnemyHealth) },
                                                            { "ENEMY WAVES", Multiplier(value.EnemyCount) },
                                                            { "FRIENDLY FIRE", value.FriendlyFire ? "ON" : "OFF" },
-                                                           { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : value.Exclusive ? "CUSTOM"
-                                                                                                                                               : "OFF" } } };
+                                                           { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : partial } } };
         for (std::size_t i = 0; i < panel.Count; ++i)
         {
             const auto index = panel.First + i;
@@ -469,9 +469,8 @@ namespace multiplayer::ui
                 row.Value = "...";
         }
         panel.Details = {};
-        panel.Details[0] = { "APPLIES", selected == 1 ? "NEXT LOAD" : selected == 3 ? "NEW SPAWNS"
-                                                                  : selected == 4   ? "NEXT WAVE"
-                                                                                    : "NOW" };
+        constexpr std::array Timing = { "NOW", "NEXT LOAD", "NOW", "NEW SPAWNS", "NEXT WAVE" };
+        panel.Details[0] = { "APPLIES", selected < Timing.size() ? Timing[selected] : "NOW" };
         panel.Details[1] = { "CHANGES", "HOST ONLY" };
         if (rules)
         {
@@ -506,8 +505,8 @@ namespace multiplayer::ui
         }
         else if (selected < 5)
         {
-            auto& scale = selected == 2 ? next.EnemyDamage : selected == 3 ? next.EnemyHealth
-                                                                           : next.EnemyCount;
+            const std::array scales = { &next.EnemyDamage, &next.EnemyHealth, &next.EnemyCount };
+            auto& scale = *scales[selected - 2];
             const auto maximum = selected == 4 ? ServerRules::PopulationLimit : ServerRules::Maximum;
             scale = static_cast<std::uint8_t>(1 + Adjacent(scale - 1, maximum, direction));
         }

@@ -62,10 +62,10 @@ namespace multiplayer::campaign
 
     bool WorldItems::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array sites = { Contact, FirstAid, StoreKit, KitReturn, RefuseKit, Skip };
+        constexpr std::array Sites = { Contact, FirstAid, StoreKit, KitReturn, RefuseKit, Skip };
         if (!black::Inventory::BeginTake || !black::Inventory::Limits || !black::Inventory::AddAmmo || !PickupManager::DropWeapon ||
             !PickupManager::Remove || !PickupManager::Spawn || !PickupManager::Current ||
-            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", sites))
+            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", Sites))
             return false;
         hooks.HookInstruction(Contact.Address, [this](bjit::hook::InstructionContext& cpu)
         {

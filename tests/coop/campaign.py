@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection, missed_intel
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, voices
+from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, switch_recovery, voices
 from dedicated import capacity, console, correction, dedicated, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
 from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, throwing
@@ -154,9 +154,9 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
+        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
@@ -190,8 +190,8 @@ def main():
             if args.scenario == "dedicated-patrol":
                 patrol(party)
                 return
-            if args.scenario == "dedicated-rotation":
-                rotation(party)
+            if args.scenario in ("dedicated-rotation", "dedicated-finale"):
+                rotation(party, args.scenario == "dedicated-finale")
                 return
             if args.scenario in ("dedicated-capacity", "public-capacity"):
                 capacity(party, args.scenario == "public-capacity")
@@ -250,7 +250,9 @@ def main():
             if args.scenario == "lobby":
                 lobby(party)
                 return
-            modes = {"waves": {"enemy_count": 2}, "shared-pickups": {"exclusive_pickups": False}}
+            # The guest fights every wave at melee distance. Keep hostile AI live and use the
+            # server damage rule since client-side invulnerability cannot protect a guest.
+            modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False}}
             host = party.add("Host", host=True, rules=modes.get(args.scenario))
             if args.scenario == "squad-story":
                 squad_story(party, host, ready)
@@ -367,7 +369,9 @@ def main():
             elif args.scenario in ("story", "waves"):
                 ready(host, guest)
                 if args.scenario == "waves":
-                    assert host.probe("rules")["enemy_count"] == guest.probe("rules")["enemy_count"] == 2
+                    for client in (host, guest):
+                        rules = client.probe("rules")
+                        assert rules["enemy_count"] == 2 and rules["enemy_damage"] == .25, rules
                 story(host, guest, level)
             elif args.scenario == "travel":
                 ready(host, guest)
@@ -388,6 +392,9 @@ def main():
             elif args.scenario == "pause-join":
                 ready(host, guest)
                 paused_join(party, host, guest)
+            elif args.scenario == "switch-recovery":
+                ready(host, guest)
+                switch_recovery(host, guest)
             elif args.scenario == "suppressors":
                 ready(host, guest)
                 suppressors(host, guest)

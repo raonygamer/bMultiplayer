@@ -22,15 +22,6 @@ namespace multiplayer::tests
 
     namespace
     {
-        /// 0x1C31C8 appends one Vector4 per hostile, stopping at five.
-        struct ThreatList
-        {
-            std::array<Vector4, 5> Points; ///< Character positions displaced to chest height.
-            std::uint32_t Count;           ///< Number of results written.
-        };
-
-        static_assert(offsetof(ThreatList, Count) == 0x50);
-
         /// Input sphere and list passed through the title mapping on a 16-byte boundary.
         struct Search
         {
@@ -91,7 +82,7 @@ namespace multiplayer::tests
     JSON Scenario::Threats(std::uint64_t id)
     {
         const auto* pool = CharacterPool::Get();
-        if (!pool || !id)
+        if (!pool || !id || !ThreatList::Nearest || !ThreatList::Gather)
             return {};
         for (auto actor : pool->Active())
         {
@@ -104,11 +95,9 @@ namespace multiplayer::tests
             *scratch = {};
             scratch->Sphere = actor->Position;
             scratch->Sphere[3] = .5f;
-            const GFunction<GPointer<Character>(InRegister<bjit::guest::Register::ECX, GPointer<Vector4>>)> nearest(foundry::GAddress{ 0x001C2F30 });
-            const GFunction<void(InRegister<bjit::guest::Register::EDX, GPointer<ThreatList>>, GPointer<Vector4>)> gather(foundry::GAddress{ 0x001C30D0 });
             const auto position = GPointer<Vector4>::Of(&scratch->Sphere);
-            const auto enemy = nearest(position);
-            gather(GPointer<ThreatList>::Of(&scratch->Nearby), position);
+            const auto enemy = ThreatList::Nearest(position);
+            ThreatList::Gather(GPointer<ThreatList>::Of(&scratch->Nearby), position);
             const auto result = scratch->Nearby;
             foundry::GAllocator::Free(block);
             return { { "nearest", enemy ? enemy->Object.ID() : 0 }, { "points", std::span(result.Points).first(std::min<std::size_t>(result.Count, result.Points.size())) } };

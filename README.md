@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. B
 
 ## Running
 
-Build this branch with bFoundry 1.4.14 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.15 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -147,7 +147,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
 | `campaign-link` | Host on a custom port. Route the guest through loopback with 9% packet loss, duplicates, reordering and 12–79 ms of one-way delay for all eight missions and saves. |
 | `story` | Finish one mission. Treneska runs its three defence waves. Spetriniv starts the final objective in the adjoining unit and goes through the ending movie and credits. |
-| `waves` | Defend Treneska at 2×. Match both appearances of all twenty attackers on the host and guest, then finish the mission. |
+| `waves` | Defend Treneska with 2× waves and 0.25× incoming damage. Match both appearances of all twenty attackers on the host and guest, then finish the mission. |
 | `travel` | Cross the native streaming doors with alternating leaders. Check both resident units at the finale. |
 | `street`, `finish` | Let the guest or host reach Veblensk’s exit through nine areas while the other stays at spawn. Check for duplicate credit during the fade. |
 | `black-ops` | Split all eight Veblensk secondary objectives and finish on Black Ops. |
@@ -162,6 +162,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
+| `dedicated-finale` | Finish Spetriniv on an invite server. Verify automatic rotation stops, the guest saves and retains operator control, and a console start works. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
@@ -206,6 +207,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
+| `switch-recovery` | Switch from the RPG to the grenade launcher during recoil. An early press must leave the magazine, sound and animation alone. The next legal press fires once. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |
 | `magazines` | Compare six guest reloads against the dedicated server, including individual shells and both launcher actions. |
 | `shared-pickups` | Collect mission and loose packs after the host has taken them, join late and verify a donation has one recipient. |

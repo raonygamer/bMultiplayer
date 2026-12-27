@@ -16,6 +16,7 @@ namespace multiplayer::protocol
         static constexpr std::uint8_t Restored = 2;                       ///< Use this participant's checkpoint at spawn.
         static constexpr std::uint8_t Confirmed = 4;                      ///< Press includes zero on wrap.
         static constexpr std::uint8_t Saved = 8;                          ///< Checkpoint issue, kept apart from live corrections.
+        static constexpr std::uint8_t Recovering = 16;                    ///< The previous weapon still owns the firing interval after a switch.
         std::uint32_t Attempt = 0;                                        ///< Session-unique server attempt.
         std::uint32_t Press = 0;                                          ///< Last resolved control serial.
         std::uint32_t Weapons = 0;                                        ///< Issued definitions.
@@ -38,7 +39,8 @@ namespace multiplayer::protocol
         {
             if (!Attempt || ((Flags & Saved) && Flags != Saved) || ((Weapons | Owned) & ~Catalog) || (Fitted & ~(Weapons & Owned)) ||
                 Selected > WeaponCount || (Selected && !(Weapons & (1u << (Selected - 1)))) ||
-                Packs > 3 || (Flags & ~(Reloading | Restored | Confirmed | Saved)) || (Press && !(Flags & Confirmed)))
+                Packs > 3 || ((Flags & Recovering) && !Selected) ||
+                (Flags & ~(Reloading | Restored | Confirmed | Saved | Recovering)) || (Press && !(Flags & Confirmed)))
                 return false;
             for (unsigned i = 0; i < WeaponCount; ++i)
                 if (!(Weapons & (1u << i)) && (Loaded[i] || Alternate[i]))

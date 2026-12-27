@@ -10,6 +10,7 @@
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
+#include <foundry/black/CombatFrames.hpp>
 #include <foundry/black/UnitProp.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/game/CodeSearch.hpp>
@@ -153,8 +154,8 @@ namespace multiplayer::campaign
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
             !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact || !Character::PlayerImpact)
             return false;
-        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalDrop, GroundContact, FatalImpact, ImpactPower, ImpactEnd };
-        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign damage", sites))
+        constexpr std::array Sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalDrop, GroundContact, FatalImpact, ImpactPower, ImpactEnd };
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign damage", Sites))
             return false;
         hooks.HookInstruction(StrikeTeam.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -172,7 +173,7 @@ namespace multiplayer::campaign
             const auto slot = PartnerSlot(victim->Object.Key);
             if (!player && slot == Unassigned)
                 return;
-            const auto attacker = *GPointer<GPointer<const Character>>(cpu.GetRegister(Register::EBP) + 0x14);
+            const auto attacker = GPointer<const StrikeFrame>(cpu.GetRegister(Register::EBP))->Attacker;
             const bool hostile = attacker && Actors::IsEnemy(*attacker);
             auto& power = cpu.GetXMM(0).F32[0];
             if (hostile)

@@ -4,6 +4,7 @@
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
+#include <foundry/black/CombatFrames.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
@@ -76,18 +77,13 @@ namespace multiplayer::campaign
                 return;
             if (auto* partner = actors.Partner(source))
             {
-                constexpr std::uint32_t IgnoreArgument = 8;
-                const auto stack = cpu.GetRegister(Register::ESP);
-                auto ignored = GPointer<GPointer<Character>>(stack + IgnoreArgument);
+                const GPointer<BulletTraceArguments> ray(cpu.GetRegister(Register::ESP));
                 // On an unattended server the local body follows the first guest.
                 // Including it in the ray absorbs shots before they reach the actual victim.
                 if (actors.FriendlyFire() && !network.GetRoom().IsDedicatedServer())
-                {
-                    constexpr unsigned PlayerMask = 8; // Player intersection at 0x1CDED0.
-                    *GPointer<std::uint32_t>(stack + 4) |= PlayerMask;
-                }
-                if (!*ignored)
-                    *ignored = GPointer<Character>::Of(partner);
+                    ray->Mask |= BulletTraceArguments::Player;
+                if (!ray->Ignore)
+                    ray->Ignore = GPointer<Character>::Of(partner);
             }
         });
         hooks.HookInstruction(CheckTeam.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -109,7 +105,7 @@ namespace multiplayer::campaign
             if (auto* partner = actors.Partner(source))
             {
                 // Friendly fire bypasses the native squad exclusion only for the current bullet.
-                auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
+                auto hit = &GPointer<PlayerHitFrame>(cpu.GetRegister(Register::EBP))->Hit;
                 hit->Shooter = GPointer<Character>::Of(partner);
                 cpu.GetRegister(Register::ESI) = hit->Shooter.GetAddress();
                 cpu.ContinueAt(ApplyHit.Address);
@@ -117,7 +113,7 @@ namespace multiplayer::campaign
         });
         hooks.HookInstruction(ApplyHit.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            const auto hit = GPointer<BulletHit>(cpu.GetRegister(Register::EBP) + 8);
+            const auto hit = &GPointer<PlayerHitFrame>(cpu.GetRegister(Register::EBP))->Hit;
             if (actors.IsFollowing() && (source != Unassigned || (hit->Shooter && Actors::IsEnemy(*hit->Shooter))))
             {
                 // Retain the native reaction. The server delivers the health change once.

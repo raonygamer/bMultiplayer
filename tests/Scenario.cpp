@@ -18,6 +18,7 @@
 #include <foundry/black/AI.hpp>
 #include <foundry/black/AreaTrigger.hpp>
 #include <foundry/black/Collision.hpp>
+#include <foundry/black/CombatFrames.hpp>
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
@@ -701,6 +702,7 @@ namespace multiplayer::tests
         result["health_packs"] = body.HealthPacks;
         if (auto weapon = body.Carried.Weapon; weapon && weapon->Primary)
         {
+            result["can_predict"] = service.CanPredictFire(weapon->ID);
             result["weapon_state"] = weapon->State;
             result["rounds"] = weapon->Primary->Rounds;
         }
@@ -917,11 +919,10 @@ namespace multiplayer::tests
             hooks.HookInstruction(Played[0].Address, [this](bjit::hook::InstructionContext& cpu)
             {
                 using bjit::guest::Register;
-                const auto stack = cpu.GetRegister(Register::ESP);
-                const auto sound = bjit::guest::Load<std::uint32_t>(stack);
-                auto& calls = playback[sound];
+                const GPointer<const WeaponPlaybackFrame> frame(cpu.GetRegister(Register::ESP));
+                auto& calls = playback[frame->Voice.GetAddress()];
                 ++calls.Attempts;
-                const GPointer<const PlayRequest> request(stack + 0x20);
+                const auto* request = &frame->Request;
                 calls.Gain = request->Gain;
                 if ((cpu.GetRegister(Register::EAX) & 255u) && request->Sample && request->Sample->Data && request->Gain > 0.f)
                 {

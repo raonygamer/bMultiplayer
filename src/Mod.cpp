@@ -85,8 +85,9 @@ namespace multiplayer
                     {
                         const auto toggle = [&](const char* key)
                         {
-                            return !options.contains(key) ? RuleMode::Campaign : options.at(key).get<bool>() ? RuleMode::On
-                                                                                                             : RuleMode::Off;
+                            if (!options.contains(key))
+                                return RuleMode::Campaign;
+                            return options.at(key).get<bool>() ? RuleMode::On : RuleMode::Off;
                         };
                         const auto multiplier = [&](const char* key, unsigned upper)
                         {
@@ -267,14 +268,14 @@ namespace multiplayer
 
         private:
             std::unique_ptr<foundry::I18n::Source> texts; ///< Owned until all lobby and input callbacks are gone.
+            session::Validation validation;               ///< Tracks changes since the last admission.
+            std::filesystem::path configuration;          ///< Consumed after the loader finishes startup.
 
         public:
             campaign::Pause Pause;                                                           ///< Host simulation lock and guest menus.
             campaign::RoomSettings Settings;                                                 ///< Rules elected by the host.
             campaign::Ammunition Reserves;                                                   ///< Shared reserve and HUD decisions.
             campaign::Progression Missions;                                                  ///< Guest mission transitions.
-            session::Validation validation;                                                  ///< Tracks changes since the last admission.
-            std::filesystem::path configuration;                                             ///< Consumed only after the loader has finished startup.
             session::Session Network;                                                        ///< Shared service.
             campaign::Actors Characters{ Network, Settings };                                ///< Native partner and AI controllers.
             campaign::Armory Supplies{ Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.

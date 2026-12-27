@@ -139,12 +139,13 @@ namespace multiplayer::campaign
         /// references while connected and never supply another player's loadout.
         struct InventoryRecord
         {
-            std::uint32_t Owner = 0;        ///< First admission for this record.
-            Equipment Held;                 ///< Exact live weapon and ammunition balances.
-            std::optional<Equipment> Saved; ///< This player's own checkpoint.
-            FireCadence Clock;              ///< Firing delays survive link loss.
-            Reload Loading;                 ///< Pending magazine or shell insertion.
-            bool Restored = false;          ///< Apply the personal issue if the guest has to load the map again.
+            std::uint32_t Owner = 0;                        ///< First admission for this record.
+            Equipment Held;                                 ///< Exact live weapon and ammunition balances.
+            std::optional<Equipment> Saved;                 ///< This player's own checkpoint.
+            std::uint8_t LastUsed = Inventory::WeaponCount; ///< Weapon that started the current recovery, independent of selection.
+            FireCadence Clock;                              ///< Firing delays survive link loss.
+            Reload Loading;                                 ///< Pending magazine or shell insertion.
+            bool Restored = false;                          ///< Apply the personal issue if the guest has to load the map again.
         };
 
         std::array<InventoryRecord, Member::Limit> inventory = {}; ///< Stable storage for a mission.

@@ -248,6 +248,7 @@ namespace multiplayer::campaign
         default:
             return false;
         }
+        active[slot]->LastUsed = static_cast<std::uint8_t>(weapon);
         active[slot]->Clock = next;
         return true;
     }

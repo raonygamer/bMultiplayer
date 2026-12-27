@@ -1475,11 +1475,19 @@ namespace
         REQUIRE(!valid());
         kit.Attempt = 5;
         REQUIRE(valid());
+        kit.Flags = Equipment::Recovering;
+        REQUIRE(!valid());
+        kit.Flags = 0;
         for (unsigned i = 0; i < 32; ++i)
         {
             kit.Weapons = 1u << i;
             kit.Selected = i + 1;
             REQUIRE(valid() == (i < Equipment::WeaponCount));
+            kit.Flags = Equipment::Recovering;
+            REQUIRE(valid() == (i < Equipment::WeaponCount));
+            kit.Flags |= Equipment::Saved;
+            REQUIRE(!valid());
+            kit.Flags = 0;
             kit.Fitted = kit.Weapons;
             REQUIRE(!valid());
             kit.Owned = kit.Fitted;
@@ -1630,6 +1638,7 @@ namespace
         REQUIRE(server.TakeItem(1, input));
         REQUIRE(input.Ticket == 31 && !input.Key && input.Verb == ItemAction::Cancel);
         REQUIRE(!server.TakeItem(1, input));
+        REQUIRE(!client.CanPredictFire(0) && !server.CanPredictFire(0));
         Equipment issue;
         issue.Weapons = issue.Selected = 1;
         issue.Loaded[0] = 12;
@@ -1642,6 +1651,17 @@ namespace
         REQUIRE(client.EquipmentForLoad() && client.EquipmentForLoad(true));
         REQUIRE(!server.EquipmentForLoad());
         REQUIRE(client.EquipmentForPlay() && client.EquipmentForPlay()->Loaded[0] == 12);
+        REQUIRE(client.CanPredictFire(0) && !client.CanPredictFire(1) && !client.CanPredictFire(UINT32_MAX));
+        issue.Flags = Equipment::Recovering;
+        REQUIRE(server.PublishEquipment(1, issue));
+        advance(2);
+        REQUIRE(!client.CanPredictFire(0));
+        REQUIRE(client.EquipmentForPlay() && client.EquipmentForPlay()->Loaded[0] == 12);
+        REQUIRE(client.EquipmentForLoad(true)->Flags == Equipment::Saved);
+        issue.Flags = 0;
+        REQUIRE(server.PublishEquipment(1, issue));
+        advance(2);
+        REQUIRE(client.CanPredictFire(0));
         REQUIRE(client.RequestAction(Action::Fire, 1));
         REQUIRE(!client.EquipmentForPlay());
         REQUIRE(client.RequestAction(Action::Fire, 1));
@@ -1730,6 +1750,7 @@ namespace
         remote = Pose();
         advance(10);
         REQUIRE(!server.GetPlacement(1) && !server.GetControls(1));
+        REQUIRE(!client.CanPredictFire(0));
         REQUIRE(server.GetPlayer(1)->Joining == 2 && server.GetPlayer(1)->Feet == Vector{});
         REQUIRE(!client.TakeCorrection());
         remote.Unit = 2;
@@ -1884,19 +1905,19 @@ namespace
             REQUIRE(actors == multiple);
             REQUIRE(rate.Take(multiple, true) >= 1);
         }
-        constexpr auto extra = campaign::ReinforcementKey({ 88, 17 }, 42);
-        REQUIRE(campaign::IsReinforcement(extra) && !IsPartner(extra));
+        constexpr auto Extra = campaign::ReinforcementKey({ 88, 17 }, 42);
+        REQUIRE(campaign::IsReinforcement(Extra) && !IsPartner(Extra));
         REQUIRE(!campaign::IsReinforcement(PartnerKey(0)));
-        REQUIRE(campaign::ReinforcementKey({ 88, 17 }, 43) != extra);
-        REQUIRE(campaign::ReinforcementKey({ 89, 17 }, 42) != extra);
+        REQUIRE(campaign::ReinforcementKey({ 88, 17 }, 43) != Extra);
+        REQUIRE(campaign::ReinforcementKey({ 89, 17 }, 42) != Extra);
         campaign::RoomSettings authority, follower;
         ServerRules settings{ RuleMode::Off, ServerRules::Weapons | ServerRules::Health, RuleMode::On };
         REQUIRE(!settings.IsExclusive(1) && settings.IsExclusive(2) && settings.IsExclusive(0) && !settings.IsExclusive(3) && !settings.IsExclusive(4));
         REQUIRE(!ServerRules::Decode({}));
-        constexpr std::array<std::uint8_t, 4> previous = { 1, 1, ServerRules::Weapons | ServerRules::Health, 2 };
-        REQUIRE(ServerRules::Decode(previous) == settings);
+        constexpr std::array<std::uint8_t, 4> Previous = { 1, 1, ServerRules::Weapons | ServerRules::Health, 2 };
+        REQUIRE(ServerRules::Decode(Previous) == settings);
         REQUIRE(authority.Set(host->Campaign, settings));
-        REQUIRE(std::ranges::equal(host->Campaign.GetValue(ServerRules::Channel), previous));
+        REQUIRE(std::ranges::equal(host->Campaign.GetValue(ServerRules::Channel), Previous));
         REQUIRE(!settings.FriendlyFire && ServerRules::Scale(settings.EnemyDamage) == 1.f);
         settings.EnemyDamage = 3;
         settings.EnemyHealth = 11;

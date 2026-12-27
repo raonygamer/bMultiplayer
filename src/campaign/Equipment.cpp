@@ -83,6 +83,10 @@ namespace multiplayer::campaign
                 auto record = owner->Held.Report();
                 if (owner->Restored)
                     record.Flags |= protocol::Equipment::Restored;
+                // BLACK keeps its wait on each weapon. The server keeps a shared
+                // clock so a switch cannot bypass a shot already in progress.
+                if (record.Selected && owner->LastUsed != owner->Held.Equipped && !owner->Clock.Ready(owner->Owner, time))
+                    record.Flags |= protocol::Equipment::Recovering;
                 if (owner->Loading.Active())
                     record.Flags |= protocol::Equipment::Reloading;
                 network.PublishEquipment(i, record);

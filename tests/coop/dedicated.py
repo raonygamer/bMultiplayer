@@ -231,14 +231,21 @@ def console(party):
     print("Manual launch, empty-world clock freeze, reconnect and operator revocation passed", flush=True)
 
 
-def rotation(party):
+def rotation(party, finale=False):
     """Finish a mission and save on the guest while the server has no human at the results screen."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 0, "difficulty": 0})
+    settings = {"role": "dedicated", "start_mode": "automatic", "level": 8 if finale else 0, "difficulty": 0}
+    if finale:
+        settings["access"] = "invite"
+    server = party.add("Server", host=True, rules=settings)
     server.logged("multiplayer: dedicated 127.")
-    guest = party.add("Human")
+    guest = party.add("Human", rules={"invite": server.invitation()} if finale else None)
     guest.join()
-    guest.wait(lambda: guest.probe().get("control"), "play the first mission", 35)
+    guest.wait(lambda: guest.probe().get("control"), "play the scheduled mission", 35)
     server.wait(lambda: body(server, 1) == 1, "create the guest actor", 8)
+    assert guest.probe()["level"] == settings["level"]
+    if finale:
+        server.command("op 1")
+        guest.wait(lambda: guest.probe("lobby")["operator"], "grant operator")
     storage = guest.root / "storage"
     before = {p: p.stat().st_mtime_ns for p in storage.rglob("Profile")}
     server.probe("victory")
@@ -246,14 +253,25 @@ def rotation(party):
     skip_ending(guest)
     time.sleep(2)
     save(guest)
+    if finale:
+        server.wait(lambda: not server.call("mission").get("mission"), "return to the dedicated lobby", 30)
+        guest.wait(lambda: guest.call("pages").get("current", "").lower().startswith("blacktitlemenu"),
+                   "reopen the room after the credits", 40)
+        time.sleep(4)
+        assert server.lines().count("multiplayer: dedicated mission ") == 1
+        assert not server.call("mission").get("mission")
+        lobby = guest.probe("lobby")
+        assert lobby["operator"] and lobby["members"] == 2
+        server.command("start 0 0")
     server.wait(lambda: server.lines().count("multiplayer: dedicated mission") == 2,
-                "restart from results without local input", 30)
+                "start the next scheduled mission", 30)
     guest.wait(lambda: guest.lines().count("multiplayer: restored ") == 2 and guest.probe().get("control"),
                "follow the next load after saving", 40)
-    assert guest.probe()["level"] == 1 and not guest.probe("objectives")["counts"][0]
+    assert guest.probe()["level"] == (0 if finale else 1) and not guest.probe("objectives")["counts"][0]
     assert server.probe()["members"] == guest.probe()["members"] == 2
     assert any(p.stat().st_size and p.stat().st_mtime_ns > before.get(p, 0) for p in storage.rglob("Profile"))
-    print(f"Guest saved {totals} and joined the next mission without server input", flush=True)
+    destination = "an explicit restart after the finale" if finale else "automatic rotation"
+    print(f"Guest saved {totals} and followed {destination}", flush=True)
 
 
 def patrol(party):

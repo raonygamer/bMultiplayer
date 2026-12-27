@@ -97,8 +97,8 @@ namespace multiplayer
         /// @return Whether the server must choose a single recipient.
         constexpr bool IsExclusive(unsigned kind) const noexcept
         {
-            constexpr std::array<std::uint8_t, 5> categories = { Health, Ammo, Weapons, 0, Attachments };
-            return kind < categories.size() && (Exclusive & categories[kind]);
+            constexpr std::array<std::uint8_t, 5> Categories = { Health, Ammo, Weapons, 0, Attachments };
+            return kind < Categories.size() && (Exclusive & Categories[kind]);
         }
     };
 }

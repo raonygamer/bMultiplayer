@@ -145,6 +145,9 @@ namespace multiplayer::session
         const protocol::Equipment* EquipmentForLoad(bool checkpoint = false) const noexcept;
         /// @return Owner-only correction after the last outstanding weapon request.
         const protocol::Equipment* EquipmentForPlay() const noexcept;
+        /// @param weapon Zero-based definition held by the local guest.
+        /// @return Whether the server has selected this weapon and released any previous weapon's recovery.
+        bool CanPredictFire(unsigned weapon) const noexcept;
 
         /// @copydoc API::RequestItem
         bool RequestItem(protocol::ItemInput input) override;

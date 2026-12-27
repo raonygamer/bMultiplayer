@@ -33,9 +33,9 @@ namespace multiplayer::campaign
 
     bool Injuries::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array sites = { SquadTarget, ShooterType };
+        constexpr std::array Sites = { SquadTarget, ShooterType };
         if (!Character::TakeDamage || !Character::UseHealthPack || !LookController::Message ||
-            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad live fire", sites))
+            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad live fire", Sites))
             return false;
         hooks.HookInstruction(SquadTarget.Address, [this](bjit::hook::InstructionContext& cpu)
         {
