@@ -1,6 +1,6 @@
 # bMultiplayer
 
-Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. One campaign server admits up to seven guests.
+Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. Both hosting modes support eight human players.
 
 ## Running
 
@@ -47,7 +47,7 @@ Give the server process its own storage and mods data directory. Set `mods/data/
 {"role":"dedicated","address":"127.0.0.1","port":45410,"name":"Squad","level":3,"difficulty":1}
 ```
 
-For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own storage. The server needs no display or GPU. It can start with empty storage. Running without `--headless` keeps a local view for observation. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
+For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own storage. The server needs no display or GPU. It can start with empty storage. Running without `--headless` keeps a local view for observation. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through eight. On a player-hosted game the host uses seat zero and guests use seats one through seven.
 
 Type `players` on the server console for seat numbers, then `op 1` to delegate mission control to the current occupant of seat 1. **SERVER CONTROL** appears in that player's lobby and pause menu. Use `deop 1` to revoke the grant. Leaving the session also revokes it. Only the local console can grant or revoke access. Use `status` for the current selection and `help` for commands.
 
@@ -71,7 +71,7 @@ A guest on the title menu follows the host into the active level. The regular ca
 
 The host runs AI. A guest holds its last enemy positions if the host pauses or character updates stall for 250 ms. It only resumes local AI after losing authority for that mission area. Enemy updates carry the streaming unit and both players’ load numbers so a late packet cannot bring back enemies from the last checkpoint attempt. Guests drive corresponding native actors from 30 Hz snapshots by script key. While connected, guests defer local spawns to the host and use loaded mission definitions to fill missing actors. Disconnecting restores local AI and spawning.
 
-Each game reserves seven additional controllers, behaviours and collision registrations for the other players. All sixteen mission AI slots remain available. BLACK still constructs the characters, registers them with the solver and processes their collisions. Leaving the room returns the original living list. On a build without the required sites, partners borrow spare slots and give them back to mission spawns. Squad bodies are excluded from enemy searches even in missions with only hostile models.
+Each game reserves eight additional controllers, behaviours and collision registrations for the other players. All sixteen mission AI slots remain available. BLACK still constructs the characters, registers them with the solver and processes their collisions. Leaving the room returns the original living list. On a build without the required sites, partners borrow spare slots and give them back to mission spawns. Squad bodies are excluded from enemy searches even in missions with only hostile models.
 
 Partners send their camera and first-person wrist poses. Each machine places the hands on the world weapon and solves the soldier’s elbows locally. The leg animation keeps its strafe direction while the gun follows the sights. Enemy and squad actions use first-person firing and reload tracks read from the local disc. A missing track keeps the native animation. Hit reactions, melee and grenade throws stay under BLACK’s control.
 
@@ -127,6 +127,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
+| `dedicated-capacity` | Admit eight humans, verify eight independent server colliders and replace the last player without transferring privileges. |
 | `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
@@ -183,7 +184,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 
 ## Campaign networking
 
-Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
+Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Keep at least 16 bits for this mask. Seat eight uses bit 8. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
 The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guest poses and arm samples go to the server once per tick. The server distributes accepted samples without private acknowledgements. It checks shots against the shooter, equipped weapon, mission, unit, pellet count and firing interval before replay and distribution. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 

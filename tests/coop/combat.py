@@ -290,7 +290,7 @@ def pressure(host, guest):
     """Treneska starts with no patrol in sight. Both partners borrow hostile models."""
     for client in (host, guest):
         def partner():
-            return next((a for a in client.probe("actors")["actors"] if a["partner"] < 8), None)
+            return next((a for a in client.probe("actors")["actors"] if a["partner"] <= 8), None)
 
         body = client.wait(partner, "create the stand-in", 5)
         assert body["type"] >= 36

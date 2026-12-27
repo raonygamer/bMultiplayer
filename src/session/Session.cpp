@@ -140,7 +140,7 @@ namespace multiplayer::session
         value->ID = channel;
         value->Size = data.size();
         std::copy(data.begin(), data.end(), value->Data.begin());
-        value->Pending = room.Members & 0xFE;
+        value->Pending = room.Guests();
         return true;
     }
 
@@ -179,15 +179,18 @@ namespace multiplayer::session
     {
         if (header.Type == Kind::Roster)
         {
-            if ((rosterSerial && !IsNewer(header.Sequence, rosterSerial)) || !(body[32] & (1 << room.Local)) ||
+            if ((rosterSerial && !IsNewer(header.Sequence, rosterSerial)) || room.Local >= room.RouteLimit() ||
                 Read<std::uint32_t>(body, room.Local * 4) != incarnation || Read<std::uint32_t>(body, 0) != peers[0].ID)
                 return;
-            if (bool(body[32] & 1) == room.Dedicated)
-                return;
-            rosterSerial = header.Sequence;
+            // The server identity is always present. Dedicated status determines whether it plays.
+            const auto ids = Read<std::array<std::uint32_t, Capacity>>(body, 0);
             for (std::uint8_t i = 1; i < Capacity; ++i)
+                if (ids[i] && (i >= room.RouteLimit() || std::find(ids.begin(), ids.begin() + i, ids[i]) != ids.begin() + i))
+                    return;
+            rosterSerial = header.Sequence;
+            for (std::uint8_t i = 1; i < room.RouteLimit(); ++i)
             {
-                const auto id = body[32] & (1 << i) ? Read<std::uint32_t>(body, 4 * i) : 0;
+                const auto id = ids[i];
                 if (id == peers[i].ID)
                     continue;
                 contextDirty = true;

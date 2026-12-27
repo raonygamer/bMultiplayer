@@ -110,7 +110,7 @@ namespace multiplayer::session
             listing.Server = incarnation;
             listing.Image = installation.Image;
             listing.Title = nickname.data();
-            listing.Full = (room.Members & 0xFE) == 0xFE;
+            listing.Full = room.Members == room.Playable();
             if (!registration.Advertise(&listing))
                 contextDirty = true;
         }
@@ -163,7 +163,7 @@ namespace multiplayer::session
             if (peers[slot].Link && peers[slot].Link->GetID() == link.GetID())
             {
                 Clear(slot);
-                rosterPending = room.Members & 0xFE;
+                rosterPending = room.Guests();
                 contextDirty = true;
                 break;
             }
@@ -192,7 +192,7 @@ namespace multiplayer::session
         Assignment assignment;
         assignment.Server = incarnation;
         assignment.Dedicated = room.Dedicated;
-        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+        for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
         {
             if (peers[slot].ID)
                 continue;
@@ -209,7 +209,7 @@ namespace multiplayer::session
             peers[slot].Heard = now;
             peers[slot].Notify = room.Dedicated;
             room.Members |= 1 << slot;
-            rosterPending = room.Members & 0xFE;
+            rosterPending = room.Guests();
             for (auto& value : values)
                 value.Pending |= 1 << slot;
             contextDirty = true;

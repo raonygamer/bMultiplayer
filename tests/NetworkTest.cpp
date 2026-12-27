@@ -899,6 +899,14 @@ namespace
         constexpr ProjectileContact Local{ { 5, 0, -2 }, { 0, 1, 0 }, true, false };
         constexpr ProjectileContact Host{ { 6, 1, -2 }, { -1, 0, 0 }, true, true };
         constexpr std::array<float, 4> Velocity{ 30, 0, 0, 0 };
+        for (std::uint8_t seat = 0; seat < Capacity; ++seat)
+        {
+            auto report = Flight(seat, Tag).Report(Host);
+            for (std::uint8_t candidate = 0; candidate < Capacity; ++candidate)
+                REQUIRE(Flight(candidate, Tag).Confirm(report) == (candidate == seat));
+            report.Data[7] |= 0x80;
+            REQUIRE(!Flight(seat, Tag).Confirm(report));
+        }
         const auto event = Flight(7, Tag).Report(Host);
         REQUIRE(!event.Actor() && event.ID() == Tag);
         Flight early(7, Tag);
@@ -941,7 +949,9 @@ namespace
         wire[12] = 1;
         REQUIRE(!RecordSize(Kind::World, wire));
         wire[12] = 0;
-        wire[11] = 32;
+        wire[11] = 64;
+        REQUIRE(!RecordSize(Kind::World, wire));
+        wire[11] = Capacity;
         REQUIRE(!RecordSize(Kind::World, wire));
         wire[11] = 0;
         Write(wire, 14, std::uint64_t{});
@@ -1523,12 +1533,17 @@ namespace
         REQUIRE(host->Campaign.GetPlayer(1)->Difficulty == local.Difficulty);
     }
 
-    /// Verifies admission at capacity and recovery after the first guest leaves.
-    void TestAdmission()
+    /// Verify admission, the final receipt bit and recovery after the first guest leaves.
+    /// @param dedicated Reserve route zero for the simulation only.
+    void TestAdmission(bool dedicated)
     {
         auto host = std::make_unique<Node>(Image);
-        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
-        std::array<std::unique_ptr<Node>, Capacity> guests;
+        REQUIRE(dedicated ? host->Campaign.StartDedicated(Loopback, 0, "Server") : host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        const auto room = host->Campaign.GetRoom();
+        const auto last = room.RouteLimit() - 1;
+        const auto members = dedicated ? 510 : 255;
+        REQUIRE(room.Playable() == members && room.FirstPlayer() == dedicated);
+        std::vector<std::unique_ptr<Node>> guests(room.RouteLimit());
         for (auto& guest : guests)
         {
             guest = std::make_unique<Node>(Image);
@@ -1538,9 +1553,19 @@ namespace
         Tick(*host, 2, {});
         for (auto& guest : guests)
             Tick(*guest, 3, {});
-        REQUIRE(host->Campaign.GetRoom().Members == 255 && guests.back()->Campaign.GetRoom().Error == JoinError::Full);
+        REQUIRE(host->Campaign.GetRoom().Members == members && guests.back()->Campaign.GetRoom().Error == JoinError::Full);
+        const std::array<std::uint8_t, 2> data = { 9, 7 };
+        REQUIRE(host->Campaign.Publish(PauseChannel, data));
+        for (int i = 0; i < last; ++i)
+        {
+            Exchange(*host, *guests[i], 40);
+            auto& session = guests[i]->Campaign;
+            REQUIRE(session.GetRoom().Local == i + 1 && session.GetRoom().Members == members);
+            REQUIRE(session.GetParticipant(last) == host->Campaign.GetParticipant(last));
+            REQUIRE(std::ranges::equal(session.GetValue(PauseChannel), data));
+        }
         guests.front()->Campaign.Stop();
-        Tick(*host, 4, {});
+        Tick(*host, 44, {});
         Tick(*guests.back(), 510, {});
         Tick(*host, 511, {});
         Exchange(*host, *guests.back(), 512);
@@ -1818,7 +1843,8 @@ static int Run()
     TestOperators();
     TestIsolation();
     TestCorrections();
-    TestAdmission();
+    TestAdmission(false);
+    TestAdmission(true);
     TestRoom();
     return 0;
 }

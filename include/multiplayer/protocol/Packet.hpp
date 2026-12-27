@@ -13,14 +13,15 @@
 namespace multiplayer::protocol
 {
     static_assert(std::endian::native == std::endian::little && sizeof(float) == 4);
-    inline constexpr std::size_t BatchLimit = 1170;         ///< Original BKCO limit for reliable batches.
-    inline constexpr std::size_t HeaderSize = 13;           ///< Routing envelope.
-    inline constexpr std::size_t StateSize = 179;           ///< Player and acknowledgements after the header.
-    inline constexpr std::size_t ArmsSize = 62;             ///< Wrist, support and magazine frames with campaign context.
-    inline constexpr std::size_t ChunkSize = 1100;          ///< Full mission fragment.
-    inline constexpr std::size_t MissionLimit = 256 * 1024; ///< Maximum baseline.
-    inline constexpr std::size_t NPCSize = 72;              ///< Single actor record.
-    inline constexpr std::size_t NPCCount = 16;             ///< All native AI slots, even when there is no room for partners.
+    inline constexpr std::size_t BatchLimit = 1170;                             ///< Original BKCO limit for reliable batches.
+    inline constexpr std::size_t HeaderSize = 13;                               ///< Routing envelope.
+    inline constexpr std::size_t RosterSize = Capacity * sizeof(std::uint32_t); ///< IDs by route, zero for unoccupied seats.
+    inline constexpr std::size_t StateSize = 179;                               ///< Player and acknowledgements after the header.
+    inline constexpr std::size_t ArmsSize = 62;                                 ///< Wrist, support and magazine frames with campaign context.
+    inline constexpr std::size_t ChunkSize = 1100;                              ///< Full mission fragment.
+    inline constexpr std::size_t MissionLimit = 256 * 1024;                     ///< Maximum baseline.
+    inline constexpr std::size_t NPCSize = 72;                                  ///< Single actor record.
+    inline constexpr std::size_t NPCCount = 16;                                 ///< All native AI slots, even when there is no room for partners.
     /// One complete population including both headers fits the default UDP budget.
     inline constexpr std::size_t DatagramSize = HeaderSize + 8 + NPCSize * NPCCount;
     static_assert(DatagramSize >= BatchLimit && DatagramSize + foundry::network::PacketView::HeaderSize <= foundry::network::DatagramOptions{}.MaxPacketSize);
@@ -32,6 +33,21 @@ namespace multiplayer::protocol
     inline constexpr std::uint32_t PauseChannel = 0x53554150;    ///< PAUS, host pause keyed to the current attempt.
     using Buffer = std::array<std::uint8_t, DatagramSize>;       ///< Reusable wire storage.
     using Output = std::span<std::uint8_t>;                      ///< Writable packet region.
+
+    /// The impact source occupies a route nibble. Two independent effect bits follow.
+    struct ImpactFlags
+    {
+        static constexpr std::uint8_t Shooter = 15;   ///< Issuing route.
+        static constexpr std::uint8_t Detonate = 16;  ///< Native contact detonated the projectile.
+        static constexpr std::uint8_t Alternate = 32; ///< Use the second contact effect.
+
+        /// @param flags Combined wire byte.
+        /// @return Whether the route and effect bits are defined.
+        static constexpr bool Valid(std::uint8_t flags) noexcept
+        {
+            return (flags & Shooter) < Capacity && !(flags & ~(Shooter | Detonate | Alternate));
+        }
+    };
 
     /// Campaign frame classes. bFoundry resolves the qualified name on the wire.
     enum class Kind : std::uint8_t

@@ -242,7 +242,7 @@ namespace multiplayer
             std::optional<campaign::Dedicated> dedicated;            ///< Unattended retail mission driver.
             campaign::PlayerSampler sampler;                         ///< Reads local state at the wire cadence.
             Player local;                                            ///< Most recent sample.
-            std::uint8_t members = 0;                                ///< Last reported membership.
+            SeatMask members = 0;                                    ///< Last reported membership.
             JoinError joinError = JoinError::None;                   ///< Last reported admission status.
         };
 

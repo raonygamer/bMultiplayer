@@ -323,8 +323,8 @@ namespace multiplayer::ui
         const bool hosting = room.Mode == Role::Host;
         panel.Roster = true;
         panel.Title = hosting ? std::format("HOSTING   /   UDP {}", room.Port) : std::format("{}:{}", lobby.Address, lobby.Port);
-        panel.Status = std::format("SQUAD   /   {} OF {}", std::popcount(room.Members), Capacity - unsigned(room.Dedicated));
-        panel.Local = room.Local;
+        panel.Status = std::format("SQUAD   /   {} OF {}", std::popcount(room.Members), PlayerLimit);
+        panel.Local = room.Local == Unassigned ? Unassigned : room.Local - room.FirstPlayer();
         if (hosting)
         {
             panel.Rows[0].Label = "SELECT MISSION";
@@ -349,9 +349,9 @@ namespace multiplayer::ui
             }
         }
         names.Update(lobby.Network);
-        for (std::uint8_t i = 0; i < Capacity; ++i)
+        for (std::uint8_t i = room.FirstPlayer(); i < room.RouteLimit(); ++i)
         {
-            auto& seat = panel.Details[i];
+            auto& seat = panel.Details[i - room.FirstPlayer()];
             seat.Enabled = (room.Members & (1u << i)) != 0;
             seat.Label = seat.Enabled ? names.Get(i) : "OPEN";
             if (i == room.Local && seat.Label.empty())
@@ -471,7 +471,7 @@ namespace multiplayer::ui
             panel.Status = "SESSION";
             panel.Details[0] = page == LobbyPage::Main ? LobbyRow{ "NETWORK", "LAN / DIRECT" } : LobbyRow{ "CALLSIGN", lobby.Name };
             panel.Details[1] = { "MODE", "CAMPAIGN" };
-            panel.Details[2] = { "PLAYERS", std::format("1 - {}", Capacity) };
+            panel.Details[2] = { "PLAYERS", std::format("1 - {}", PlayerLimit) };
             if (page == LobbyPage::Browse || page == LobbyPage::Main)
                 panel.Details[3] = { "PORT", "UDP " + lobby.Port };
         }

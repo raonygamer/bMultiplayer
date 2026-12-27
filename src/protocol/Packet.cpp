@@ -53,7 +53,7 @@ namespace multiplayer::protocol
             case Kind::Count:
                 return false;
             case Kind::Roster:
-                return body.size() == 33;
+                return body.size() == RosterSize;
             case Kind::Authority:
                 return body.size() == 8 && Read<std::uint32_t>(body, 0) && campaign::ValidStage(body[4], 1) &&
                        body[5] <= 3 && body[6] <= 7 && (!(body[6] & 4) || (body[6] & 2)) && !body[7];
@@ -137,10 +137,10 @@ namespace multiplayer::protocol
         // After the item identity come three floats, then compact quantity and routing fields.
         if (data[8] == 9)
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
-        // Projectile impact is host-only. Three bits identify the shooter, two select
+        // Projectile impact is host-only. Four bits identify the shooter, two select
         // effects, then a launch tag, contact point and direction.
         if (data[8] == 8)
-            return !data[12] && !(data[11] & 0xE0) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
+            return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
         // Crossing carries a key at byte 14 and two consecutive world-space points.
         if (data[8] == 7)
             return data[11] && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;

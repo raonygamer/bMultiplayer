@@ -327,7 +327,7 @@ class Client:
         if not self.host and not self.party.release:
             slot = self.probe("lobby")["slot"]
             server = next((client for client in self.party.clients if client.host and client.server), None)
-            if server and 0 < slot < 8:
+            if server and 0 < slot <= 8:
                 assert server.probe("placement", slot=slot, point=position[:3])["ok"]
         result = self.call("player", action="move", position=position, heading=heading)
         if not result.get("ok"):

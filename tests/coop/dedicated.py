@@ -9,6 +9,50 @@ from progression import final_counts, save, skip_ending
 from travel import activate, enter, settled, wait_at_door
 
 
+def capacity(party):
+    """Reserve the simulation route, admit eight humans and recycle route eight."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 3})
+    server.logged("multiplayer: dedicated 127.")
+    humans = []
+    for slot in range(1, 9):
+        client = party.add(f"Human{slot}")
+        client.boot()
+        client.wait(lambda: client.probe("lobby")["slot"] == slot, f"admit seat {slot}")
+        humans.append(client)
+    for client in [server, *humans]:
+        client.wait(lambda: client.probe()["members"] == 510, "receive all eight human seats")
+    server.command("op 8")
+    humans[-1].wait(lambda: humans[-1].probe("lobby")["operator"], "grant the last player access")
+    server.command("start")
+    server.logged("dedicated mission 3")
+    for client in humans:
+        client.join()
+        client.wait(lambda: client.probe().get("control"), "start playing")
+
+    def present(client):
+        state = client.probe()
+        pool = client.probe("actors")
+        expected = set(range(1, 9)) - {state["slot"]}
+        partners = [a for a in pool.get("actors", []) if a["partner"] != 15]
+        return (state["members"] == 510 and pool["capacity"] == pool["behaviours"] == 24 and
+                sorted(a["partner"] for a in partners) == sorted(expected) and
+                len({a["assembly"] for a in partners if "assembly" in a}) == len(expected) and
+                all(16 <= a["slot"] < 24 for a in partners))
+
+    for client in [server, *humans]:
+        client.wait(lambda: present(client), "give each human a body and independent collider", 25)
+    print("Eight guests and eight server-side colliders, simulation excluded", flush=True)
+    humans.pop().close()
+    for client in [server, *humans]:
+        client.wait(lambda: client.probe()["members"] == 254 and body(client, 8) == 0, "clear route eight")
+    last = party.add("Replacement")
+    last.join()
+    assert last.probe()["slot"] == 8 and not last.probe("lobby")["operator"]
+    for client in [server, *humans, last]:
+        client.wait(lambda: present(client), "recreate the final actor with a new owner", 20)
+    print("The replacement in seat eight has a new body and no operator rights", flush=True)
+
+
 def dedicated(party):
     """Start on the first guest, run one- and two-person replication and recover a wipe."""
     server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3, "difficulty": 1})

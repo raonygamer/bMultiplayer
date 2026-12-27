@@ -100,7 +100,7 @@ namespace multiplayer::protocol
     bool Assignment::ReadPayload(Reader& reader)
     {
         return reader.Read(Server) && Server && reader.Read(Participant) && reader.Read(Slot) && reader.Read(Dedicated) &&
-               (Participant ? Slot > 0 && Slot < Capacity && Participant != Server : Slot == Unassigned);
+               (Participant ? Slot > 0 && Slot < PlayerLimit + unsigned(Dedicated) && Participant != Server : Slot == Unassigned);
     }
 
     bool Assignment::WritePayload(Writer& writer) const

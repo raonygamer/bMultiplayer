@@ -23,9 +23,9 @@ def confirmed(client, members):
     if sorted(a["partner"] for a in team) != sorted(expected):
         return False
     count = 16 + len(expected)
-    return (pool["count"] == count and pool["capacity"] == pool["behaviours"] == 23 and not pool["free"]
+    return (pool["count"] == count and pool["capacity"] == pool["behaviours"] == 24 and not pool["free"]
             and len({a["assembly"] for a in actors if "assembly" in a}) == count
-            and len({a["slot"] for a in team if 16 <= a["slot"] < 23}) == len(expected)
+            and len({a["slot"] for a in team if 16 <= a["slot"] < 24}) == len(expected)
             and pool["inline"] == 17 and pool["fixtures"] <= pool["limit"])
 
 

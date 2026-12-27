@@ -134,7 +134,7 @@ namespace multiplayer::session
         {
             std::uint32_t ID = 0;                                   ///< Mod-defined channel.
             std::uint32_t Serial = 0;                               ///< Last accepted update.
-            std::uint8_t Pending = 0;                               ///< Recipients still awaiting reliable delivery.
+            SeatMask Pending = 0;                                   ///< Recipients still awaiting reliable delivery.
             std::size_t Size = 0;                                   ///< Bytes of active data.
             std::array<std::uint8_t, protocol::MaxValue> Data = {}; ///< Payload owned by the room.
         };
@@ -249,7 +249,7 @@ namespace multiplayer::session
         std::optional<Vector> correction;             ///< Pending correction for this local frame.
         std::array<Replication, Capacity> traffic;    ///< Per-destination receipts and queues.
         std::array<Value, 8> values = {};             ///< Two resident script histories and six campaign controls.
-        std::uint8_t rosterPending = 0;               ///< Send on admission, departure and backpressure only.
+        SeatMask rosterPending = 0;                   ///< Send on admission, departure and backpressure only.
         protocol::Buffer outgoing;                    ///< Scratch packet reused for each send.
     };
 }

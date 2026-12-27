@@ -118,8 +118,7 @@ namespace multiplayer::session
             {
                 for (unsigned i = 0; i < Capacity; ++i)
                     Write(body, i * 4, peers[i].ID);
-                body[32] = room.Members;
-                if (!Transmit(slot, Kind::Roster, 33))
+                if (!Transmit(slot, Kind::Roster, RosterSize))
                     return;
                 rosterPending &= ~recipient;
             }

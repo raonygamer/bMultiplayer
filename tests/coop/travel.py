@@ -188,7 +188,7 @@ def late(party, host, guest, ready):
                     extra = sorted(map(hex, replica - active))
                     issues.append(f"{client.name} missing {missing}, extra {extra}")
             actors = client.probe("actors")["actors"]
-            partners = {a["partner"] for a in actors if a["partner"] < 8 and "assembly" in a}
+            partners = {a["partner"] for a in actors if a["partner"] <= 8 and "assembly" in a}
             if partners != {0, 1, 2} - {slot}:
                 issues.append(f"{client.name} has partners {sorted(partners)}")
         if issues and issues != previous:

@@ -10,8 +10,11 @@
 /// Campaign services used by the title and its multiplayer interface.
 namespace multiplayer
 {
-    inline constexpr std::uint8_t Capacity = 8;         ///< Host and up to seven guests.
-    inline constexpr std::uint8_t Unassigned = 15;      ///< Waiting for the host to assign a slot.
+    using SeatMask = std::uint16_t;                           ///< Membership and reliable recipients by route.
+    inline constexpr std::uint8_t PlayerLimit = 8;            ///< Maximum humans on either type of server.
+    inline constexpr std::uint8_t Capacity = PlayerLimit + 1; ///< Routes including a dedicated simulation at zero.
+    inline constexpr std::uint8_t Unassigned = 15;            ///< Waiting for the host to assign a slot.
+    static_assert(Capacity <= Unassigned && Capacity <= sizeof(SeatMask) * 8);
     inline constexpr std::uint16_t DefaultPort = 45410; ///< Shared TCP and UDP service port.
     using Vector = std::array<float, 3>;                ///< Three components in world coordinates.
     using Bytes = std::span<const std::uint8_t>;        ///< Borrowed data for this call.
@@ -84,7 +87,7 @@ namespace multiplayer
     {
         Role Mode = Role::Offline;         ///< Local role.
         std::uint8_t Local = Unassigned;   ///< Routing address. Zero belongs to the server.
-        std::uint8_t Members = 0;          ///< One bit per connected slot.
+        SeatMask Members = 0;              ///< One bit per connected slot.
         std::uint16_t Port = 0;            ///< Shared TCP and UDP port.
         bool Dedicated = false;            ///< Server runs without a local player.
         JoinError Error = JoinError::None; ///< Current guest admission issue.
@@ -102,10 +105,34 @@ namespace multiplayer
             return IsDedicatedServer() ? Unassigned : Local;
         }
 
+        /// @return First human route on this server.
+        constexpr std::uint8_t FirstPlayer() const noexcept
+        {
+            return Dedicated ? 1 : 0;
+        }
+
+        /// @return Exclusive upper bound on routes that can be assigned in this room.
+        constexpr std::uint8_t RouteLimit() const noexcept
+        {
+            return FirstPlayer() + PlayerLimit;
+        }
+
+        /// @return All playable routes, including vacant seats.
+        constexpr SeatMask Playable() const noexcept
+        {
+            return ((1u << PlayerLimit) - 1) << FirstPlayer();
+        }
+
+        /// @return Connected humans other than the player host.
+        constexpr SeatMask Guests() const noexcept
+        {
+            return Members & ~1u;
+        }
+
         /// @return Whether any guest has joined the simulation.
         constexpr bool HasGuests() const noexcept
         {
-            return (Members & 0xFE) != 0;
+            return Guests() != 0;
         }
     };
 
