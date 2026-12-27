@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Volume.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 #include <multiplayer/session/Movement.hpp>
 
@@ -102,6 +103,37 @@ namespace
         RUNNER_CHECK(PathFor(Kind::Correction) == foundry::network::Transport::TCP);
     }
 
+    /// A fabricated waiting flag alone cannot release a gate. Both sides must still share the landing.
+    void Landings()
+    {
+        using campaign::Volume;
+        Player host;
+        host.Ready = host.NextActive = host.Unit = 1;
+        host.Waiting = 2;
+        auto arrival = host;
+        for (unsigned i = 0; i < 256; ++i)
+        {
+            arrival.Waiting = static_cast<std::uint8_t>(i);
+            RUNNER_CHECK(Volume::Together(host, arrival) == (i == 2));
+        }
+        arrival = host;
+        arrival.Feet = { 2.25f, .4f, 0.f };
+        RUNNER_CHECK(Volume::Together(host, arrival));
+        for (const auto property : { &Player::Down, &Player::Joining, &Player::NextActive, &Player::Ready, &Player::Unit, &Player::Level })
+        {
+            arrival.*property ^= 1;
+            RUNNER_CHECK(!Volume::Together(host, arrival));
+            arrival.*property ^= 1;
+        }
+        arrival.Feet[1] = 1.01f;
+        RUNNER_CHECK(!Volume::Together(host, arrival));
+        arrival.Feet = { 2.51f, 0.f, 0.f };
+        RUNNER_CHECK(!Volume::Together(host, arrival));
+        arrival.Feet[0] = std::numeric_limits<float>::quiet_NaN();
+        RUNNER_CHECK(!Volume::Together(host, arrival));
+    }
+
+    const Suite Doors(BRUNNER_TEST_NAME, "gate-landings", Landings);          ///< Joining a player already at a gate.
     const Suite Pace(BRUNNER_TEST_NAME, "frame-rates", Rates);                ///< Valid movement under changing frame times.
     const Suite Jitter(BRUNNER_TEST_NAME, "network-bursts", Burst);           ///< Bunched samples.
     const Suite Limits(BRUNNER_TEST_NAME, "speed-limits", Overspeed);         ///< Rejected displacement.

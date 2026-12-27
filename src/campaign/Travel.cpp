@@ -117,6 +117,11 @@ namespace multiplayer::campaign
                 continue;
             if (peer->Joining || peer->Unit != world.Unit)
                 return true;
+            // A late join can land alongside the host, outside the thin trigger.
+            // Only a real pending server gate and a nearby accepted pose count.
+            if (pending.Key && pending.Target == world.Unit + 1 && network.GetSampleAge(slot) <= 250)
+                if (const auto* leader = network.GetPlayer(0); leader && Volume::Together(*leader, *peer))
+                    continue;
             const auto& walker = walkers[slot];
             if (walker.Participant != network.GetParticipant(slot) || walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1)
                 return true;

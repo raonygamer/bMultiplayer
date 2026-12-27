@@ -98,6 +98,19 @@ namespace multiplayer::campaign
         return false;
     }
 
+    bool Volume::Together(const Player& leader, const Player& member) noexcept
+    {
+        if (!leader.Ready || leader.Down || !leader.NextActive || !member.Ready || member.Down || member.Joining ||
+            leader.Level != member.Level || leader.Unit != member.Unit || !member.NextActive ||
+            leader.Waiting != leader.Unit + 1 || member.Waiting != leader.Waiting)
+            return false;
+        const auto x = leader.Feet[0] - member.Feet[0];
+        const auto y = leader.Feet[1] - member.Feet[1];
+        const auto z = leader.Feet[2] - member.Feet[2];
+        // The outer rally circle is 2.25 m. Allow a small step while BLACK settles the feet.
+        return x * x + z * z <= 2.5f * 2.5f && std::abs(y) <= 1.f;
+    }
+
     bool Volume::Continues(const Path& path, std::uint64_t next) noexcept
     {
         if (next <= path.First || next > path.End || path.End - path.First > path.Points.size())

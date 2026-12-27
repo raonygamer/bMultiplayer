@@ -34,6 +34,11 @@ namespace multiplayer::campaign
         /// @return False for jumps, which are tested only at the destination.
         static bool Continuous(const Vector& start, const Vector& end) noexcept;
 
+        /// @param leader Current server-controlled player waiting at an observed boundary.
+        /// @param member Newly placed teammate in the same resident unit.
+        /// @return True within one of the native rally rings at that boundary.
+        static bool Together(const Player& leader, const Player& member) noexcept;
+
         /// @param path Positions received since the last sweep.
         /// @param next Sequence of the first position the walker has yet to consume.
         /// @return True if the last swept position is still connected to the current one.

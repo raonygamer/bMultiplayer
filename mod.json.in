@@ -9,7 +9,7 @@
   "author": "@MOD_AUTHOR@",
   "description": "@MOD_DESCRIPTION@",
   "executables": @MOD_EXECUTABLES@,
-  "dependencies": [{ "id": "bfoundry", "version": "^1.4.5" }],
+  "dependencies": [{ "id": "bfoundry", "version": "^1.4.6" }],
   "declared_dependencies": ["nlohmann/json"],
   "default_enabled": true,
   "reloadable": false
