@@ -8,6 +8,12 @@ namespace multiplayer::session
 {
     using namespace protocol;
 
+    void Session::AllowRevival(std::uint8_t slot) noexcept
+    {
+        if (room.Mode == Role::Host && slot && slot < Capacity && peers[slot].ID && peers[slot].Fallen)
+            peers[slot].Released = true;
+    }
+
     bool Session::AllowPlacement(std::uint8_t slot, const Vector& point) noexcept
     {
         if (room.Mode != Role::Host || slot == 0 || slot >= Capacity || !peers[slot].ID || !peers[0].Pose.Ready ||
@@ -32,6 +38,8 @@ namespace multiplayer::session
         if (!serverPose.Ready || sample.Level != serverPose.Level || sample.Difficulty != serverPose.Difficulty || sample.Unit > serverPose.Unit)
             return false;
         auto& peer = peers[slot];
+        if (peer.Fallen && !peer.Released && !sample.Down)
+            return false;
         auto& motion = peer.Motion;
         if (peer.Expires && now <= peer.Expires && Movement::Near(peer.Destination, sample.Feet, 2.f))
         {

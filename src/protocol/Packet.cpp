@@ -109,8 +109,11 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 9)
+        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 10)
             return 0;
+        // A recovery names both current occupants. Byte 22 selects checkpoint placement.
+        if (data[8] == 10)
+            return !data[12] && data[11] < Capacity && Read<std::uint32_t>(data, 14) && Read<std::uint32_t>(data, 18) && data[22] <= 1 ? 46 : 0;
         // After the item identity come three floats, then compact quantity and routing fields.
         if (data[8] == 9)
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;

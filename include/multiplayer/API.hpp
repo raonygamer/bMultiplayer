@@ -179,6 +179,10 @@ namespace multiplayer
         /// @return Session identity for this route. Zero if absent. Route zero identifies the server.
         virtual std::uint32_t GetParticipant(std::uint8_t slot) const noexcept = 0;
 
+        /// Authorize the next transition from a downed guest to an active player.
+        /// @param slot Admitted player whose recovery has been approved by the simulation.
+        virtual void AllowRevival(std::uint8_t slot) noexcept = 0;
+
         /// Publishes a replacement host value. Guests receive a baseline on join and changes over TCP.
         /// @param channel Reserved campaign channel.
         /// @param data Up to 256 bytes, empty to withdraw.

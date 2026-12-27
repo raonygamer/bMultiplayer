@@ -11,7 +11,7 @@ namespace multiplayer::campaign
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles),
         travel(service, events),
-        life(service, travel),
+        life(service, travel, events),
         outcome(service, events, life),
         scenery(service, events),
         items(service, events, rules, supplies),
@@ -56,6 +56,9 @@ namespace multiplayer::campaign
             {
                 switch (event.Type())
                 {
+                case Operation::Revive:
+                    life.Confirm(event);
+                    break;
                 case Operation::Item:
                     items.Receive(source, event);
                     break;

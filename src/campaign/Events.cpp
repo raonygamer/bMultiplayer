@@ -70,7 +70,7 @@ namespace multiplayer::campaign
                 // The reliable stream survives a stale position. Only queue durable
                 // actions for the same host and load, never delayed shots or strikes.
                 if (peer || slot || !attached || network.GetParticipant(0) != participant || local->Load != load ||
-                    (event.Type() != Operation::Crossing && event.Type() != Operation::Prop))
+                    event.Type() != Operation::Crossing)
                     continue;
                 event.Address(slot, hostLoad);
             }

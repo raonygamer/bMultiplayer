@@ -18,6 +18,7 @@ namespace multiplayer::campaign
         Crossing,   ///< Guest step through a shared one-shot area.
         Impact,     ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
         Item,       ///< Host-arbitrated pickup and drop requests.
+        Revive,     ///< Server grants one recovery to a downed player.
     };
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.

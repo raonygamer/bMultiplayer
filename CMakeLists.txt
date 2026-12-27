@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.2.5 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.2.6 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -20,6 +20,7 @@ add_library(CampaignNetwork OBJECT
     src/campaign/Launch.cpp
     src/campaign/Loadouts.cpp
     src/campaign/Rescue.cpp
+    src/campaign/Recovery.cpp
     src/campaign/RoomSettings.cpp
     src/campaign/Shot.cpp
     src/campaign/WaveSchedule.cpp
@@ -140,5 +141,6 @@ if(BMULTIPLAYER_BUILD_TESTS)
     brunner_add_test(campaign-items tests/TransferTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-stock tests/StockTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-actions tests/ActionTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-recovery tests/RecoveryTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-network tests/NetworkTest.cpp LIBRARIES bMultiplayer::SDK)
 endif()

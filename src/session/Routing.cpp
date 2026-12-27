@@ -43,6 +43,12 @@ namespace multiplayer::session
                 return;
             if (room.Mode == Role::Host && !AcceptPosition(source, sample))
                 return;
+            if (room.Mode == Role::Host && sample.Ready && !sample.Joining)
+            {
+                peer.Fallen = sample.Down;
+                if (!peer.Fallen)
+                    peer.Released = false;
+            }
             const bool changed = peer.Pose.Load != sample.Load || !sample.Ready;
             if (changed)
                 replication.Mission.Reset();
@@ -183,6 +189,7 @@ namespace multiplayer::session
                     if (changed || sample.Level != local.Pose.Level)
                     {
                         peer.Motion = {};
+                        peer.Fallen = peer.Released = false;
                         peer.Corrected = peer.Regroup = 0;
                     }
                 }

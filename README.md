@@ -63,7 +63,7 @@ Partners send their camera and first-person wrist poses. Each machine places the
 
 Primary bullets use the original spread and the receiving game's own weapon definitions. Remote shots use the partner’s voice and the gun’s animated muzzle for flashes and tracers. Hit detection keeps the original pellet paths. Enemy hearing runs on the host. On a counted magazine the guest stops firing at the host's remaining round count. The host sends confirmed deaths back through BLACK's native death handler. The firing player gets kill credit, including the original category for melee, headshots and explosions. When BLACK reuses a spawn, a late death or melee request only affects its original occupant.
 
-Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. The title still applies player health, magazine changes and reload animations locally.
+Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. The host times rescues and checks each helper’s distance and identity. Once the host sees a guest fall, that guest needs a rescue or checkpoint grant to return to play. The title still applies player health, magazine changes and reload animations locally.
 
 Hand grenades, launcher rounds and rockets use each game’s native projectile pool. Each projectile launches immediately. BLACK calculates its flight, bounces and fuse. The host confirms the explosion point. A guest that hits something first waits up to 320 ms of simulation time for the answer, then uses its own contact. Late replies cannot detonate a reused slot. The host verifies guest melee against live enemy positions. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
 
@@ -115,7 +115,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
-| `scenery`, `compound` | Replay more destruction than fits in a single reliable window. Verify component indices after a piece breaks. |
+| `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
 Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.
 
@@ -172,6 +172,8 @@ The server checks travel against elapsed time and the last accepted position. It
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 
 The server records the starting equipment for each connection. It credits confirmed pickups and checks weapon ownership, attachments and shared ammunition before forwarding shots or allowing a drop. A reload cannot increase the total across magazines and reserves. Infinite ammo refills the applicable pool after a shot. A category made non-exclusive can also be collected locally, so the server cannot enforce an exact balance for that category until the next mission attempt.
+
+The server checks launcher type, reserves, launch position and cadence. The M16A2 consumes its own secondary reserve. Each tagged projectile carries the assigned participant ID and a sequence number. Enemy launches on a dedicated server use the simulation route. Guests can damage permanent scenery through the shots the host accepts. Only the server publishes changes to those placements.
 
 An exclusive pickup goes to one player at a time. The server checks the participant, reach and item before reserving it. The receipt must match the server's ticket, item, variant, unit, owner and quantity. A partially collected ammo box keeps the unclaimed rounds. Guests abandon unanswered requests after four seconds. The server reclaims abandoned reservations after ten seconds.
 

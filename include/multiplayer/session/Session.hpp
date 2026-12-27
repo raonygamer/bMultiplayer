@@ -40,6 +40,8 @@ namespace multiplayer::session
         std::uint64_t GetSampleAge(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetParticipant
         std::uint32_t GetParticipant(std::uint8_t slot) const noexcept override;
+        /// @copydoc API::AllowRevival
+        void AllowRevival(std::uint8_t slot) noexcept override;
         /// @copydoc API::GetSample
         const Player* GetSample(std::uint8_t slot) const noexcept override;
         /// @copydoc API::GetPath
@@ -92,6 +94,8 @@ namespace multiplayer::session
             std::uint64_t Sampled = 0;           ///< Arrival of last pose.
             Path Steps = {};                     ///< Positions still available to consumers.
             Player Pose = {};                    ///< Latest participant sample.
+            bool Fallen = false;                 ///< Observed fall during the server's current mission attempt.
+            bool Released = false;               ///< Single-use permission to return to play.
             Movement Motion;                     ///< Server's per-seat movement allowance.
             Vector Destination = {};             ///< Authorized deployment, scoped to one server unit.
             std::uint64_t Expires = 0;           ///< Expiration of the pending placement.

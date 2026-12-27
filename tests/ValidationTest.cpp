@@ -137,7 +137,7 @@ namespace
     void Retries()
     {
         for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Melee, Operation::Flow,
-                           Operation::Objective, Operation::Crossing, Operation::Impact, Operation::Item })
+                           Operation::Objective, Operation::Crossing, Operation::Impact, Operation::Item, Operation::Revive })
         {
             Event event(kind);
             for (unsigned attempt = 0; attempt < 256; ++attempt)
@@ -158,7 +158,7 @@ namespace
         {
             const auto type = static_cast<Operation>(code);
             Event event(type);
-            const bool request = type == Operation::Item || type == Operation::Prop || type == Operation::Crossing ||
+            const bool request = type == Operation::Item || type == Operation::Crossing ||
                                  type == Operation::Melee || type == Operation::Projectile;
             for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
@@ -172,7 +172,7 @@ namespace
                     RUNNER_CHECK(!event.Authorized(0, Unassigned));
                 }
                 event.Data[8] = 0;
-                const bool decision = type >= Operation::Death && type <= Operation::Item && type != Operation::Crossing;
+                const bool decision = type >= Operation::Death && type <= Operation::Revive && type != Operation::Crossing;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);
             }
         }

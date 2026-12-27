@@ -3,6 +3,7 @@
 #include <multiplayer/Export.hpp>
 
 #include <multiplayer/campaign/Rally.hpp>
+#include <multiplayer/campaign/Recovery.hpp>
 #include <multiplayer/campaign/RegroupHold.hpp>
 #include <multiplayer/campaign/Rescue.hpp>
 #include <multiplayer/campaign/Spectator.hpp>
@@ -19,7 +20,10 @@ namespace multiplayer::campaign
     public:
         /// @param service Current party.
         /// @param travel Movement and regrouping at unit boundaries.
-        Life(API& service, Travel& travel);
+        /// @param channel Reliable grants issued by the simulation.
+        Life(API& service, Travel& travel, Events& channel);
+        /// @param event A recovery authorization addressed to the current local load.
+        void Confirm(const Event& event) noexcept;
 
         /// @param hooks Lifetime of the campaign hooks.
         /// @return Whether the native controller functions are present.
@@ -74,6 +78,9 @@ namespace multiplayer::campaign
         void Reset();
 
         std::array<std::uint32_t, Capacity> support = {}; ///< Last confirmed living occupant of each seat.
+        Events& events;                                   ///< Reliable recovery grants.
+        Recovery recovery;                                ///< Independent server rescue timers, including on a dedicated server.
+        std::optional<Event> grant;                       ///< Authorization pending a safe landing.
         API& network;                                     ///< Party and samples.
         foundry::input::ModAction binding;                ///< Rebindable quick regroup action.
         RegroupHold shortcut;                             ///< Current keyboard or controller hold.
