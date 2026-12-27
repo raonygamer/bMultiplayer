@@ -39,6 +39,16 @@ namespace multiplayer::campaign
 
     void Actors::InstallPerception(foundry::HookGroup& hooks)
     {
+        if (AIBrain::Remember)
+            hooks.HookFunction(AIBrain::Remember, [this](auto& original, GPointer<std::array<TargetRecord, 3>> targets, std::int32_t id, std::uint32_t update)
+            {
+                // Scripted alerts and sounds can bypass the visual candidate list.
+                // BLACK uses a negative result when a target cannot be admitted.
+                if (active && id >= 0 && network.GetRoom().IsDedicatedServer())
+                    if (const auto* world = World::Get(); world && id == world->Local.TargetID)
+                        return std::int32_t(-1);
+                return original(targets, id, update);
+            });
         if (AIBrain::Perceive)
             hooks.HookFunction(AIBrain::Perceive, [this](auto& original, GPointer<GPointer<AIBrain>> senses)
             {
@@ -49,6 +59,11 @@ namespace multiplayer::campaign
                 // keeps the nearest visible target across batches (USA 0x1AD554,
                 // 0x1AD5CD). A nearer teammate may be behind a wall.
                 const RestoreSquad originalSquad{ *ai, ai->Squad };
+                if (network.GetRoom().IsDedicatedServer())
+                    if (const auto* world = World::Get())
+                        for (auto& member : ai->Squad)
+                            if (member.Get() == &world->Local)
+                                member = {};
                 auto entry = ai->Squad.begin();
                 for (std::uint8_t slot = 1; slot < Capacity; ++slot)
                 {

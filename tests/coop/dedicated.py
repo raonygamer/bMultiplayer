@@ -58,3 +58,66 @@ def dedicated(party):
         client.wait(lambda: client.lines().count("multiplayer: restored ") == 2 and client.probe().get("control"),
                     "join the new load exactly once", 60)
     print("Both players followed one automatic squad retry", flush=True)
+
+
+def patrol(party):
+    """Start with blank server storage. Expose a guest and check the actual AI target identities."""
+    profiles = party.profiles
+    party.profiles = party.root / "unused-server-storage"
+    party.profiles.mkdir()
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 0, "difficulty": 0})
+    party.profiles = profiles
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Human")
+    server.logged("multiplayer: dedicated mission 0 difficulty 0", 45)
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "receive the fresh campaign", 35)
+    server.wait(lambda: body(server, 1) == 1, "create the guest actor", 8)
+    assert server.call("enemy", action="ignore", enabled=False)["ok"]
+    print("Blank server storage booted directly into Veblensk", flush=True)
+
+    def candidates():
+        roster = server.probe("actors", targets=True)
+        anchor = roster["local_target"]
+        human = next((actor["target_id"] for actor in roster["actors"] if actor["partner"] == 1), None)
+        assert human is not None and human >= 0 and human != anchor
+        for actor in roster["actors"]:
+            index = actor["selected"]
+            if actor["type"] < 36 or actor["state"] or actor["health"] <= 0 or index < 0:
+                continue
+            target, visible, _, distance = actor["targets"][index]
+            if visible and target >= 0:
+                assert target != anchor, (actor["key"], target, human, distance)
+                yield actor, target, human, distance, roster
+
+    def battle():
+        for actor, target, human, distance, roster in candidates():
+            if actor["fire"] and 3 < distance < 38:
+                if target == human:
+                    return actor, None
+                for ally in roster["actors"]:
+                    if ally["target_id"] == target and 29 <= ally["type"] <= 31:
+                        return actor, ally["position"][:3]
+
+    attacker, post = server.wait(battle, "observe the opening battle", 25)
+    if post:
+        guest.move(post)
+    else:
+        post = guest.probe()["position"][:3]
+    time.sleep(.4)
+    roster = server.probe("actors", targets=True)["actors"]
+    remote = next(row for row in roster if row["partner"] == 1)
+    soldier = attacker
+    # Use the same native target routine with the anchor and the real guest.
+    assert not server.call("enemy", action="target", slot=soldier["slot"], target=-2)["ok"]
+    assert server.call("enemy", action="target", slot=soldier["slot"], target=remote["slot"])["ok"]
+    first = time.monotonic()
+    observed = set()
+    while time.monotonic() - first < 8:
+        for actor, target, human, distance, _ in candidates():
+            if target == human and actor["fire"]:
+                observed.add(actor["key"])
+        time.sleep(.075)
+    assert observed, ("no enemy fired at the guest", attacker["key"], post)
+    assert server.call("enemy", action="target", slot=soldier["slot"], target=-1)["ok"]
+    print(f"Enemy shooters targeting the guest {len(observed)}, targeting the server anchor 0", flush=True)

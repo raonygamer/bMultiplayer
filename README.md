@@ -112,6 +112,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `demolition` | Join Foundry after the targets are destroyed. Check their states, lead the exit and save all three profiles. |
 | `scripts`, `late` | Share one-shot scripts, join after everyone leaves the trigger and join again at a blocked doorway. |
 | `checkpoint` | Regroup a downed player at a streaming boundary while the other is waiting for another unit. |
+| `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Replay more destruction than fits in a single reliable window. Verify component indices after a piece breaks. |
