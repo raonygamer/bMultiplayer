@@ -3,6 +3,7 @@
 import time
 
 from link import body
+from travel import activate, enter, settled, wait_at_door
 
 
 def dedicated(party):
@@ -40,6 +41,14 @@ def dedicated(party):
     assert shots > 0
     second.wait(lambda: second.probe("gunfire")["sounds"] == before["sounds"] + shots, "hear the first guest", 6)
     print(f"Server replicated two players and relayed {shots} accepted shots", flush=True)
+    activate(second, first, 1)
+    wait_at_door(second, first, 1)
+    assert server.probe()["unit"] == 1
+    enter(first, 2, 2)
+    for client in (server, first, second):
+        client.wait(lambda: settled(client, 2), "advance only when both humans reach the gate", 25)
+        assert body(client, 0) == 0
+    print("Dedicated campaign held the first guest and advanced both together to unit 2", flush=True)
     first.probe("down")
     time.sleep(.5)
     assert not server.probe().get("failed")

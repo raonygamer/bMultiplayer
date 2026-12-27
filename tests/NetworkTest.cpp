@@ -126,8 +126,8 @@ namespace
         packages.Image = image;
         packages.Runner = "1.1.2";
         packages.Kernel = packages.JIT = "1.0.0";
-        packages.Runtime = { "7c37cc81-34cb-4d7f-a735-c9ff2c4ae7fd", "bfoundry", "foundry", "1.4.4", 66 };
-        packages.Mods.push_back({ "db196f8c-a167-409e-90fd-be46fad97684", "bmultiplayer", "multiplayer", "0.2.0", 66 });
+        packages.Runtime = { "7c37cc81-34cb-4d7f-a735-c9ff2c4ae7fd", "bfoundry", "foundry", "1.4.5", 66 };
+        packages.Mods.push_back({ "db196f8c-a167-409e-90fd-be46fad97684", "bmultiplayer", "multiplayer", "0.2.1", 66 });
         return packages;
     }
 

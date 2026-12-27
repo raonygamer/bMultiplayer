@@ -4,7 +4,7 @@ Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. O
 
 ## Running
 
-Build this branch with bFoundry 1.4.4 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Build this branch with bFoundry 1.4.5 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
 
 Build with a recursive bRunner checkout adjacent to this repository. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
@@ -41,13 +41,13 @@ Use `"role":"guest"` on the other copy with a different name. For trusted LAN te
 
 ## Dedicated simulation
 
-Give the server process its own storage and mods data directory. Set `mods/data/bmultiplayer/session.json` on that copy and start bRunner with its own retail game image. For example, this configuration waits for a guest on loopback and starts level 3 on difficulty 1.
+Give the server process its own storage and mods data directory. Set `mods/data/bmultiplayer/session.json` on that copy and launch it with `brunner --headless --game=/path/to/game.iso`. For example, this configuration waits for a guest on loopback and starts level 3 on difficulty 1.
 
 ```json
 {"role":"dedicated","address":"127.0.0.1","port":45410,"name":"Squad","level":3,"difficulty":1}
 ```
 
-For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own profile. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
+For LAN play set the server interface address and use that address on the guests. Allow both TCP and UDP on the configured port. Use the same rule fields as a normal host. The server runs BLACK through the regular runtime, so it still needs the game and its own profile. The server needs no display or GPU. Running without `--headless` keeps a local view for observation. It assigns the native controller during boot and handles mission launch itself. Route zero carries simulation state. It has no player seat, inventory interaction or squad marker. Players use seats one through seven.
 
 See [campaign decisions for review](docs/campaign-review.md) for the unattended defaults and current limits.
 

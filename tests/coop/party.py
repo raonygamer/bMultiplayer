@@ -198,16 +198,27 @@ class Client:
                         SDL_VIDEO_DRIVER="x11", SDL_AUDIO_DRIVER="dummy", MANGOHUD="0",
                         SDL_JOYSTICK_HIDAPI="0", SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT="0xFFFF/0xFFFF")
         exe = self.party.runner / "out/build/linux-release/bin/brunner"
-        command = ["gamescope", "--backend", "headless", "-W", "800", "-H", "600",
-                   "-w", "800", "-h", "600", "-r", "30", "--", sys.executable, str(Path(__file__).resolve()),
-                   str(exe), f"--game={disc}", f"--mods={self.root / 'mods'}",
-                   f"--hdd={self.root / 'storage'}", "--gpu-threads=2", f"--debug-http={self.port}"]
+        dedicated = host and (rules or {}).get("role") == "dedicated"
+        command = [str(exe), f"--game={disc}", f"--mods={self.root / 'mods'}",
+                   f"--hdd={self.root / 'storage'}", f"--debug-http={self.port}"]
+        if dedicated:
+            command.append("--headless")
+        else:
+            command = ["gamescope", "--backend", "headless", "-W", "800", "-H", "600",
+                       "-w", "800", "-h", "600", "-r", "30", "--", sys.executable, str(Path(__file__).resolve()),
+                       *command, "--gpu-threads=2"]
         if not self.party.release:
             command.append("--debug-write")
         with self.log.open("w") as log:
             self.server = subprocess.Popen(command, env=self.env, cwd=self.root,
                                            start_new_session=True, stdout=log, stderr=subprocess.STDOUT)
         self.wait(lambda: "error" not in self.call("status"), "start debugger", 30)
+        if dedicated:
+            self.pid = self.server.pid
+            self.logged("headless: null renderer, silent mixer, no local input devices")
+            assert "graphics: Vulkan" not in self.lines()
+            print(f"{self.name} PID {self.pid} without a display", flush=True)
+            return
         self.pid, display = json.loads((self.root / "window.json").read_text())
         self.env.update(display)
         self.display = display["DISPLAY"]
