@@ -96,6 +96,44 @@ namespace multiplayer::campaign
         return true;
     }
 
+    Travel::Crossing Travel::Reached(std::uint8_t slot) const noexcept
+    {
+        const auto* player = network.GetPlayer(slot);
+        if (!player || !player->Ready || player->Down || player->Joining)
+            return {};
+        if (!slot)
+            return pending;
+        const auto& walker = walkers[slot];
+        if (walker.Participant != network.GetParticipant(slot) || walker.Load != player->Load)
+            return {};
+        const auto* path = network.GetPath(slot);
+        if (!path || !Volume::Continues(*path, walker.Next))
+            return {};
+        return walker.Reached;
+    }
+
+    void Travel::Arrived(std::uint8_t slot, std::uint8_t leader) noexcept
+    {
+        const auto* player = network.GetPlayer(slot);
+        const auto* other = network.GetPlayer(leader);
+        const auto crossing = Reached(leader);
+        if (!slot || !player || !other || slot == leader || !crossing.Key || crossing.Target != player->Unit + 1 ||
+            !Volume::Together(*other, *player))
+            return;
+        arrivals[slot] = { network.GetParticipant(slot), network.GetPlacement(slot), network.GetParticipant(leader), leader, crossing.Key };
+    }
+
+    bool Travel::Accompanied(std::uint8_t slot, const Player& peer) const noexcept
+    {
+        const auto& proof = arrivals[slot];
+        if (!proof.Key || network.GetParticipant(slot) != proof.Member || network.GetPlacement(slot) != proof.Placement ||
+            network.GetParticipant(proof.Seat) != proof.Leader || network.GetSampleAge(slot) > 250)
+            return false;
+        const auto crossing = Reached(proof.Seat);
+        const auto* other = network.GetPlayer(proof.Seat);
+        return other && crossing.Target == peer.Unit + 1 && crossing.Key == proof.Key && Volume::Together(*other, peer);
+    }
+
     bool Travel::Waiting(const World& world) const
     {
         const auto room = network.GetRoom();
@@ -118,17 +156,7 @@ namespace multiplayer::campaign
                 continue;
             if (peer->Joining || peer->Unit != world.Unit)
                 return true;
-            // A late join can land alongside the host, outside the thin trigger.
-            // Only a real pending server gate and a nearby accepted pose count.
-            if (pending.Key && pending.Target == world.Unit + 1 && network.GetSampleAge(slot) <= 250)
-                if (const auto* leader = network.GetPlayer(0); leader && Volume::Together(*leader, *peer))
-                    continue;
-            const auto& walker = walkers[slot];
-            if (walker.Participant != network.GetParticipant(slot) || walker.Load != peer->Load || walker.Reached.Target != world.Unit + 1)
-                return true;
-            // A regroup can arrive in BeginFrame before BLACK sweeps the new positions.
-            const auto* path = network.GetPath(slot);
-            if (!path || !Volume::Continues(*path, walker.Next))
+            if (Reached(slot).Target != world.Unit + 1 && !Accompanied(slot, *peer))
                 return true;
         }
         return false;
@@ -168,6 +196,7 @@ namespace multiplayer::campaign
     void Travel::Advance(World& world)
     {
         Release(&world, false);
+        arrivals = {};
         advancing = true;
         World::Advance(GPointer<World>::Of(&world), world.Unit + 1);
         advancing = false;
@@ -192,6 +221,7 @@ namespace multiplayer::campaign
             host = id;
             load = local.Load;
             walkers = {};
+            arrivals = {};
             history.Reset();
         }
         if (!local.Ready)

@@ -88,9 +88,8 @@ namespace multiplayer::campaign
 
     bool Volume::Together(const Player& leader, const Player& member) noexcept
     {
-        if (!leader.Ready || leader.Down || !leader.NextActive || !member.Ready || member.Down || member.Joining ||
-            leader.Level != member.Level || leader.Unit != member.Unit || !member.NextActive ||
-            leader.Waiting != leader.Unit + 1 || member.Waiting != leader.Waiting)
+        if (!leader.Ready || leader.Down || leader.Joining || !member.Ready || member.Down || member.Joining ||
+            leader.Level != member.Level || leader.Unit != member.Unit)
             return false;
         const auto x = leader.Feet[0] - member.Feet[0];
         const auto y = leader.Feet[1] - member.Feet[1];

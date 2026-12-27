@@ -256,16 +256,16 @@ namespace multiplayer
 #endif
 
         private:
-            std::optional<foundry::BackgroundActivity> background;                               ///< Keep the session alive when the window loses focus.
-            campaign::Simulation simulation{ Network, Characters, Supplies, Effects.GetLife() }; ///< Server controllers.
-            ui::Backpack backpack;                                                               ///< In-world item inspection and sharing.
-            ui::HUD* hud = nullptr;                                                              ///< Scene stack owns the party overlay.
-            ui::Lobby lobby{ Network, Effects.GetLife(), Settings };                             ///< Native multiplayer pages.
-            std::optional<campaign::Dedicated> dedicated;                                        ///< Unattended retail mission driver.
-            campaign::PlayerSampler sampler;                                                     ///< Reads local state at the wire cadence.
-            Player local;                                                                        ///< Most recent sample.
-            SeatMask members = 0;                                                                ///< Last reported membership.
-            JoinError joinError = JoinError::None;                                               ///< Last reported admission status.
+            std::optional<foundry::BackgroundActivity> background;                                                    ///< Keep the session alive when the window loses focus.
+            campaign::Simulation simulation{ Network, Characters, Supplies, Effects.GetLife(), Effects.GetTravel() }; ///< Server controllers.
+            ui::Backpack backpack;                                                                                    ///< In-world item inspection and sharing.
+            ui::HUD* hud = nullptr;                                                                                   ///< Scene stack owns the party overlay.
+            ui::Lobby lobby{ Network, Effects.GetLife(), Settings };                                                  ///< Native multiplayer pages.
+            std::optional<campaign::Dedicated> dedicated;                                                             ///< Unattended retail mission driver.
+            campaign::PlayerSampler sampler;                                                                          ///< Reads local state at the wire cadence.
+            Player local;                                                                                             ///< Most recent sample.
+            SeatMask members = 0;                                                                                     ///< Last reported membership.
+            JoinError joinError = JoinError::None;                                                                    ///< Last reported admission status.
         };
 
         /// Live between successful startup and reverse-order mod shutdown.

@@ -34,6 +34,12 @@ namespace multiplayer::campaign
         /// A server placement ends a guest's outstanding request to leave the previous area.
         void Placed();
 
+        /// @return Server gate tracking for landings that skip a volume.
+        Travel& GetTravel() noexcept
+        {
+            return travel;
+        }
+
         /// @return Team recovery service for the pause menu.
         Life& GetLife() noexcept
         {

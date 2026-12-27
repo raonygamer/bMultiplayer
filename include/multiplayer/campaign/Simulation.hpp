@@ -15,13 +15,32 @@ namespace multiplayer::campaign
         /// @param actors Native characters, each with its own controller and collider.
         /// @param supplies Server-owned equipment balances.
         /// @param life Landing checks and server delay.
-        Simulation(session::Session& network, const Actors& actors, Armory& supplies, Life& life) noexcept;
+        /// @param travel Server-observed crossings and arrivals.
+        Simulation(session::Session& network, const Actors& actors, Armory& supplies, Life& life, Travel& travel) noexcept;
 
         /// @param local Current mission on the host.
         /// @param now Monotonic milliseconds for retrying obstructed landings.
         void Update(const Player& local, std::uint64_t now);
 
     private:
+        /// State that may never outlive its seat's current occupant.
+        struct Controller
+        {
+            RegroupHold Regroup;           ///< Server hold, including the release latch.
+            Vector Landing = {};           ///< Feet before the native solver settles a spawn.
+            std::uint64_t Retry = 0;       ///< Earliest retry for a blocked landing.
+            std::uint64_t SettleUntil = 0; ///< Deadline for resolving simultaneous landings.
+            std::uint32_t Participant = 0; ///< Admitted human.
+            std::uint32_t Placement = 0;   ///< Spawn or regroup being settled.
+            std::uint8_t Unit = 0;         ///< Never carry a landing through a transition.
+        };
+
+        /// @param world Active mission.
+        /// @param slot Seat settling after deployment.
+        /// @param player Authoritative body.
+        /// @param now Server time in milliseconds.
+        void Settle(black::World& world, std::uint8_t slot, const Player& player, std::uint64_t now);
+
         /// @param world Active mission.
         /// @param slot Seat entering the world.
         /// @param helper Required rescuer, or Unassigned to find a living teammate.
@@ -34,12 +53,11 @@ namespace multiplayer::campaign
         /// @param enabled World is accepting movement and weapon input.
         void Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled);
 
-        session::Session& network;                             ///< Server inputs and observations.
-        const Actors& actors;                                  ///< Bodies owned by the mission.
-        Armory& supplies;                                      ///< Inventory authority.
-        Life& life;                                            ///< Landing policy shared with the host player.
-        std::array<RegroupHold, Capacity> regroup = {};        ///< Server timers, reset on a new admission.
-        std::array<std::uint32_t, Capacity> participants = {}; ///< Identity that owns the current hold.
-        std::array<std::uint64_t, Capacity> retry = {};        ///< Bound blocked landing traces.
+        session::Session& network;                         ///< Server inputs and observations.
+        const Actors& actors;                              ///< Bodies owned by the mission.
+        Armory& supplies;                                  ///< Inventory authority.
+        Travel& travel;                                    ///< Squad gates that may already be active at a new landing.
+        Life& life;                                        ///< Landing policy shared with the host player.
+        std::array<Controller, Capacity> controllers = {}; ///< Controls and pending landings by server route.
     };
 }

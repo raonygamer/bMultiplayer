@@ -34,6 +34,10 @@ namespace multiplayer::campaign
         /// @param helper Partner at the destination, if the host is following a known crossing.
         void Placed(black::World& world, const Player* helper = nullptr);
 
+        /// @param slot Partner the simulation just placed.
+        /// @param leader Living teammate at the destination.
+        void Arrived(std::uint8_t slot, std::uint8_t leader) noexcept;
+
     private:
         /// A boundary remains identifiable when a unit is deactivated or its memory reused.
         struct Crossing
@@ -41,6 +45,16 @@ namespace multiplayer::campaign
             std::uint64_t Key = 0; ///< Script identity of the doorway.
             int Target = 0;        ///< Requested next unit.
             int Direction = 0;     ///< Direction of the original crossing.
+        };
+
+        /// Proof that the server itself landed a player alongside a specific active crossing.
+        struct Arrival
+        {
+            std::uint32_t Member = 0;       ///< Human admitted to the placed seat.
+            std::uint32_t Placement = 0;    ///< Exact discontinuity, invalidated on another landing.
+            std::uint32_t Leader = 0;       ///< Human already at the door.
+            std::uint8_t Seat = Unassigned; ///< Route of that human.
+            std::uint64_t Key = 0;          ///< Door identity at placement.
         };
 
         /// Progress through a single participant's movement history.
@@ -71,20 +85,29 @@ namespace multiplayer::campaign
         /// @param end Received feet.
         /// @param actor Current player body on the server.
         void Sweep(black::MissionObjects& objects, black::World& world, Walker& walker, const Vector& start, const Vector& end, black::Character& actor);
+        /// @param slot Route of the player to check.
+        /// @return Current server-observed gate or an empty crossing.
+        Crossing Reached(std::uint8_t slot) const noexcept;
+        /// @param slot Admitted human at the gate.
+        /// @param peer Latest server pose for that human.
+        /// @return Whether this landing still belongs to a nearby teammate's pending crossing.
+        bool Accompanied(std::uint8_t slot, const Player& peer) const noexcept;
+
         /// @param world Loaded world to resume or null after a teardown.
         /// @param rearm Restore the one-shot trigger when the local player turns back.
         void Release(black::World* world, bool rearm);
         /// @param world World transitioning to its next unit.
         void Advance(black::World& world);
 
-        AreaHistory history;                       ///< Shared one-shot scripts in both resident units.
-        API& network;                              ///< Session and participant paths.
-        std::array<Walker, Capacity> walkers = {}; ///< Per-slot movement cursors.
-        const Actors& actors;                      ///< Server characters with individual colliders.
-        Crossing pending;                          ///< Local deferred advance.
-        std::uint32_t host = 0;                    ///< Current room identity.
-        std::uint8_t load = 0;                     ///< Local mission generation.
-        bool stalled = false;                      ///< Only resume waits initiated here.
-        bool advancing = false;                    ///< Reentering the title after the group has caught up.
+        AreaHistory history;                         ///< Shared one-shot scripts in both resident units.
+        API& network;                                ///< Session and participant paths.
+        std::array<Arrival, Capacity> arrivals = {}; ///< Late joins and regroups that bypassed the thin trigger.
+        std::array<Walker, Capacity> walkers = {};   ///< Per-slot movement cursors.
+        const Actors& actors;                        ///< Server characters with individual colliders.
+        Crossing pending;                            ///< Local deferred advance.
+        std::uint32_t host = 0;                      ///< Current room identity.
+        std::uint8_t load = 0;                       ///< Local mission generation.
+        bool stalled = false;                        ///< Only resume waits initiated here.
+        bool advancing = false;                      ///< Reentering the title after the group has caught up.
     };
 }
