@@ -284,10 +284,17 @@ namespace multiplayer::campaign
             Suspend();
             return;
         }
-        if (!host->Ready || host->Level != world.Level || host->Unit != world.Unit)
+        if (!host->Ready || host->Level != world.Level)
         {
             if (authority)
                 Restore();
+            return;
+        }
+        if (host->Unit != world.Unit)
+        {
+            // Client brains must stay passive while the native unit catches up.
+            count = 0;
+            Suspend();
             return;
         }
         const bool entering = !authority;

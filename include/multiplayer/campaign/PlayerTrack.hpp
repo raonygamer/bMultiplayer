@@ -37,6 +37,12 @@ namespace multiplayer::campaign
         /// @param participant Session identity to distinguish reused slots.
         void UpdateLocal(const Player& player, std::uint64_t now, std::uint32_t participant) noexcept;
 
+        /// @param player Latest valid peer pose.
+        /// @param participant Current occupant of the slot.
+        /// @param current Local streaming unit.
+        /// @return Whether one side has advanced a gate from the last common unit.
+        bool Crossing(const Player& player, std::uint32_t participant, unsigned current) const noexcept;
+
         /// @return Body and view at the current presentation time.
         const PlayerFrame& GetFrame() const noexcept
         {

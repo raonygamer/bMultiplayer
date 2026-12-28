@@ -201,6 +201,36 @@ namespace
         RUNNER_CHECK(track.GetFrame().Feet == joined.Feet && !track.GetFrame().Speed);
     }
 
+    /// Both orders of a gate handoff preserve only the last shared life.
+    void Crossing()
+    {
+        PlayerTrack track;
+        auto pose = Walking(0);
+        RUNNER_CHECK(!track.Crossing(pose, 9, 2));
+        track.Update(pose, 100, 100, 9);
+        RUNNER_CHECK(!track.Crossing(pose, 9, 1));
+        RUNNER_CHECK(track.Crossing(pose, 9, 2));
+        RUNNER_CHECK(!track.Crossing(pose, 9, 3));
+        pose.Unit = 2;
+        RUNNER_CHECK(track.Crossing(pose, 9, 1));
+        RUNNER_CHECK(!track.Crossing(pose, 9, 3));
+        RUNNER_CHECK(!track.Crossing(pose, 10, 1));
+        pose.Joining = 1;
+        RUNNER_CHECK(!track.Crossing(pose, 9, 1));
+        pose.Joining = 0;
+        ++pose.Level;
+        RUNNER_CHECK(!track.Crossing(pose, 9, 1));
+        --pose.Level;
+        ++pose.Load;
+        RUNNER_CHECK(!track.Crossing(pose, 9, 1));
+        --pose.Load;
+        pose.Feet[0] = 2;
+        track.Update(pose, 150, 150, 9);
+        RUNNER_CHECK(track.GetFrame().Feet == pose.Feet);
+        RUNNER_CHECK(!track.Crossing(pose, 9, 1));
+        RUNNER_CHECK(track.Crossing(pose, 9, 3));
+    }
+
     /// The authority already has the actual body and must not render the previous network pose.
     void Local()
     {
@@ -223,5 +253,6 @@ namespace
     const Suite Recovered(BRUNNER_TEST_NAME, "recovery", Recovery);           ///< Gradual latency recovery.
     const Suite Lifetimes(BRUNNER_TEST_NAME, "interruptions", Interruptions); ///< Independent controller lifetimes.
     const Suite Gaps(BRUNNER_TEST_NAME, "stalls", Stalls);                    ///< Stale movement and discontinuous updates.
+    const Suite Gates(BRUNNER_TEST_NAME, "gates", Crossing);                  ///< Retain a living partner across a shared gate.
     const Suite Immediate(BRUNNER_TEST_NAME, "server", Local);                ///< Local motion without network buffering.
 }

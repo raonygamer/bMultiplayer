@@ -108,6 +108,13 @@ namespace multiplayer::campaign
         return std::lerp(std::min(2.8f, Speed), Speed, sprint);
     }
 
+    bool PlayerTrack::Crossing(const Player& player, std::uint32_t participant, unsigned current) const noexcept
+    {
+        if (!unit || !identity || participant != identity || player.Level != level || player.Load != load || player.Joining)
+            return false;
+        return (current == unit && player.Unit == unit + 1u) || (current == unit + 1u && player.Unit == unit);
+    }
+
     bool PlayerTrack::Continuous(const Player& player, std::uint32_t participant) const noexcept
     {
         return active && identity && participant == identity && player.Level == level && player.Unit == unit && player.Load == load &&

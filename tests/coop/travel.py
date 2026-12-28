@@ -330,6 +330,31 @@ def late(party, host, guest, ready):
     print("All three arrived in unit three after joining at the boundary", flush=True)
 
 
+def partner_crossings(host, guest):
+    """Keep the same living actor as either side leads across Naszran Town."""
+    def partner(client, slot):
+        bodies = [a for a in client.probe("actors", targets=True)["actors"] if a["partner"] == slot]
+        assert len(bodies) == 1, (client.name, slot, bodies)
+        body = bodies[0]
+        assert "assembly" in body and body.get("model"), (client.name, slot, body)
+        return body["slot"], body["target_id"], client.lines().count("multiplayer: partner ")
+
+    def identities():
+        return partner(host, 1), partner(guest, 0)
+
+    initial = identities()
+    visited = []
+
+    def check(unit):
+        actual = identities()
+        assert actual == initial, (unit, initial, actual)
+        visited.append(unit)
+
+    travel(host, guest, 5, check)
+    assert visited == [1, 2, 3, 4, 5, 6], visited
+    print("Both partners kept their original bodies and equipment through five gates", flush=True)
+
+
 def travel(host, guest, level, visit=None):
     """Cross every boundary without using a direct unit switch."""
     loads = [pose(c)["load"] for c in (host, guest)]

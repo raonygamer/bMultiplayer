@@ -428,9 +428,15 @@ namespace multiplayer::campaign
         auto& state = partners[slot];
         auto* body = Partner(slot);
         const auto host = network.GetRoom().Mode == Role::Host;
-        if ((state.Participant && state.Participant != network.GetParticipant(slot)) ||
-            (host && !network.GetPlacement(slot)) || !player || !player->Ready || !player->InMission || player->Down || player->Level != world.Level || player->Unit != world.Unit ||
-            !Bounded(player->Feet) || !Bounded(player->Movement) || std::abs(player->Yaw) > 360 || std::abs(player->Pitch) > 91)
+        const auto participant = network.GetParticipant(slot);
+        const bool valid = (!state.Participant || state.Participant == participant) && (!host || network.GetPlacement(slot)) &&
+                           player && player->Ready && player->InMission && !player->Down && player->Level == world.Level &&
+                           Bounded(player->Feet) && Bounded(player->Movement) && std::abs(player->Yaw) <= 360 && std::abs(player->Pitch) <= 91;
+        // The two titles switch buffers on different ticks. Keep the living
+        // actor at the gate until we can apply a pose in the same unit.
+        if (!host && body && valid && state.Movement.Crossing(*player, participant, world.Unit))
+            return;
+        if (!valid || player->Unit != world.Unit)
         {
             if (body)
                 if (auto* pool = CharacterPool::Get())
@@ -470,7 +476,7 @@ namespace multiplayer::campaign
             state.Placement = network.GetPlacement(slot);
             state.Movement = {};
         }
-        state.Participant = network.GetParticipant(slot);
+        state.Participant = participant;
         if (host)
             state.Movement.UpdateLocal(*player, now, state.Participant);
         else
