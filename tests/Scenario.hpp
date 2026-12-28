@@ -137,6 +137,8 @@ namespace multiplayer::tests
         std::uint32_t sounds = 0;                                              ///< Shots delivered to a bound voice.
         std::uint32_t noises = 0;                                              ///< AI hearing events originating from partners.
         std::string difficulty;                                                ///< ID most recently focused by the difficulty page, including mod rows.
+        std::map<std::string, std::string> statistics;                         ///< Last personal totals shown on the Operator Profile page.
+        foundry::events::EventBus::Subscription profile;                       ///< Observes the title's formatted career data.
         foundry::events::EventBus::Subscription preview;                       ///< Watches focus without changing the profile.
         foundry::debug::http::ModCommand command;                              ///< Owned until test mod teardown.
     };

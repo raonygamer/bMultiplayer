@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 import time
 
+from career import career
 from collection import collection, missed_intel
 from combat import body_contact, contact, crowded_focus, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
@@ -157,7 +158,7 @@ def main():
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
-        "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
+        "compound", "travel", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
         "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "crowded-focus", "dedicated-crossings", "slope-drop", "squad-crossings", "squad-focus", "public-lobby", "body-contact",
@@ -229,6 +230,9 @@ def main():
                 if not args.other_game or not args.other_game.is_file():
                     parser.error("--scenario revision requires --other-game with the other release")
                 revision(party, args.other_game.resolve())
+                return
+            if args.scenario in ("career", "career-campaign"):
+                career(party, ready, args.scenario == "career-campaign")
                 return
             if args.scenario == "first-run":
                 first_run(party, ready)

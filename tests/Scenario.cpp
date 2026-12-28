@@ -23,11 +23,13 @@
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/PickupModel.hpp>
+#include <foundry/black/Profile.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/ui/screens/DifficultyScene.hpp>
+#include <foundry/ui/screens/OperatorProfileScene.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -41,6 +43,12 @@ namespace multiplayer::tests
     using namespace foundry::debug::http;
 
     Scenario::Scenario(session::Session& service, campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks) :
+        profile(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::OperatorProfileBuilding>([this](const auto& event)
+    {
+        statistics.clear();
+        for (const auto& row : event.Stats)
+            statistics.emplace(row.ID, row.Value.Value);
+    })),
         preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
     {
         difficulty = event.Choice.Button.ID;
@@ -52,6 +60,26 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "career")
+        {
+            const auto* progress = CampaignProgress::Get();
+            const auto* weights = Completion::Weights.Get();
+            if (!progress || !weights)
+                return { { "error", "career data unavailable" } };
+            result["statistics"] = statistics;
+            result["results"] = JSON::array();
+            result["unlocked"] = JSON::array();
+            result["weights"] = *weights;
+            for (const auto& tier : progress->Missions)
+            {
+                for (const auto& mission : tier)
+                {
+                    result["results"].push_back(static_cast<int>(mission.Result));
+                    result["unlocked"].push_back(mission.Unlocked != 0);
+                }
+            }
+            return result;
+        }
         if (action == "defence")
         {
             watching = request.Arguments.value("start", false);

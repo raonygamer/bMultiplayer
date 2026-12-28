@@ -165,6 +165,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 
 | Campaign | What the test checks |
 | --- | --- |
+| `career`, `career-campaign` | Put a new guest on a lossy link with a returning host. Delay a kill, save after Veblensk or all eight missions, restart both games and check personal progress in Operator Profile. The longer run needs a host save with every Easy mission unlocked. |
 | `first-run` | Use two empty profiles, connect by address on a custom port, finish Veblensk and restart each copy to verify its own save. Allow about five minutes for the opening credits and the mission. |
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
 | `campaign-link` | Host on a custom port. Route the guest through loopback with 9% packet loss, duplicates, reordering and 12–79 ms of one-way delay for all eight missions and saves. |
