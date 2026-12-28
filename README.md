@@ -1,21 +1,26 @@
 # bMultiplayer
 
-Stock BLACK campaign co-op for bRunner. bFoundry owns the TCP and UDP sockets. Both hosting modes support eight human players.
+Play BLACK’s campaign with up to eight people. One player can host while playing, or you can run a dedicated server with all eight seats available. Both modes work with stock BLACK and bFoundry.
 
 ## Running
 
-Build this branch with bFoundry 1.4.15 or later. Install the same build on all machines. Admission checks the BLACK revision, campaign protocol, bRunner, bJIT, bKRNL, bFoundry and every loaded mod, including bMultiplayer. Both peers compare the actual loaded manifests before assigning a seat. An installed but disabled package does not participate.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.15 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
-Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
+| What you want to do | Choose in MULTIPLAYER |
+| --- | --- |
+| Host on a trusted LAN | **CREATE SERVER → START SERVER → SELECT MISSION** |
+| Find a local game | **JOIN SERVER** and select the host |
+| Join by local address | **DIRECT CONNECT** and enter the host’s IPv4 address and port |
+| Host a private game | **CREATE SERVER**, set **ACCESS** to **INVITE ONLY**, then **START SERVER → COPY INVITE** |
+| Join with a link | **PASTE INVITE** or Ctrl+V, for both invites and public server links |
 
-```sh
-cmake --preset linux-release
-cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
-out/build/linux-release/tests/brunner-tests --filter campaign
-ctest --test-dir out/build/linux-release --output-on-failure
-```
+The host picks the mission. Guests follow automatically, including players who join during a mission. LAN is the default and uses unencrypted traffic on your local network. For Internet play, set **LINK ADDRESS** to a reachable IPv4 address and make the listening port reachable over TCP and UDP. No port changes are needed between machines that can already reach each other.
 
-Import the resulting bmultiplayer .bmod through MODS. With no configuration it stays offline and opens no socket. Open **MULTIPLAYER** directly below the original campaign button. For a LAN game, choose **CREATE SERVER → START SERVER → SELECT MISSION**. The default port is 45410. Hosting through this menu listens on all IPv4 interfaces. On a trusted LAN, use **JOIN SERVER** and confirm the first available room or select another, or use **DIRECT CONNECT** with its IPv4 address and port. Select a field to type or paste an address such as `192.168.1.42:45410` or edit the port separately. Click to place the caret, drag or use Shift and the arrow keys to select, and press Enter to apply or Escape to cancel. On a controller, move around the keypad and select **OK** or press Start to apply. Back cancels the edit. **LEAVE SERVER** closes the session. The game keeps running when a host or guest window loses focus. Leaving the session restores your current pause preference.
+If a join fails with a version mismatch, compare the BLACK revision, bRunner, bJIT, bKRNL, bFoundry and the list of enabled mods with the host. Admission checks the campaign protocol and each loaded mod’s identity and version before assigning a seat. Disabled packages do not participate.
+
+### Lobby controls
+
+Hosting from the menu listens on all IPv4 interfaces using port 45410 by default. Staying offline opens no game socket. Select a field to type or paste an address such as `192.168.1.42:45410` or edit the port separately. Click to place the caret, drag or use Shift and the arrow keys to select, and press Enter to apply or Escape to cancel. On a controller, move around the keypad and select **OK** or press Start to apply. Back cancels the edit. **LEAVE SERVER** closes the session. The game keeps running when a host or guest window loses focus. Leaving the session restores your current pause preference.
 
 The lobby starts with your operator name. Edit **CALLSIGN** to change it for this session. The title demo stays off while this menu is open. If players share a callsign, both the roster and mission markers add their seat numbers. Guests appear beside the host or on a clear part of the host’s trail, facing their teammate. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. In play, hold **J** or both stick clicks for one second. Rebind **REGROUP (HOLD)** in the keyboard or controller options. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. One hold can revive several teammates in reach. Each helper has independent progress, so stepping away only cancels your own hold. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry. Quitting as a guest leaves the party. When the host quits a mission, everyone returns to the room. After a win the host sends the final objective totals before each player finishes the normal results and save screens. Personal statistics stay local. The host can choose the next mission while the guests finish saving.
 
@@ -108,6 +113,17 @@ Guests send trigger presses. The server uses the last validated look input befor
 Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. The host times rescues and checks each helper’s distance and identity. A downed guest returns only after the host places them at a safe landing. The same ordered update carries the server’s health balance, so delayed hits cannot undo the rescue. The server resolves combat and moving-object hits against each guest’s character. BLACK handles magazine changes and reload animations locally.
 
 Hand grenades, launcher rounds and rockets use each game’s native projectile pool. Guests send a throw or a launcher button. The server checks the weapon, reserve and recovery time shared with primary fire. It resolves the muzzle against cover and sends the launch to every guest, including the shooter. BLACK calculates its flight, bounces and fuse. The host confirms the explosion point. A guest that hits something first waits up to 320 ms of simulation time for the answer, then uses its own contact. Late replies cannot detonate a reused slot. A melee press names no victim. The server sweeps the weapon butt against the nearest exposed character, checks friendly fire and lets BLACK calculate the damage. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
+
+## Building from source
+
+Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
+
+```sh
+cmake --preset linux-release
+cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
+out/build/linux-release/tests/brunner-tests --filter campaign
+ctest --test-dir out/build/linux-release --output-on-failure
+```
 
 ## Live campaign tests
 
