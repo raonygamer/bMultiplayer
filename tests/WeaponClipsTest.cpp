@@ -228,6 +228,52 @@ namespace
         REQUIRE(!pose.Action && phase == 12.f);
     }
 
+    /// Parse only bounded weapon sound triggers, then handle pauses, shell wraps and dropped packets.
+    void EquipmentSounds()
+    {
+        using namespace black;
+        Bytes bank(0xC0);
+        AnimationTrigger insert{ 19.f, 64, 0, 96 };
+        AnimationArgument argument{};
+        argument.Format = 2;
+        argument.Text = 128;
+        Put(bank, 16, insert);
+        Put(bank, 64, "animtrigger:gunaudio");
+        Put(bank, 96, argument);
+        Put(bank, 128, "Shell");
+        WeaponSounds sounds;
+        sounds.Read(bank, 502, 16, 1, 36.f, .65f);
+        REQUIRE(sounds.Events.size() == 1 && sounds.Events[0].Time.Tick == 49);
+        REQUIRE(sounds.Events[0].Key == *ResourceKey::Encode("Shell") && !sounds.Events[0].Shared);
+        sounds.Read(bank, 502, 16, 500, 36.f, 1.f);
+        sounds.Read(bank, 502, 16, 1, 17.f, 1.f);
+        insert.Arguments = 0xFFFFFFFC;
+        Put(bank, 16, insert);
+        sounds.Read(bank, 502, 16, 1, 36.f, 1.f);
+        REQUIRE(sounds.Events.size() == 1);
+        REQUIRE(ActionTime::At("FP_SG_S_502", 11.f).Tick == 44);
+        REQUIRE(!ActionTime::At("FP_SG_S_5xx", 1.f).Clip);
+        REQUIRE(!ActionTime::At("FP_SG_S_502", -1.f).Clip);
+        REQUIRE(!ActionTime::At("FP_SG_S_502", 600.f).Clip);
+        CueTrack track;
+        REQUIRE(track.Advance(sounds.Events, { 502, 44 }, 100).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 58 }, 128).size() == 1);
+        REQUIRE(track.Advance(sounds.Events, { 502, 58 }, 144).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 8 }, 205).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 49 }, 330).size() == 1);
+        REQUIRE(track.Advance(sounds.Events, {}, 388).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 120 }, 701).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 0xFFFF }, 710).empty());
+        REQUIRE(track.Advance(sounds.Events, { 101, 53 }, 781).empty());
+        unsigned played = 0;
+        for (unsigned i = 0; i < 100; ++i)
+        {
+            track.Advance(sounds.Events, {}, 1000);
+            played += static_cast<unsigned>(track.Advance(sounds.Events, { 502, 55 }, 1000).size());
+        }
+        REQUIRE(played == 4);
+    }
+
     /// The view weapon's skew and depth must not move the world stock or support palm.
     void Contacts()
     {
@@ -288,6 +334,7 @@ static int Run()
     Bundles();
     Playback();
     Contacts();
+    EquipmentSounds();
     return 0;
 }
 

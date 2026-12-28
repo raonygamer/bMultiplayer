@@ -319,6 +319,11 @@ namespace
         REQUIRE(track.Read(80, pose) && std::abs(pose.Gun.Position[0] - .09f) < .0001f);
         REQUIRE(std::abs(pose.Magazine.Position[2] - .22f) < .0001f);
         auto invalid = sample;
+        invalid.Clock = { 0, 32 };
+        REQUIRE(!track.Push(player, invalid, 81));
+        invalid.Clock = { 65535, 0 };
+        REQUIRE(!track.Push(player, invalid, 81));
+        invalid = sample;
         invalid.Magazine.Basis.Up = invalid.Magazine.Basis.Forward;
         REQUIRE(!track.Push(player, invalid, 82));
         invalid = sample;

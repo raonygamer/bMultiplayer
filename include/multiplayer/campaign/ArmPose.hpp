@@ -2,6 +2,7 @@
 
 #include <multiplayer/Export.hpp>
 
+#include <multiplayer/campaign/WeaponCue.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 /// Retargeting of first-person hands to a campaign soldier.
@@ -58,6 +59,7 @@ namespace multiplayer::campaign
         float Raised = 0;        ///< Shoulder lift as the player takes aim.
         float Released = 0;      ///< Free hand released for a weapon action.
         Joint Magazine{};        ///< Detachable part relative to its latched pose.
+        ActionTime Clock{};      ///< Equipment sound time, interpolated with the pose.
     };
 
     /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
@@ -103,6 +105,7 @@ namespace multiplayer::campaign
         PackedJoint Gun;                            ///< Camera-relative weapon pose.
         PackedJoint Support;                        ///< Camera-relative support hand.
         PackedJoint Magazine;                       ///< Relative magazine motion, identity when seated.
+        ActionTime Clock{};                         ///< First-person clip and cursor, never a sample key.
 
         /// @param player Local campaign snapshot.
         /// @param pose Live first-person joints.

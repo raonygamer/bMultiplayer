@@ -83,6 +83,19 @@ namespace multiplayer::tests
 
         std::map<std::uint32_t, Playback> playback; ///< Per-slot counts, observed only in scenario builds.
 
+        /// Actual sound requests observed at a dictionary or in the positional queue.
+        struct Cue
+        {
+            std::uint64_t Key; ///< Chosen sample.
+            float Time;        ///< Local mission clock.
+            Vector Position;   ///< Listener-relative tests compare this against the partner.
+            bool Local;        ///< Weapon dictionary lookup on the shooter.
+            bool Accepted;     ///< Found or accepted as a positional voice.
+        };
+
+        std::array<Cue, 96> cues{}; ///< Bounded history, independent of the gameplay clock.
+        std::size_t cueCount = 0;   ///< Number written since scenario startup.
+
         /// Tracks one-frame requests even between debugger polls.
         struct GestureSample
         {

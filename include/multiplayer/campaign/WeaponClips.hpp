@@ -52,10 +52,12 @@ namespace multiplayer::campaign
         unsigned Count = 0;              ///< Number of valid firing takes.
         ShellLoop Shells;                ///< Optional per-shell action.
         WeaponClip Reload;               ///< Whole magazine or shell loading action.
+        WeaponSounds Sounds;             ///< Native equipment events for the same actions.
 
         /// @param bundle An unrelocated first-person .db read through the mounted disc.
         /// @param magazine Magazine bone selected for this model, or zero if none detaches.
+        /// @param samples Companion .wdd if available.
         /// @return The validated clip set, empty for incomplete or unsupported bundles.
-        static WeaponClips Read(std::span<const std::byte> bundle, unsigned magazine);
+        static WeaponClips Read(std::span<const std::byte> bundle, unsigned magazine, std::span<const std::byte> samples = {});
     };
 }

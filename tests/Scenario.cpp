@@ -28,6 +28,7 @@
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
+#include <foundry/black/SoundQueue.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/ui/debug/DebugWorkspace.hpp>
 #include <foundry/ui/screens/DifficultyScene.hpp>
@@ -335,6 +336,18 @@ namespace multiplayer::tests
                 return { { "swing", false } };
             WeaponInstance::Melee(body.Carried.Weapon);
             return { { "swing", true } };
+        }
+        if (action == "foley")
+        {
+            result["count"] = cueCount;
+            result["time"] = world->Timer.Time;
+            result["sounds"] = JSON::array();
+            for (auto i = cueCount - std::min(cues.size(), cueCount); i < cueCount; ++i)
+            {
+                const auto& cue = cues[i % cues.size()];
+                result["sounds"].push_back({ i, ResourceKey::Decode(cue.Key), cue.Time, cue.Position, cue.Local, cue.Accepted });
+            }
+            return result;
         }
         if (action == "weapon_pose")
         {
@@ -1107,6 +1120,29 @@ namespace multiplayer::tests
             original(pool, always, from, to);
             if (pool->Lifetime != before)
                 ++tracers;
+        });
+        hooks.HookFunction(SoundQueue::Submit, [this](auto& original, GPointer<SoundQueue> queue, GPointer<SoundTicket> ticket, GPointer<const PlayRequest> request) -> GPointer<SoundTicket>
+        {
+            const GPointer<SoundTicket> result = original(queue, ticket, request);
+            const auto* world = World::Get();
+            if (world && request && request->Group == PlayRequest::WorldFoleyGroup && request->Sample && request->Sample->Data)
+            {
+                const auto& point = request->Position;
+                const bool accepted = result && result->Entry && request->Gain > 0 && request->Level > 0 &&
+                                      (request->Sample->Data->Flags & Wave::Positional) && request->Sample->Data->Format.Size;
+                cues[cueCount++ % cues.size()] = { request->Sample->Key, world->Timer.Time, { point[0], point[1], point[2] }, false, accepted };
+            }
+            return result;
+        });
+        hooks.HookFunction(SoundDictionary::Search, [this](auto& original, GPointer<SoundDictionary> dictionary, GPointer<const std::uint64_t> key, std::uint32_t random) -> GPointer<SoundSample>
+        {
+            // USA 0x14D636 is the return from the view weapon's own sample lookup.
+            const auto site = original.GetFrame().GetReturnAddress();
+            const GPointer<SoundSample> sample = original(dictionary, key, random);
+            const auto* world = World::Get();
+            if (world && key && site == 0x14D636)
+                cues[cueCount++ % cues.size()] = { *key, world->Timer.Time, {}, true, sample && sample->Data };
+            return sample;
         });
         // After the positional Play call, ESP points at the saved WeaponSound
         // from ESI. The request is still on the stack at ESP+0x20 (0x14AFD5).

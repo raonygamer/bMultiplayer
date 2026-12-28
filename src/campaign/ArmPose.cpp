@@ -167,7 +167,7 @@ namespace multiplayer::campaign
 
     bool ArmSample::Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept
     {
-        if (!player.Weapon || !Valid(pose.Gun) || !Valid(pose.Support))
+        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support))
             return false;
         Level = player.Level;
         Unit = player.Unit;
@@ -176,6 +176,7 @@ namespace multiplayer::campaign
         Flags = (pose.Aiming ? Sights : 0) | (pose.Released > 0.f ? FreeHand : 0);
         Action = player.Stance & Player::Action;
         Time = static_cast<std::uint16_t>(now);
+        Clock = pose.Clock;
         Gun = Pack(pose.Gun);
         Support = Pack(pose.Support);
         Magazine = Pack(Valid(pose.Magazine) ? pose.Magazine : Joint{});
@@ -184,7 +185,7 @@ namespace multiplayer::campaign
 
     bool ArmSample::Decode(const Player& player, ArmPose& pose) const noexcept
     {
-        if (!Weapon || Weapon != player.Weapon || Level != player.Level || Unit != player.Unit || Load != player.Load || (Flags & ~(Sights | FreeHand)) ||
+        if (!Weapon || !Clock.Valid() || Weapon != player.Weapon || Level != player.Level || Unit != player.Unit || Load != player.Load || (Flags & ~(Sights | FreeHand)) ||
             (Action & ~Player::Action) || (Action & (Action - 1)))
             return false;
         ArmPose result;
@@ -192,6 +193,7 @@ namespace multiplayer::campaign
             return false;
         result.Aiming = (Flags & Sights) != 0;
         result.Action = Action;
+        result.Clock = Clock;
         result.Raised = result.Aiming ? 1.f : 0.f;
         result.Released = (Flags & FreeHand) ? 1.f : 0.f;
         pose = result;
@@ -245,6 +247,10 @@ namespace multiplayer::campaign
             const auto t = static_cast<float>(elapsed) / duration;
             pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
             pose.Support = Joint::Blend(previous.Support, current.Support, t);
+            if (current.Clock.Clip == previous.Clock.Clip && current.Clock.Tick >= previous.Clock.Tick)
+                pose.Clock.Tick = static_cast<std::uint16_t>(std::lerp(static_cast<float>(previous.Clock.Tick), static_cast<float>(current.Clock.Tick), t));
+            else if (t < .5f)
+                pose.Clock = previous.Clock;
             // The same locator switches from a falling magazine to the
             // replacement. Never interpolate the spent one back into the hand.
             const auto travel = Add(current.Magazine.Position, previous.Magazine.Position, -1.f);

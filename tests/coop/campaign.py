@@ -10,7 +10,7 @@ import time
 from career import career
 from chat import chat, chat_operator, chat_room, protected_chat
 from collection import collection, missed_intel
-from combat import body_contact, contact, crowded_focus, delayed_death, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
+from combat import body_contact, contact, crowded_focus, delayed_death, equipment_sounds, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
 from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
@@ -159,7 +159,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
-        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "grip-loss", "soldier", "strike",
+        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "equipment-sounds", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
@@ -306,6 +306,8 @@ def main():
             level = args.level if args.scenario in ("travel", "story", "passages", "reentry") else 3
             if args.scenario in ("street", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "slope-drop", "contact", "body-contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
+            elif args.scenario == "equipment-sounds":
+                level = 3
             elif args.scenario == "partner-crossings":
                 level = 5
             elif args.scenario in ("grenades", "gestures", "grip-loss"):
@@ -473,6 +475,9 @@ def main():
             elif args.scenario in ("explosives", "debris"):
                 ready(host, guest)
                 explosives(host, guest, debris=args.scenario == "debris")
+            elif args.scenario == "equipment-sounds":
+                ready(host, guest)
+                equipment_sounds(host, guest)
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)

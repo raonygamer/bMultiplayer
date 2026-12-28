@@ -438,7 +438,8 @@ namespace multiplayer::campaign
     {
         auto& state = partners[slot];
         auto* body = Partner(slot);
-        const auto host = network.GetRoom().Mode == Role::Host;
+        const auto& room = network.GetRoom();
+        const auto host = room.Mode == Role::Host;
         const auto participant = network.GetParticipant(slot);
         const bool valid = (!state.Participant || state.Participant == participant) && (!host || network.GetPlacement(slot)) &&
                            player && player->Ready && player->InMission && !player->Down && player->Level == world.Level &&
@@ -488,6 +489,7 @@ namespace multiplayer::campaign
             state.Movement = {};
             state.Reach = {};
             state.Arms = {};
+            state.Cues = {};
         }
         state.Participant = participant;
         if (host)
@@ -497,13 +499,22 @@ namespace multiplayer::campaign
         if (reserve.Owns(body->Brain))
             Drive(*body->Brain);
         if (state.Weapon != player->Weapon)
+        {
             state.Arms = {};
+            state.Cues = {};
+        }
         Equip(state, player->Weapon, now);
         ArmSample sample;
         if (network.Receive(slot, Stream::Arms, { reinterpret_cast<std::uint8_t*>(&sample), sizeof(sample) }) == sizeof(sample))
             state.Arms.Push(*player, sample, now);
         if (auto gun = body->Carried.Weapon)
+        {
             gun->Suppressed = (player->Stance & Player::Suppressed) != 0;
+            ArmPose pose;
+            if (!room.IsDedicatedServer() && gun->Definition && gun->ID + 1 == player->Weapon && state.Arms.Read(now, pose))
+                if (const auto* clips = library.Find(gun->ID, gun->Definition->Name))
+                    foley.Play(*body, clips->Sounds, state.Cues.Advance(clips->Sounds.Events, pose.Clock, now));
+        }
         if (!host)
         {
             const auto& frame = state.Movement.GetFrame();

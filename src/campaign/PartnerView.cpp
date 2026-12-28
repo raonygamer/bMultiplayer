@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace multiplayer::campaign
@@ -344,6 +345,11 @@ namespace multiplayer::campaign
         const auto left = root.Transform({ XYZ(palm.Right), XYZ(palm.Up), XYZ(palm.Forward), XYZ(palm.Position) });
         ArmSample sample;
         ArmPose pose{ gun, left, held->Aiming != 0 };
+        const auto& name = rig.As<black::AnimationController>()->Name;
+        const auto size = static_cast<std::size_t>(std::ranges::find(name, '\0') - std::begin(name));
+        // BLACK lets the shell counter run across repeated clips.
+        const auto phase = palette.Frames > 0.f && palette.Sampled >= palette.Frames ? std::fmod(palette.Sampled, palette.Frames) : palette.Sampled;
+        pose.Clock = ActionTime::At({ name, size }, phase);
         const auto action = local.Stance & Player::Action;
         pose.Released = (action && action != Player::Firing) ? 1.f : 0.f;
         if (action == Player::Reloading)

@@ -14,6 +14,7 @@
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/SoldierMotion.hpp>
 #include <multiplayer/campaign/WaveSchedule.hpp>
+#include <multiplayer/campaign/WeaponFoley.hpp>
 #include <multiplayer/campaign/WeaponLibrary.hpp>
 #include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
@@ -289,6 +290,7 @@ namespace multiplayer::campaign
             PlayerTrack Movement;                     ///< Time-aligned remote body and viewpoint.
             std::array<LegTrack, 2> Legs;             ///< Independent leg transitions between native gait samples.
             ArmTrack Arms;                            ///< First-person pose timeline.
+            CueTrack Cues;                            ///< Per-occupant equipment playhead.
             SupportPath Reach;                        ///< Last rendered path to and from the magazine.
             bool Sidearm = false;                     ///< Weapon model needs the two-handed pistol grip.
         };
@@ -321,6 +323,7 @@ namespace multiplayer::campaign
 
         std::array<foundry::GPointer<black::MuzzleTransform>, Capacity + protocol::NPCCount> prepared{}; ///< Matching skin buffer for the updated weapon socket.
         WeaponLibrary library;                                                                           ///< Native first-person actions from the mounted game.
+        WeaponFoley foley;                                                                               ///< Title-owned positional samples, shared by all partners.
         std::array<WeaponParts, 256> parts{};                                                            ///< Per-weapon stage geometry shared between soldiers.
         std::array<SoldierMotion, protocol::NPCCount> soldiers{};                                        ///< Same time base as the title weapon simulation.
         std::array<Joint, Capacity + protocol::NPCCount> magazines{};                                    ///< Animated magazine transforms at the current weapon sample.

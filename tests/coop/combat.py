@@ -914,6 +914,45 @@ def paused_shots(host, guest):
         print(f"Host lock held, resume restored live fire, prior menu {nested}", flush=True)
 
 
+def equipment_sounds(host, guest):
+    """Compare the actual view-rig lookups to accepted positional voices on the other machine."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for owner, observer, tag, rounds, count in (
+            (guest, host, "M16", 15, 4), (guest, host, "AK1", 18, 5),
+            (guest, host, "SHG", 4, 4), (guest, host, "RM1", 4, 12),
+            (host, guest, "GK1", 4, 3)):
+        equip(owner, "BG1_" + tag, rounds)
+        owner.wait(lambda: not owner.call("mission")["player"].get("switching", True),
+                   "finish weapon selection", 7)
+        owner.wait(lambda: owner.probe("weapon_pose")["name"].endswith("_S_001"),
+                   "finish drawing " + tag, 6)
+        if tag in ("SHG", "RM1"):
+            # Exercise the repeating insert action and both closing mechanisms.
+            owner.key("Mouse1", .18)
+            owner.wait(lambda: owner.probe()["rounds"] < rounds, "fire a shell")
+            owner.wait(lambda: owner.probe()["animation"] == 0, "finish cycling the pump", 5)
+        time.sleep(.35)
+        initial = owner.probe("foley")
+        remote = observer.probe("foley")
+        owner.key("r")
+        owner.wait(lambda: owner.probe()["animation"] == 10, "start reloading " + tag, 4)
+        owner.wait(lambda: owner.probe()["animation"] == 0, "finish reloading " + tag, 10)
+        time.sleep(.35)
+        local = [entry for entry in owner.probe("foley")["sounds"]
+                 if entry[0] >= initial["count"] and entry[4]]
+        assert len(local) == count and all(entry[5] for entry in local), (tag, local)
+        names = [entry[1] for entry in local]
+        received = [entry for entry in observer.probe("foley")["sounds"]
+                    if entry[0] >= remote["count"] and not entry[4] and entry[1] in names]
+        assert [entry[1] for entry in received] == names and all(entry[5] for entry in received), (tag, names, received)
+        origin = owner.probe()["position"][:3]
+        for source, target in zip(local, received):
+            assert abs((source[2] - initial["time"]) - (target[2] - remote["time"])) < .22, (tag, source, target)
+            x, y, z = target[3]
+            assert math.dist((x, z), (origin[0], origin[2])) < .2 and .8 < y - origin[1] < 1.65, (tag, target, origin)
+        print(f"{owner.name} {tag}: all {count} cues accepted once at the partner", flush=True)
+
+
 def grip_loss(host, guest, link):
     """Drop only the live arms and leave authoritative actions and positions intact."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
