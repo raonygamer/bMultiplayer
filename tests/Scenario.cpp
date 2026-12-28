@@ -311,6 +311,24 @@ namespace multiplayer::tests
             }
             return result;
         }
+        if (action == "loose")
+        {
+            const auto origin = request.Arguments.at("point").get<Vector>();
+            const auto velocity = request.Arguments.value("velocity", Vector{});
+            const auto variant = request.Arguments.at("variant").get<unsigned>();
+            auto& tools = foundry::GetRuntime().GetMissionTools();
+            const bool ok = room.Mode == Role::Host && tools.GetLevels().Drop({ 2, variant, origin }, { velocity, {} });
+            return { { "ok", ok } };
+        }
+        if (action == "surface")
+        {
+            const auto from = request.Arguments.at("from").get<black::Vector3>();
+            const auto to = request.Arguments.at("to").get<black::Vector3>();
+            campaign::Sightline sight;
+            WorldHit block{};
+            const bool clear = sight.Clear(*world, from, to, &block);
+            return { { "clear", clear }, { "point", block.Point }, { "normal", block.Normal }, { "prop", bool(block.Entity) } };
+        }
         if (action == "inventory")
         {
             const auto& held = body.Carried;

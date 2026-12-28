@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Sightline.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Collision.hpp>
@@ -59,6 +60,44 @@ namespace multiplayer::campaign
             body->Linear[2] *= retain;
         }
 
+        /// @param sight Reused mission collision query.
+        /// @param pickup Unscripted, moving drop tracked by the server.
+        /// @param previous Last observed model origin.
+        /// @param position Current model origin sent to guests.
+        /// @note A rifle crossing the Veblensk slope can fall indefinitely once
+        ///       its centre passes under the sector's collision surface.
+        void RecoverBuriedDrop(Sightline& sight, black::Pickup& pickup, const Vector& previous, Vector& position)
+        {
+            if (!black::Pickup::Refresh || !pickup.Physics || previous[1] - position[1] < .04f)
+                return;
+            const auto assembly = pickup.Physics->Assembly;
+            if (!assembly || assembly->Count != 1 || !assembly->Fixtures)
+                return;
+            const auto body = assembly->Fixtures->Body;
+            auto* world = black::World::Get();
+            if (!world || world->Transition || !body || !body->World || !(body->Linear[1] < 0.f))
+                return;
+
+            // Allow for a partially buried initial placement. Probe the new
+            // horizontal position so a drop can fall clear of a ledge. Ignore
+            // props, steep faces and the first eight centimetres of contact.
+            const Vector from{ position[0], previous[1] + .65f, position[2] };
+            const Vector to{ position[0], position[1] + .08f, position[2] };
+            black::WorldHit floor{};
+            if (sight.Clear(*world, from, to, &floor) || floor.Entity || floor.Sector < 0 || !(floor.Normal[1] >= .6f) ||
+                !(floor.Point[1] >= to[1] && floor.Point[1] <= from[1]))
+                return;
+
+            // BLACK seeds the next step from the pickup frame. Updating the
+            // solver position alone lasts one tick. Leave spin and lateral
+            // motion to the same body and refresh the pickup's spatial node.
+            const float height = floor.Point[1] + .18f;
+            body->Linear[1] = 0.f;
+            pickup.Position[1] = height;
+            position[1] = height;
+            black::Pickup::Refresh(foundry::GPointer<black::Pickup>::Of(&pickup), foundry::GPointer<black::World>::Of(world));
+        }
+
         /// @param previous Last pose sent to the guests.
         /// @param next Current native physics result.
         /// @param axes Quantized orientation of the new pose.
@@ -73,19 +112,20 @@ namespace multiplayer::campaign
         }
     }
 
-    void WorldItems::Observe(Placed& placed, const black::Pickup& pickup)
+    void WorldItems::Observe(Placed& placed, black::Pickup& pickup)
     {
         const auto elapsed = clock - placed.Sample;
         if (elapsed < SamplePeriod)
             return;
         placed.Sample = clock;
-        const auto frame = Frame(pickup);
+        auto frame = Frame(pickup);
         PackedBasis axes;
         if (!axes.Encode(frame) || !Changed(placed.Item, frame, axes) || !std::ranges::all_of(frame.Position, [](float value)
         {
             return std::abs(value) < 100000.f;
         }))
             return;
+        RecoverBuriedDrop(sight, pickup, placed.Item.Point, frame.Position);
         if (pickup.Physics && elapsed <= 200 && std::abs(frame.Position[1] - placed.Item.Point[1]) < .014f)
         {
             placed.Supported += elapsed;

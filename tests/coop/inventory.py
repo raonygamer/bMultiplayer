@@ -297,6 +297,57 @@ def matching_drops(host, *guests):
     return True
 
 
+def slope_drop(host, guest):
+    """Reproduce a rifle clipping Veblensk's slope, then let a second one fall normally."""
+    def floor(x, z):
+        hit = host.probe("surface", **{"from": [x, 0., z], "to": [x, -15., z]})
+        assert not hit["clear"] and not hit["prop"] and hit["normal"][1] > .6, hit
+        return hit["point"][1]
+
+    for x, z, offset, velocity in ((-44.412, 36.658, -.17, [-1.21, -4.2, .53]),
+                                   (-40.82, 36.848, 3., [0., -1., 0.])):
+        # The first origin and velocity were measured as an enemy rifle
+        # passed through the sloping sector beside the first street.
+        origin = [x, floor(x, z) + offset, z]
+        previous = {(i["index"], i["spawn_frame"]) for i in drops(host)}
+        assert host.probe("loose", variant=5, point=origin, velocity=velocity)["ok"]
+
+        def new_rifle():
+            return next((i for i in drops(host) if i["kind"] == 2 and i["variant"] == 5
+                         and abs(i["position"][0] - x) < 2 and abs(i["position"][2] - z) < 2
+                         and (i["index"], i["spawn_frame"]) not in previous), None)
+
+        rifle = host.wait(new_rifle, "allocate a live rifle on the slope", 4)
+        assert rifle["dynamic"] and rifle["rounds"] == 60, rifle
+        if offset > 0:
+            assert rifle["position"][1] > origin[1] - 1, rifle
+        time.sleep(2.4)
+        landed = new_rifle()
+        assert landed and all(landed[k] == rifle[k] for k in ("index", "spawn_frame", "rounds")), landed
+        px, py, pz = landed["position"][:3]
+        gap = py - floor(px, pz)
+        assert -.025 < gap < .4, (gap, landed)
+        guest.wait(lambda: matching_drops(host, guest), "agree on the landing and magazine", 6)
+        print(f"Rifle {landed['index']} retained {landed['rounds']} rounds, centre {gap:.3f} m above terrain", flush=True)
+        if offset < 0:
+            before = {weapon for weapon, _ in contents(guest)["slots"]}
+            seat = guest.probe("lobby")["slot"]
+            take(guest, landed["position"])
+
+            def received():
+                gained = [(weapon, rounds) for weapon, rounds in contents(guest)["slots"]
+                          if weapon >= 0 and weapon not in before]
+                if len(gained) != 1 or gained[0][1] != landed["rounds"]:
+                    return False
+                stock = host.probe("balance", slot=seat)["slots"]
+                return any(tuple(slot[:2]) == gained[0] for slot in stock) and not any(
+                    item["index"] == rifle["index"] and item["spawn_frame"] == rifle["spawn_frame"]
+                    for item in drops(host)) and matching_drops(host, guest)
+
+            guest.wait(received, "collect the recovered magazine once on both machines", 10)
+            print("Guest recovered the fallen rifle with the server's magazine", flush=True)
+
+
 def busy_pool(host, guest):
     """All 64 objects are in reach of the squad or tied to mission scripts."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]

@@ -28,10 +28,12 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <memory>
+#include <thread>
 
 namespace
 {
@@ -1468,7 +1470,15 @@ namespace
         REQUIRE(occupant.ID && !client.GetMember(1).ID);
         REQUIRE(!server.GetMember(Capacity).ID);
         client.Stop();
-        Exchange(*host, *first, 650);
+        // A nonblocking socket poll can finish before loopback reports EOF.
+        // Keep the campaign clock fixed so an idle timeout cannot pass this check.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+        while (server.GetMember(1).ID && std::chrono::steady_clock::now() < deadline)
+        {
+            Tick(*host, 650, {});
+            if (server.GetMember(1).ID)
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
         REQUIRE(!server.GetMember(1).ID);
         REQUIRE(!server.IsOperator(1) && !server.TakeOrder());
         REQUIRE(client.Start(Role::Guest, Loopback, port, "One"));

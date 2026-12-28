@@ -125,7 +125,7 @@ namespace multiplayer::campaign
         bool Place(Parcel& item, bool reserved, const Player* owner = nullptr);
         /// @param placed Live ground entry.
         /// @param pickup Matching native object on the host.
-        void Observe(Placed& placed, const black::Pickup& pickup);
+        void Observe(Placed& placed, black::Pickup& pickup);
         /// @param update Validated host sample for an already placed drop.
         void Move(const Parcel& update);
         /// @param placed Guest interpolation state.
