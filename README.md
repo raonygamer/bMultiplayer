@@ -222,6 +222,8 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `falling-objects` | Reject weak, retreating and client-only contacts. Check player damage and incapacitation from two server collisions. |
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
+| `split-focus` | Keep the host and guest visible in the street, swap distances four times and check which target the soldier fires at. |
+| `crowded-focus` | Fill the soldier's three target slots with visible players. Bring a fourth closer and check that the soldier admits the newcomer and fires. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
@@ -276,6 +278,8 @@ A guest acknowledges shots and world events as soon as the corresponding queue a
 The server limits replayed items, scenery and objectives to 20 outstanding world events per guest. Their producers retry unsent changes in order. Live deaths, launches, impacts and mission results can use the rest of the 96-record queue. If a guest stops acknowledging even those records, the server reconnects that guest to restore the mission baseline.
 
 Each guest has a dedicated character controller and collider on the server. The guest sends stick axes, look angles and buttons. BLACK applies gravity and resolves contacts on the server. After 150 ms without fresh input, the character stops driving the stick and remains in the world. The guest compares corrections against its prediction at the acknowledged input. A new placement invalidates earlier commands and resets prediction.
+
+Enemies use BLACK’s sight and hearing. The server offers visible humans to the soldier’s three target slots, including guests outside the original squad list. A player in a soldier body receives the same threat bonus as the host. When a second human is visible, an ordinary enemy keeps a small preference for its current target, equivalent to 1.5 metres of distance. Snipers keep their separate scoring table.
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges each successful treatment against that player’s kits and marks a lethal hit before accepting another action. The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
 

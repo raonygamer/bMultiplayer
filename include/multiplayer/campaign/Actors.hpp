@@ -153,6 +153,15 @@ namespace multiplayer::campaign
         void InstallWaves(foundry::HookGroup& hooks);
         /// @param hooks Permanent sensing and target scoring callbacks.
         void InstallPerception(foundry::HookGroup& hooks);
+        /// @param id Native target ID used by an observing enemy.
+        /// @param world Current mission.
+        /// @param room Authoritative seats and server type.
+        /// @return A live player in this room, excluding the dedicated streaming anchor.
+        const black::Character* TargetPlayer(std::int32_t id, const black::World& world, const Room& room) const noexcept;
+        /// @param brain Enemy that completed a native sight test.
+        /// @param seen Bit mask of candidate IDs that passed the full visibility check.
+        /// @param room Authoritative human membership.
+        void RememberPlayers(black::AIBrain& brain, std::uint32_t seen, const Room& room) const;
         /// @param world Resident mission.
         void Reinforce(black::World& world);
         /// @param point Verified, resident enemy template.
@@ -354,23 +363,25 @@ namespace multiplayer::campaign
         /// @param pose Latest host instructions.
         void Act(black::AIBrain& brain, Control& control, const Pose& pose);
 
-        std::array<Wound, protocol::NPCCount> wounds = {};          ///< Last animation per host actor.
-        foundry::GPointer<black::AnimationRequest> reaction;        ///< Title scratch for a hit request.
-        std::array<Control, protocol::NPCCount> controls = {};      ///< Indexed by native brain slot.
-        std::uint8_t nextGeneration = 0;                            ///< Next character wave on the host.
-        std::array<Casualty, protocol::NPCCount> retired = {};      ///< Suppress resurrection by packets already in flight.
-        std::size_t nextRetired = 0;                                ///< Next death entry.
-        std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
-        std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
-        static constexpr std::uint64_t InputLifetime = 250;         ///< Stop acting on old input after a quarter second.
-        std::uint32_t authority = 0;                                ///< Host incarnation owning the AI in this unit.
-        bool suspended = false;                                     ///< A host pause or a missing stream holds positions without running local AI.
-        PartnerPool reserve;                                        ///< Extra slots for players outside the mission AI roster.
-        bool spawning = false;                                      ///< A partner is checking native collision headroom.
-        WaveSchedule waves;                                         ///< Additional passes before the linked mission wave.
-        std::uint64_t nextWave = 0;                                 ///< Earliest retry in milliseconds.
-        std::uint8_t waveSerial = 0;                                ///< Separate successive cohorts using one origin.
-        const RoomSettings& settings;                               ///< Host authority for combat and spawns.
+        std::array<Wound, protocol::NPCCount> wounds = {};     ///< Last animation per host actor.
+        foundry::GPointer<black::AnimationRequest> reaction;   ///< Title scratch for a hit request.
+        std::array<Control, protocol::NPCCount> controls = {}; ///< Indexed by native brain slot.
+        std::uint8_t nextGeneration = 0;                       ///< Next character wave on the host.
+        std::array<Casualty, protocol::NPCCount> retired = {}; ///< Suppress resurrection by packets already in flight.
+        std::size_t nextRetired = 0;                           ///< Next death entry.
+        std::uint64_t lastUpdate = 0;                          ///< Monotonic time for deferring replacement bodies.
+        std::uint64_t nextSpawn = 0;                           ///< Deadline to retry missing spawn lookups.
+        static constexpr std::uint64_t InputLifetime = 250;    ///< Stop acting on old input after a quarter second.
+        std::uint32_t authority = 0;                           ///< Host incarnation owning the AI in this unit.
+        bool suspended = false;                                ///< A host pause or a missing stream holds positions without running local AI.
+        PartnerPool reserve;                                   ///< Extra slots for players outside the mission AI roster.
+        bool spawning = false;                                 ///< A partner is checking native collision headroom.
+        WaveSchedule waves;                                    ///< Additional passes before the linked mission wave.
+        std::uint64_t nextWave = 0;                            ///< Earliest retry in milliseconds.
+        std::uint8_t waveSerial = 0;                           ///< Separate successive cohorts using one origin.
+        const RoomSettings& settings;                          ///< Host authority for combat and spawns.
+        struct Sightings;
+        Sightings* scan = nullptr;                                  ///< Current title-thread sight check, scoped to a single enemy.
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.

@@ -604,8 +604,8 @@ def isolate_shooter(host, roster, key, cover):
             assert host.call("enemy", action="move", slot=body["slot"], position=home, heading=0.)["ok"]
 
 
-def retarget(host, guest):
-    """Replace a soldier's visible squad target without overriding its senses, aim or orders."""
+def watch_shooter(host, guest):
+    """Isolate a live patrol member after it fires on a native ally."""
     def firefight_in_progress():
         roster = host.probe("actors", targets=True)
         squad = {a["target_id"]: a for a in roster["actors"] if a["partner"] == 15 and 29 <= a["type"] <= 31}
@@ -635,6 +635,107 @@ def retarget(host, guest):
         current = host.probe("actors", targets=True)
         return next(body for body in current["actors"] if body["key"] == key)
 
+    return target, attacker, post, local, remote, h, g
+
+
+def split_focus(host, guest):
+    """Switch while both players remain visible, with no forced target or change of allegiance."""
+    target, _, _, local, remote, home, _ = watch_shooter(host, guest)
+    # Two open patches in the patrol's field of view, separated laterally
+    # so the closer player does not hide the farther one.
+    near = [-72.40, -3.698, 33.92]
+    far = [-69.34, -3.698, 35.15]
+    for closer in (host, guest, host, guest):
+        assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+        host.move(home)
+        guest.move(near if closer is guest else far)
+        host.move(near if closer is host else far)
+        time.sleep(.42)
+        expected = local if closer is host else remote
+        assert host.call("enemy", action="ignore", enabled=False)["ok"]
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+        previous = None
+        last = None
+        seen = 0
+
+        def focused():
+            nonlocal previous, last, seen
+            current = target()
+            rows = current["targets"]
+            visible = {i: (score, distance) for i, sight, score, distance in rows if sight}
+            selected = rows[current["selected"]][0] if current["selected"] >= 0 else -1
+            rounds = current["rounds"]
+            shot = previous is not None and previous > rounds
+            previous = rounds
+            last = (selected, rows, rounds)
+            if local not in visible or remote not in visible:
+                return False
+            seen += 1
+            other = remote if expected == local else local
+            difference = visible[other][1] - visible[expected][1]
+            if difference < 2 or selected != expected or not shot:
+                return False
+            return difference
+
+        try:
+            gap = host.wait(focused, f"fire at {closer.name} with both humans visible", 8)
+        except TimeoutError:
+            print(f"Expected {expected}, {seen} samples with two visible humans, final target {last}", flush=True)
+            raise
+        print(f"Both visible, fired at {closer.name} with a {gap:.2f} m advantage", flush=True)
+
+
+def crowded_focus(host, guests):
+    """Admit a visible fourth player to a soldier's full three-entry threat table."""
+    target, _, _, local, _, _, _ = watch_shooter(host, guests[0])
+    roster = host.probe("actors", targets=True)
+    partners = {a["partner"]: a["target_id"] for a in roster["actors"] if a["partner"] != 15}
+    original = {local, partners[1], partners[2]}
+    newcomer = partners[3]
+    assert len(original) == 3 and newcomer not in original
+    # Keep the last guest at spawn while three humans fill the candidate table.
+    for player, point in zip((host, *guests[:2]), ((-69.34, 35.15), (-70.45, 35.23), (-71.45, 35.61))):
+        player.move([point[0], -3.698, point[1]])
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    last = None
+
+    def full():
+        nonlocal last
+        last = target()["targets"]
+        return {i for i, visible, _, _ in last if visible} == original
+
+    try:
+        host.wait(full, "see the three original players", 8)
+        assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+        guests[2].move([-72.40, -3.698, 33.92])
+        time.sleep(.42)
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+        previous = None
+
+        def acquired():
+            nonlocal last, previous
+            actor = target()
+            last = actor["targets"]
+            selected = actor["selected"]
+            shot = previous is not None and previous > actor["rounds"]
+            previous = actor["rounds"]
+            if selected < 0 or not shot:
+                return False
+            identity, visible, _, distance = last[selected]
+            return identity == newcomer and visible and distance < 6.5
+
+        host.wait(acquired, "fire at the fourth human despite a full target list", 8)
+    except TimeoutError:
+        print(f"Expected {original} then {newcomer}, final candidates {last}", flush=True)
+        raise
+    print(f"Soldier tracked {sorted(original)} then admitted and fired at {newcomer}", flush=True)
+
+
+def retarget(host, guest):
+    """Replace a soldier's visible squad target without overriding its senses, aim or orders."""
+    target, attacker, post, local, remote, h, g = watch_shooter(host, guest)
+    key = attacker["key"]
     guest.move(post)
     time.sleep(.4)
     assert host.call("enemy", action="ignore", enabled=False)["ok"]

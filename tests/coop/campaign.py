@@ -8,7 +8,7 @@ from pathlib import Path
 import time
 
 from collection import collection, missed_intel
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, switch_recovery, voices
+from combat import contact, crowded_focus, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
 from dedicated import capacity, console, correction, dedicated, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
 from inventory import busy_pool, enemy_loot, full_drops, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, throwing
@@ -160,7 +160,7 @@ def main():
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
-        "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool",
+        "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "crowded-focus",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
@@ -254,7 +254,8 @@ def main():
                 return
             # The guest fights every wave at melee distance. Keep hostile AI live and use the
             # server damage rule since client-side invulnerability cannot protect a guest.
-            modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False}}
+            modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False},
+                     "split-focus": {"enemy_damage": .25}, "crowded-focus": {"enemy_damage": .25}}
             host = party.add("Host", host=True, rules=modes.get(args.scenario))
             if args.scenario == "squad-story":
                 squad_story(party, host, ready)
@@ -274,7 +275,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
+            if args.scenario in ("street", "split-focus", "crowded-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario == "partner-crossings":
                 level = 5
@@ -283,7 +284,7 @@ def main():
             elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("retarget", "partner-crossings"):
+            if args.scenario in ("retarget", "split-focus", "crowded-focus", "partner-crossings"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
             if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
@@ -435,6 +436,18 @@ def main():
             elif args.scenario == "firefight":
                 ready(host, guest)
                 firefight(host, guest)
+            elif args.scenario == "split-focus":
+                ready(host, guest)
+                split_focus(host, guest)
+            elif args.scenario == "crowded-focus":
+                ready(host, guest)
+                players = [guest]
+                for number in (2, 3):
+                    player = party.add(f"Guest{number}")
+                    player.join()
+                    ready(host, player)
+                    players.append(player)
+                crowded_focus(host, players)
             elif args.scenario == "retarget":
                 ready(host, guest)
                 retarget(host, guest)

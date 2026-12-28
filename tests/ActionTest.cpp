@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/EnemyFocus.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Shot.hpp>
@@ -299,6 +300,44 @@ namespace
         }
     }
 
+    /// Changing which player owns a body must not change its priority to an enemy.
+    void Parity()
+    {
+        for (auto type : { 0x24u, 0x25u, 0x26u, 0x27u, 0x28u })
+        {
+            for (bool challenged : { false, true })
+            {
+                const EnemyFocus host{ type, false, challenged };
+                const EnemyFocus guest{ type, true, challenged };
+                const float bonus = type == 0x27 ? 100.f : 75.f;
+                for (float base : { -200.f, 0.f, 50.f, 10027.f, 1000000.f })
+                    RUNNER_CHECK(host.Score(base + bonus) == guest.Score(base));
+                if (type == 0x27 || !challenged)
+                    RUNNER_CHECK(host.Score(123.f) == 123.f);
+            }
+        }
+    }
+
+    /// An ordinary enemy can track its current target through small side steps.
+    void Focus()
+    {
+        for (bool partner : { false, true })
+        {
+            const EnemyFocus current{ 0x24, partner, true };
+            const EnemyFocus rival{ 0x24, !partner, false };
+            const float locked = current.Score(50.f + (partner ? 0.f : 75.f));
+            const float base = partner ? 75.f : 0.f;
+            RUNNER_CHECK(locked > rival.Score(base + 3.f));
+            RUNNER_CHECK(locked < rival.Score(base + 10.f));
+            // A recent attack still outweighs the ordinary distance advantage.
+            RUNNER_CHECK(current.Score(100.f + (partner ? 0.f : 75.f)) > rival.Score(base + 10.f));
+            const EnemyFocus alone{ 0x24, partner, false };
+            RUNNER_CHECK(alone.Score(50.f + (partner ? 0.f : 75.f)) == 125.f);
+        }
+    }
+
+    const Suite Humans(BRUNNER_TEST_NAME, "human-priority", Parity);             ///< Host and guest classification.
+    const Suite Choices(BRUNNER_TEST_NAME, "target-switching", Focus);           ///< Small movements and active threats.
     const Suite FlightRules(BRUNNER_TEST_NAME, "server-ballistics", Ballistics); ///< Stock bullet configuration.
     const Suite Rate(BRUNNER_TEST_NAME, "sustained-fire", Sustained);            ///< Long-run rate limit and slot reuse.
     const Suite Rays(BRUNNER_TEST_NAME, "server-spread", Spread);                ///< Server-generated muzzle rays.
