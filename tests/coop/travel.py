@@ -330,21 +330,23 @@ def late(party, host, guest, ready):
     print("All three arrived in unit three after joining at the boundary", flush=True)
 
 
+def roster(client, seats):
+    """Inspect the actor pool, colliders and attached weapon models for every peer."""
+    expected = seats - {client.probe()["slot"]}
+    partners = [a for a in client.probe("actors", targets=True)["actors"] if a["partner"] != 15]
+    assert sorted(a["partner"] for a in partners) == sorted(expected), (client.name, expected, partners)
+    assert all("assembly" in a and a.get("model") for a in partners), (client.name, partners)
+    return sorted((a["partner"], a["slot"], a["target_id"]) for a in partners), client.lines().count("multiplayer: partner ")
+
+
 def partner_crossings(first, second, server=None, others=()):
     """Keep every remote body while alternating the leading seat at each gate."""
     players = (first, second, *others)
     observers = (server, *players) if server else players
     seats = {player.probe()["slot"] for player in players}
 
-    def roster(client):
-        expected = seats - {client.probe()["slot"]}
-        partners = [a for a in client.probe("actors", targets=True)["actors"] if a["partner"] != 15]
-        assert sorted(a["partner"] for a in partners) == sorted(expected), (client.name, expected, partners)
-        assert all("assembly" in a and a.get("model") for a in partners), (client.name, partners)
-        return sorted((a["partner"], a["slot"], a["target_id"]) for a in partners), client.lines().count("multiplayer: partner ")
-
     def identities():
-        return [roster(c) for c in observers]
+        return [roster(c, seats) for c in observers]
 
     initial = identities()
     visited = []
@@ -357,6 +359,101 @@ def partner_crossings(first, second, server=None, others=()):
     travel(first, second, 5, check, others)
     assert visited == [1, 2, 3, 4, 5, 6], visited
     print(f"All {len(observers)} copies kept their original partners and equipment through five gates", flush=True)
+
+
+def rejoin_pair(party, host, guest, unit, ready, check):
+    """Bring in a new third player, then verify the retained bodies after departure."""
+    initial = (host, guest)
+    existing = {pose(peer)["slot"] for peer in initial}
+    before = [roster(peer, existing)[0] for peer in initial]
+    arrival = party.add(f"Arrival{unit}")
+    arrival.join()
+    ready(host, arrival)
+    members = existing | {pose(arrival)["slot"]}
+    assert len(members) == 3
+    for client in (*initial, arrival):
+        client.wait(lambda: settled(client, unit) and pose(client)["next"], "join the resident pair", 14)
+        roster(client, members)
+        check(client)
+    arrival.close()
+    for client in initial:
+        client.wait(lambda: client.probe()["members"] == 3, "release the extra seat")
+        client.wait(lambda: len([a for a in client.probe("actors")["actors"] if a["partner"] != 15]) == 1,
+                    "release only the departing player's model")
+    after = [roster(peer, existing)[0] for peer in initial]
+    assert before == after, (unit, before, after)
+    print(f"Unit {unit} retained the original bodies and weapons through a new arrival", flush=True)
+
+
+def reentry(party, host, guest, level, ready):
+    """Repeatedly join after a tunnel and catch up from the mission entrance."""
+    checked = []
+
+    def visit(unit):
+        if unit < 2:
+            return
+
+        def active(client):
+            assert any(slot["unit"] == unit + 1 and slot["active"] for slot in client.probe()["units"])
+
+        rejoin_pair(party, host, guest, unit, ready, active)
+        checked.append(unit)
+
+    travel(host, guest, level, visit=visit)
+    assert checked and checked == list(range(2, LEVELS[level])), checked
+
+
+def passages(party, host, guest, level, ready):
+    """Cross the one-way ambush volumes without walling in the slower player."""
+    # Sample the opening at standing height, below the moving edge of each
+    # blast door. In the unmodified scripts all four rays hit after entry.
+    doors = {
+        4: {4: (0x72ae4507a4c7d0f6, -316.44, 11.17, -12.16),
+            6: (0x72ae45098d0fd0f6, -382.07, -2.63, -12.16)},
+        8: {5: (0x72ae5ce01cebb141, 349.9, -35.89, -124.23),
+            6: (0x72ae56ea3bebb165, 440., -68.94, -124.2)},
+    }
+    assert level in doors, "Use --level 4 (Asylum) or --level 8 (Gulag)"
+    checked = set()
+
+    def visit(unit):
+        if unit not in doors[level]:
+            return
+        key, x, y, z = doors[level][unit]
+        clients = (host, guest)
+
+        def open_path(client):
+            ray = client.probe("surface", **{"from": [x - 1.45, y, z], "to": [x + 1.45, y, z]})
+            assert ray["clear"], (client.name, unit, hex(key), ray)
+
+        for client in clients:
+            assert triggers(client, True)[key]["armed"]
+            open_path(client)
+        guest.move(centre(triggers(host, True)[key]))
+        for client in clients:
+            client.wait(lambda: not triggers(client, True)[key]["armed"], f"replay ambush {key:x}", 6)
+
+        # The Asylum blockers attach at once. The Gulag doors descend
+        # gradually. Catch both a brief obstruction and the final position.
+        until = time.monotonic() + 3
+        while True:
+            for client in clients:
+                open_path(client)
+            if time.monotonic() >= until:
+                break
+            time.sleep(.15)
+        for client in clients:
+            assert settled(client, unit) and not triggers(client, True)[key]["armed"]
+        def replayed(client):
+            client.wait(lambda: not triggers(client, True)[key]["armed"], "replay the door history", 6)
+            open_path(client)
+
+        rejoin_pair(party, host, guest, unit, ready, replayed)
+        checked.add(unit)
+        print(f"Level {level} ambush {key:x} fired on both sides and left unit {unit} open", flush=True)
+
+    travel(host, guest, level, visit=visit)
+    assert checked == doors[level].keys()
 
 
 def travel(host, guest, level, visit=None, others=()):

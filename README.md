@@ -4,7 +4,7 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.16 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.17 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
 F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 
@@ -196,10 +196,12 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |
+| `reentry` | Join a running mission at each successive pair of resident units. Check both colliders and weapon models as the extra seat comes and goes. Use `--level 1` for Treneska or `--level 5` for Naszran Town. |
+| `passages` | Trigger both Asylum ambushes (`--level 4`) or both Gulag blast doors (`--level 8`) with a guest ahead. Check collision through the openings on both machines as the script runs and on a third machine after a late join. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
-Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.
+Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.
 
 | Room and recovery | What the test checks |
 | --- | --- |
@@ -295,6 +297,8 @@ Each guest has a dedicated character controller and collider on the server. The 
 Enemies use BLACK’s sight and hearing. The server offers visible humans to the soldier’s three target slots, including guests outside the original squad list. A player in a soldier body receives the same threat bonus as the host. When a second human is visible, an ordinary enemy keeps a small preference for its current target, equivalent to 1.5 metres of distance. Snipers keep their separate scoring table. If a soldier loses the target during a sidestep, the soldier finishes moving without trying to face the missing target.
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges each successful treatment against that player’s kits and marks a lethal hit before accepting another action. The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
+
+On Asylum and Gulag, the first player can trigger an ambush without sealing the route behind them. Co-op skips only the four script commands that place the two Asylum blockers and lower the two Gulag doors. Everyone must still reach the streaming boundary before the previous unit unloads.
 
 The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests. The **WAIT FOR YOUR TEAM** prompt shows the server’s confirmed arrivals. After 250 ms without contact from a living guest, the server keeps the old unit loaded until contact resumes or the guest leaves. A player placed beside a teammate at the gate can count even when the landing is outside the narrow trigger. When players arrive on top of each other, the first one keeps their position. Only a player who crossed the gate directly can count as the teammate for this check.
 

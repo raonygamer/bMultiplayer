@@ -24,7 +24,7 @@ from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
 from targeting import equal_range, replacement
-from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, partner_crossings, scripts, settled, squad_fall, travel, wait_at_door
+from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, partner_crossings, passages, reentry, scripts, settled, squad_fall, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -160,13 +160,13 @@ def main():
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
-        "compound", "travel", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
+        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
         "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "equal-range", "recycled-focus", "crowded-focus", "dedicated-crossings", "slope-drop", "squad-crossings", "squad-focus", "public-lobby", "body-contact",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
-    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
+    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel, story, reentry or passages")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run with Python assertions enabled")
@@ -286,7 +286,7 @@ def main():
             if args.scenario in ("scenery", "compound"):
                 scenery(party, host, args.scenario == "compound")
                 return
-            level = args.level if args.scenario in ("travel", "story") else 3
+            level = args.level if args.scenario in ("travel", "story", "passages", "reentry") else 3
             if args.scenario in ("street", "split-focus", "equal-range", "recycled-focus", "crowded-focus", "squad-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "slope-drop", "contact", "body-contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario == "partner-crossings":
@@ -296,7 +296,7 @@ def main():
             elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact"):
+            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
             if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
@@ -402,6 +402,12 @@ def main():
                         rules = client.probe("rules")
                         assert rules["enemy_count"] == 2 and rules["enemy_damage"] == .25, rules
                 story(host, guest, level)
+            elif args.scenario == "passages":
+                ready(host, guest)
+                passages(party, host, guest, level, ready)
+            elif args.scenario == "reentry":
+                ready(host, guest)
+                reentry(party, host, guest, level, ready)
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)
