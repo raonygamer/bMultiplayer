@@ -105,21 +105,20 @@ def start_mission(host, guest):
     assert host.probe()["level"] == guest.probe()["level"]
 
 
-def host_room(host, port=None):
+def host_room(host, port):
     """Host a campaign using the native room editor."""
     open_lobby(host)
     press(host, "Return")
     time.sleep(1.6)
-    if port is not None:
-        press(host, "Down", "Down", "Return", *str(port), "Return", "Up", "Up")
+    press(host, "Down", "Down", "Return", *str(port), "Return", "Up", "Up")
     press(host, "Return")
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
-    assert host.probe("lobby")["port"] == (port or 45410)
+    assert host.probe("lobby")["port"] == port
 
 
 def create(party):
     host = party.add("Host", host=True, lobby=True)
-    host_room(host)
+    host_room(host, party.port)
     return host
 
 
@@ -128,7 +127,7 @@ def revision(party, other):
     host = create(party)
     guest = party.add("Guest", lobby=True, disc=other)
     open_lobby(guest)
-    press(guest, "Down", "Return")
+    browse(guest)
     offers = guest.wait(lambda: guest.probe("lobby")["offers"], "discover the other release", 7)
     assert len(offers) == 1 and offers[0]["different"], offers
     time.sleep(2)
@@ -139,6 +138,15 @@ def revision(party, other):
     host.close()
     guest.wait(lambda: guest.probe("lobby").get("admission") == "NO RESPONSE", "age out the reply", 9)
     print("Different release identified on LAN and direct join, seat free, stale response expired", flush=True)
+
+
+def browse(guest):
+    """Use the room's own discovery port without contacting an unrelated game."""
+    press(guest, "Down", "Down", "Return")
+    time.sleep(1.8)
+    press(guest, "Down", "Return", *str(guest.party.port), "Return", "Escape")
+    time.sleep(.5)
+    press(guest, "Down", "Return")
 
 
 def direct(guest, port=None):
@@ -164,7 +172,7 @@ def discover(party):
     host = create(party)
     guest = party.add("Guest", lobby=True)
     open_lobby(guest)
-    press(guest, "Down", "Return")
+    browse(guest)
     guest.wait(lambda: guest.probe("lobby")["offers"], "discover the room", 7)
     time.sleep(3.2)  # Exercise multiple LAN and loopback discovery rounds.
     offers = guest.probe("lobby")["offers"]

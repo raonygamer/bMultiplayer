@@ -3,7 +3,7 @@
 import math
 import time
 
-from lobby import direct, press
+from lobby import browse, direct, press
 from progression import page, quit_mission, title
 from story import select_mission
 
@@ -27,12 +27,7 @@ def connect(host, guest, by_address=False):
         press(guest, "Down", "Down", "Return")
         direct(guest, guest.party.port)
     else:
-        # Set the discovery port in the native editor. The user's room may be on the default port.
-        press(guest, "Down", "Down", "Return")
-        time.sleep(1.8)
-        press(guest, "Down", "Return", *str(guest.party.port), "Return", "Escape")
-        time.sleep(.5)
-        press(guest, "Down", "Return")
+        browse(guest)
         time.sleep(3.4)
         press(guest, "Return")
     for client in (host, guest):

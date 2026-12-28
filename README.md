@@ -111,7 +111,7 @@ Hand grenades, launcher rounds and rockets use each game’s native projectile p
 
 ## Live campaign tests
 
-Tests use a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Each player gets a private display and disposable copy of the profile. Tests use loopback by default. The native menu tests host on all IPv4 interfaces. Run them on a trusted, isolated network.
+Tests use a Linux bRunner checkout, Python 3, gamescope, Xwayland and XTest. Each player gets a private display and disposable copy of the profile. Tests use loopback by default. The native menu tests host on all IPv4 interfaces and set both players’ discovery port through the menu so a game on the default port can stay open. Run them on a trusted, isolated network.
 
 When you supply archives, the test takes one private, read-only copy of each file and hard-links it into each player's mods folder where supported. Settings, caches and saves stay separate. Set `TMPDIR` to a larger filesystem if your temporary directory cannot hold the packages.
 
@@ -131,7 +131,7 @@ All other scenarios require a separate Linux Release staging directory with `-DB
 
 ```sh
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
-python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario campaign
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario launch --guest-fps 20
 ```
 
