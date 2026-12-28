@@ -18,7 +18,7 @@ namespace multiplayer::campaign
         {
             if (peer.Unit != player.Unit || !placement)
                 Cancel(slot);
-            peer.Switching.reset();
+            peer.Pending.reset();
             peer.Body = placement;
             peer.Unit = player.Unit;
             peer.History = {};
@@ -33,7 +33,7 @@ namespace multiplayer::campaign
         }
         if (player.Down)
         {
-            peer.Switching.reset();
+            peer.Pending.reset();
             return;
         }
         const auto* body = actors.Partner(slot);
@@ -52,10 +52,10 @@ namespace multiplayer::campaign
             const auto cost = Armory::Contents({ 0, {}, 0, ItemKind::Weapon, pending.Variant });
             return cost && (!player.Weapon || cost->ID + 1 == player.Weapon);
         };
-        if (peer.Switching && (!drawing(*peer.Switching) || clock >= peer.DrawUntil))
+        if (peer.Pending && (!drawing(*peer.Pending) || clock >= peer.WaitUntil))
         {
-            const auto pending = *peer.Switching;
-            peer.Switching.reset();
+            const auto pending = *peer.Pending;
+            peer.Pending.reset();
             Request(slot, pending);
         }
         ItemInput input;
@@ -63,17 +63,27 @@ namespace multiplayer::campaign
         {
             if (!input.Receipt())
             {
-                if (!peer.Switching && !peer.Held && drawing(input))
+                // Admit a ticket once. A retry must validate ownership, state and
+                // reach again without consuming a second sequence number.
+                if (!protocol::IsNewer(input.Ticket, peer.Last))
+                    continue;
+                peer.Last = input.Ticket;
+                if (peer.Pending || peer.Held)
                 {
-                    peer.Switching = input;
-                    peer.DrawUntil = clock + 500;
+                    Send(slot, { Exchange::Reject, input.Ticket, {} });
+                    continue;
+                }
+                peer.WaitUntil = clock + 500;
+                if (drawing(input))
+                {
+                    peer.Pending = input;
                     continue;
                 }
                 Request(slot, input);
                 continue;
             }
-            if (peer.Switching && peer.Switching->Ticket == input.Ticket)
-                peer.Switching.reset();
+            if (peer.Pending && peer.Pending->Ticket == input.Ticket)
+                peer.Pending.reset();
             if (!peer.Held || peer.Held->Ticket != input.Ticket)
                 continue;
             if (input.Verb == ItemAction::Cancel || !Commit(slot))
@@ -125,7 +135,7 @@ namespace multiplayer::campaign
             if (peer.Replacement)
                 Remove(*peer.Replacement);
         }
-        peer.Switching.reset();
+        peer.Pending.reset();
         peer.Plan.reset();
         peer.Replacement.reset();
         peer.Held.reset();
@@ -134,9 +144,6 @@ namespace multiplayer::campaign
     void WorldItems::Request(std::uint8_t slot, const ItemInput& input)
     {
         auto& peer = peers[slot];
-        if (!protocol::IsNewer(input.Ticket, peer.Last))
-            return;
-        peer.Last = input.Ticket;
         const auto reject = [&]
         {
             Send(slot, { Exchange::Reject, input.Ticket, {} });
@@ -146,6 +153,19 @@ namespace multiplayer::campaign
             return reject();
 
         auto& manager = **black::PickupManager::Current;
+        const auto reserve = [&](Parcel& drop)
+        {
+            if (clock < peer.WaitUntil && WaitForSlot(drop))
+            {
+                peer.Pending = input;
+                return false;
+            }
+            drop.Key = ++serial;
+            if (Place(drop, true, actor))
+                return true;
+            reject();
+            return false;
+        };
         const bool offer = input.Verb == ItemAction::Drop;
         Parcel item = { input.Key, {}, 0, static_cast<ItemKind>(input.Category), input.Variant, unit, slot, input.Verb != ItemAction::Take };
         if (offer)
@@ -154,9 +174,8 @@ namespace multiplayer::campaign
             if (!cost)
                 return reject();
             item.Amount = cost->Amount;
-            item.Key = ++serial;
-            if (!Place(item, true, actor))
-                return reject();
+            if (!reserve(item))
+                return;
         }
         else
         {
@@ -204,9 +223,9 @@ namespace multiplayer::campaign
                     const auto variant = gun.Variant(manager);
                     if (variant < 0 || variant > 255)
                         return reject();
-                    Parcel old = { ++serial, {}, gun.Amount, gun.Kind, static_cast<std::uint8_t>(variant), unit, slot, true };
-                    if (!Place(old, true, actor))
-                        return reject();
+                    Parcel old = { 0, {}, gun.Amount, gun.Kind, static_cast<std::uint8_t>(variant), unit, slot, true };
+                    if (!reserve(old))
+                        return;
                     peer.Replacement = old;
                 }
                 peer.Plan = plan;

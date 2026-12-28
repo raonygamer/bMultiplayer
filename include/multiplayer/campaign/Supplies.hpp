@@ -24,6 +24,17 @@ namespace multiplayer::campaign
         /// @param parcel Server-supplied catalog entry.
         /// @return Whether the definition exists and its quantity is physically possible.
         static bool Valid(const black::PickupManager& manager, const Parcel& parcel) noexcept;
+        /// Native allocation requires both a free slot and completed retirement.
+        enum class Space
+        {
+            Ready,    ///< At least one slot is usable now.
+            Retiring, ///< A removal is still in progress.
+            Full      ///< All slots are in use.
+        };
+
+        /// @param manager Live native pool.
+        /// @return Whether a safe spawn is possible without invoking BLACK's own eviction policy.
+        static Space Availability(const black::PickupManager& manager) noexcept;
         /// @param manager Active native pickup pool.
         /// @param parcel World item to create. The host records the initial physical position here.
         /// @param owner Authoritative thrower on the host, null for a guest replica.

@@ -220,18 +220,24 @@ namespace multiplayer::campaign
         return false;
     }
 
+    Supplies::Space Supplies::Availability(const black::PickupManager& manager) noexcept
+    {
+        auto state = Space::Full;
+        for (std::size_t i = 0; i < manager.Items.size(); ++i)
+        {
+            if (manager.Items[i].Removing)
+                state = Space::Retiring;
+            else if (!manager.Occupied[i])
+                return Space::Ready;
+        }
+        return state;
+    }
+
     std::optional<std::size_t> Supplies::Place(black::PickupManager& manager, Parcel& parcel, const Player* owner)
     {
-        if (!Valid(manager, parcel))
+        if (!Valid(manager, parcel) || Availability(manager) != Space::Ready)
             return {};
         const auto before = manager.Occupied;
-        // A slot pending removal is not free to BLACK's allocator. Calling
-        // Spawn without a usable slot can evict an unrelated live pickup.
-        std::size_t free = 0;
-        while (free < before.size() && (before[free] || manager.Items[free].Removing))
-            ++free;
-        if (free == before.size())
-            return {};
         foundry::debug::LevelPickup placement{ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point };
         if ((!owner || !Launch(*black::World::Get(), *owner, placement)) && !foundry::GetRuntime().GetMissionTools().GetLevels().Spawn(placement))
             return {};

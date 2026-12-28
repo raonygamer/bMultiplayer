@@ -44,6 +44,8 @@ Hold **J** or select **REGROUP** in the pause menu to move beside a living teamm
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. Turn exclusivity off to give each player one share of a mission pickup or enemy drop. Passing a gun, ammo or a kit between players still transfers a single item. After a pickup has been reserved, changes to this rule apply to new items. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
+When all 64 pickup slots are occupied, the host can put distant, unclaimed loot aside for a player drop. The nearest stored item returns when a slot opens or a teammate approaches it. Mission items, player donations and active claims stay in place. If every slot is protected, the player keeps the item and sees **NO SPACE FOR DROP**.
+
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Leave `access` unset for trusted LAN play. Local discovery and direct IPv4 connections use plaintext and accept private, link-local or loopback addresses only.
 
 ## Network access
@@ -180,6 +182,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
 | `dedicated-finale` | Finish Spetriniv on an invite server. Verify automatic rotation stops, the guest saves and retains operator control, and a console start works. |
+| `partner-crossings` | Alternate leaders through five gates in Naszran Town under packet loss. Check each partner’s identity, collider and weapon after every gate. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
@@ -230,6 +233,8 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `magazines` | Compare six guest reloads against the dedicated server, including individual shells and both launcher actions. |
 | `shared-pickups` | Collect mission and loose packs after the host has taken them, join late and verify a donation has one recipient. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
+| `busy-pool` | Fill the pool beside the players. Confirm that the host refuses both drops without debiting either player or replacing anything. |
+| `full-drops` | Fill every slot, drop both players’ weapons, admit a third player and recover both guns. Check mission objects and every displaced ammo box. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |

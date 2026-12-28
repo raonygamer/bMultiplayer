@@ -86,21 +86,21 @@ namespace multiplayer::campaign
         /// At most one in-flight transaction per connection.
         struct Peer
         {
-            std::uint32_t Identity = 0;                   ///< Session incarnation, never a nickname.
-            std::uint8_t Load = 0;                        ///< Remote mission attempt.
-            bool Ready = false;                           ///< Initial world items sent for this placement.
-            std::uint32_t Last = 0;                       ///< Last processed request.
-            std::optional<protocol::ItemInput> Switching; ///< Drop that arrived before the new selected weapon.
-            std::uint64_t DrawUntil = 0;                  ///< Bounded wait for a reordered weapon selection.
-            std::optional<Transfer> Held;                 ///< Host reservation for this peer.
-            std::uint64_t Expires = 0;                    ///< Host deadline for an unconfirmed grant.
-            std::uint32_t Body = 0;                       ///< Last observed placement.
-            std::uint8_t Unit = 0;                        ///< Contact history never crosses unit boundaries.
-            std::array<ReachSample, 8> History = {};      ///< At most 150 ms of server reach.
-            std::size_t Cursor = 0;                       ///< Next sample slot.
-            std::optional<Collection> Plan;               ///< Actual inventory change reserved on the server.
-            std::optional<Parcel> Replacement;            ///< Additional world slot held for a weapon swap.
-            std::deque<Transfer> Outbox;                  ///< Backpressure while draining a late-join baseline.
+            std::uint32_t Identity = 0;                 ///< Session incarnation, never a nickname.
+            std::uint8_t Load = 0;                      ///< Remote mission attempt.
+            bool Ready = false;                         ///< Initial world items sent for this placement.
+            std::uint32_t Last = 0;                     ///< Last processed request.
+            std::optional<protocol::ItemInput> Pending; ///< Valid ticket waiting on a draw or a native removal.
+            std::uint64_t WaitUntil = 0;                ///< Bounded wait, never extended by a retry.
+            std::optional<Transfer> Held;               ///< Host reservation for this peer.
+            std::uint64_t Expires = 0;                  ///< Host deadline for an unconfirmed grant.
+            std::uint32_t Body = 0;                     ///< Last observed placement.
+            std::uint8_t Unit = 0;                      ///< Contact history never crosses unit boundaries.
+            std::array<ReachSample, 8> History = {};    ///< At most 150 ms of server reach.
+            std::size_t Cursor = 0;                     ///< Next sample slot.
+            std::optional<Collection> Plan;             ///< Actual inventory change reserved on the server.
+            std::optional<Parcel> Replacement;          ///< Additional world slot held for a weapon swap.
+            std::deque<Transfer> Outbox;                ///< Backpressure while draining a late-join baseline.
         };
 
         /// @return Whether the player is in a synchronized mission with native pickups.
@@ -184,6 +184,13 @@ namespace multiplayer::campaign
         void Track(std::size_t index, std::uint8_t owner);
         /// @param index Slot BLACK has freed or recycled independently of an exchange.
         void Displace(std::size_t index);
+        /// @param item Validated outgoing inventory stack.
+        /// @return Whether to try again on the next title tick before debiting the holder.
+        bool WaitForSlot(const Parcel& item);
+        /// @return Whether BLACK accepted retirement of a distant, unclaimed drop.
+        bool Park();
+        /// Return loose loot to the nearest available native slots.
+        void Restock();
         /// @param text Message to display for the next few seconds.
         void Report(std::string_view text) noexcept;
         /// Starts the drop once the held weapon has been safely put away.
@@ -202,7 +209,7 @@ namespace multiplayer::campaign
         std::unordered_map<std::uint64_t, PickupShare> loose;   ///< AI drops, including resting items already taken by the host.
         std::deque<std::uint64_t> retained;                     ///< At most one extra native pool of host-consumed loose supplies.
         std::vector<Parcel> taken;                              ///< Consumed script keys retained through unit changes.
-        std::vector<Parcel> waiting;                            ///< Remote drops pending free world slots.
+        std::vector<Parcel> waiting;                            ///< Host overflow or guest replicas waiting for native slots.
         std::optional<Transfer> request;                        ///< Outstanding local request.
         std::optional<Item> selection;                          ///< Carried stack to remove only after successful placement.
         std::uint32_t host = 0;                                 ///< Current session identity.

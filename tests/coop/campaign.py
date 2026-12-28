@@ -11,7 +11,7 @@ from collection import collection, missed_intel
 from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, strikes, suppressors, switch_recovery, voices
 from dedicated import capacity, console, correction, dedicated, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
-from inventory import enemy_loot, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, throwing
+from inventory import busy_pool, enemy_loot, full_drops, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, invitations, lobby, press, regroup, revision
 from party import Party
@@ -160,7 +160,7 @@ def main():
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
-        "invite-link", "public-link", "partner-crossings",
+        "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
@@ -285,7 +285,7 @@ def main():
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario in ("retarget", "partner-crossings"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "interrupted-drop", "enemy-loot", "host-loot", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -296,6 +296,10 @@ def main():
                         reconnect(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
+                    elif args.scenario == "busy-pool":
+                        busy_pool(host, guest)
+                    elif args.scenario == "full-drops":
+                        full_drops(party, host, guest, ready)
                     elif args.scenario == "interrupted-drop":
                         interrupted_drop(host, guest, link)
                     elif args.scenario in ("enemy-loot", "host-loot"):

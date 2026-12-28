@@ -297,6 +297,82 @@ def matching_drops(host, *guests):
     return True
 
 
+def busy_pool(host, guest):
+    """All 64 objects are in reach of the squad or tied to mission scripts."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    start = host.probe()["position"][:3]
+    original = contents(host)
+    for i in range(original["capacity"] - original["occupied"]):
+        point = [start[0] - 2.5 + .55 * (i % 8), start[1] + .2, start[2] + 2.6 + .28 * (i // 8)]
+        assert host.call("experiment", action="pickup", kind=1, variant=3, position=point)["ok"]
+    guest.wait(lambda: contents(guest)["occupied"] == original["capacity"] and matching_drops(host, guest),
+               "fill both native pools near the squad", 10)
+
+    def bindings():
+        return [(i["index"], i["spawn_frame"], i["key"]) for i in contents(host)["items"]]
+
+    before = bindings()
+    assert len(before) == original["capacity"]
+    for client in (guest, host):
+        weapons = contents(client)["slots"]
+        client.key("b", .1)
+        client.wait(lambda: contents(client)["transfer"] == "NO SPACE FOR DROP", "refuse an unsafe eviction", 6)
+        assert contents(client)["slots"] == weapons
+        assert bindings() == before and matching_drops(host, guest)
+    print("Both transfers were refused with all weapons, magazines and 64 native items intact", flush=True)
+
+
+def full_drops(party, host, guest, ready):
+    """Recycle a full pool, admit a late peer, then restore every original loose pickup."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    start = host.probe()["position"][:3]
+    original = contents(host)
+
+    def scripts():
+        return {(i["key"], i["index"], i["spawn_frame"]) for i in contents(host)["items"] if i["key"]}
+
+    def boxes():
+        return sorted(tuple(round(v, 2) for v in i["position"][:3]) for i in drops(host) if i["kind"] == 1)
+
+    def weapons():
+        return [i for i in drops(host) if i["kind"] == 2]
+
+    def full(*others):
+        return (all(contents(c)["occupied"] == original["capacity"] for c in (host, *others))
+                and matching_drops(host, *others))
+
+    protected = scripts()
+    for i in range(original["capacity"] - original["occupied"]):
+        point = [start[0] - 15 - .40 * (i % 8), start[1] + .2, start[2] + 12 + .40 * (i // 8)]
+        assert host.call("experiment", action="pickup", kind=1, variant=3, position=point)["ok"]
+    guest.wait(lambda: full(guest), "fill all native slots on both sides", 10)
+    supplies = boxes()
+    assert len(supplies) >= 2 and protected
+    carried = {c: contents(c)["slots"] for c in (host, guest)}
+    for client in (guest, host):
+        client.look(-math.pi * .5, 0)
+    time.sleep(.5)
+    for count, client in enumerate((guest, host), 1):
+        client.key("b", .1)
+        client.wait(lambda: len(weapons()) == count and full(guest), "make room for the weapon", 8)
+        assert sum(slot[0] >= 0 for slot in contents(client)["slots"]) == 1
+        assert scripts() == protected and len(boxes()) == len(supplies) - count
+        assert all(i["rounds"] == original["slots"][0][1] for i in weapons())
+        print(f"{client.name} dropped in a full pool without changing any of {len(protected)} mission items", flush=True)
+
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+    late.wait(lambda: full(guest, late), "load exactly the live contents of the pool", 10)
+    for count, client in enumerate((guest, host), 1):
+        take(client, weapons()[0]["position"])
+        client.wait(lambda: len(weapons()) == 2 - count and full(guest, late), "restore one box for each pickup", 8)
+        assert contents(client)["slots"] == carried[client], contents(client)["slots"]
+        assert scripts() == protected and len(boxes()) == len(supplies) - 2 + count
+    assert boxes() == supplies
+    print(f"All three matched after recovering both magazines and all {len(supplies)} original boxes", flush=True)
+
+
 def enemy_loot(party, host, guest, ready, shooter):
     """Force a native enemy drop to reuse occupied slots while one player stays at spawn."""
     guest.wait(lambda: len(patrol := enemies(host)) >= 3 and patrol.keys() == enemies(guest).keys(),

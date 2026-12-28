@@ -287,6 +287,7 @@ namespace multiplayer::tests
             const auto& held = body.Carried;
             result["slots"] = JSON::array();
             result["active"] = held.Slot;
+            result["transfer"] = campaign.GetItems().Status();
             result["state"] = static_cast<int>(held.State);
             result["busy"] = held.Busy;
             result["ammo"] = held.Ammo;

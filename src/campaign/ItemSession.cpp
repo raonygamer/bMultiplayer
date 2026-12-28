@@ -148,7 +148,12 @@ namespace multiplayer::campaign
             else if (ground[i]->Moving)
                 Follow(*ground[i], pickup);
         }
-        if (!waiting.empty() && now >= nextPlacement)
+        if (room.Mode == Role::Host)
+        {
+            if (!waiting.empty() && !selection && now >= nextPlacement)
+                Restock();
+        }
+        else if (!waiting.empty() && now >= nextPlacement)
         {
             // Native mission pickups can free slots without a tracked drop changing.
             nextPlacement = now + 250;
@@ -252,6 +257,8 @@ namespace multiplayer::campaign
         {
             return Begin(Exchange::Offer, item);
         }
+        if (WaitForSlot(item))
+            return;
         item.Key = ++serial;
         selection.reset();
         if (!Place(item, false, local))
