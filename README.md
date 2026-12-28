@@ -217,7 +217,7 @@ Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time.
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
-| `enemy-loot`, `host-loot` | Fill the pickup pool, then have the guest or host kill an enemy far from the other player. Compare the drops after a late join. For a host kill, have the distant guest collect the rifle and verify its magazine and ownership on all three copies. |
+| `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 

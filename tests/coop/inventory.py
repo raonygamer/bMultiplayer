@@ -3,7 +3,7 @@
 import math
 import time
 
-from combat import enemies
+from combat import aim_at_torso, enemies, wait_for_target
 from lobby import press
 from travel import activate, enter, settled, wait_at_door
 
@@ -298,9 +298,11 @@ def enemy_loot(party, host, guest, ready, shooter):
     patrol = enemies(host)
     target = min(patrol, key=lambda k: math.dist(patrol[k]["position"][:3], point))
     assert host.call("enemy", action="move", slot=patrol[target]["slot"], position=point, heading=math.pi)["ok"]
-    guest.wait(lambda: (actor := enemies(guest).get(target)) and math.dist(actor["position"][:3], point) < .2,
-               "receive the distant target", 5)
-    time.sleep(1)
+    # Exercise both native poses. An absolute aim height of 1.2 m clears the
+    # crouched soldier's head and used to skip the entire drop assertion.
+    crouch = shooter is guest
+    assert host.probe("stance", target=target, crouch=crouch)["requested"] == target
+    wait_for_target(host, guest, target, point, crouch=crouch)
     pool = contents(host)
     for index in range(pool["capacity"] - pool["occupied"]):
         position = [start[0] - .35 * index, start[1] + .1, start[2] + 4.8]
@@ -322,9 +324,7 @@ def enemy_loot(party, host, guest, ready, shooter):
     for _ in range(5):
         if not present():
             break
-        eye = shooter.call("mission")["camera"]["position"]
-        dx, dy, dz = (point[i] - eye[i] for i in range(3))
-        shooter.look(math.atan2(dx, dz), math.atan2(dy + 1.2, math.hypot(dx, dz)))
+        aim_at_torso(shooter, enemies(shooter)[target])
         shooter.key("Mouse1", .32)
         time.sleep(.25)
     try:
@@ -334,7 +334,7 @@ def enemy_loot(party, host, guest, ready, shooter):
         print(f"{shooter.name} started with {initial['rounds']} rounds and {initial['kills']} kills, target {target}")
         for client in (host, guest):
             player = client.probe()
-            actors = [(a["slot"], a["health"], a["state"], a["position"][:3])
+            actors = [(a["slot"], a["health"], a["state"], a["height"], a["position"][:3])
                       for a in client.probe("actors")["actors"] if a["key"] == target]
             print(f"{client.name} now has {player['rounds']} rounds and {player['kills']} kills, target copies {actors}")
         raise

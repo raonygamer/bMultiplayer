@@ -201,6 +201,30 @@ def enemies(client):
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
 
 
+def wait_for_target(host, guest, key, point, *, crouch=None):
+    """Wait for the guest's soldier to take the same stance at the new position."""
+    def aligned():
+        body = enemies(host).get(key)
+        copy = enemies(guest).get(key)
+        if not body or not copy or math.dist(copy["position"][:3], point) >= .2:
+            return False
+        if math.dist(body["position"][:3], copy["position"][:3]) >= .1 or abs(body["height"] - copy["height"]) >= .05:
+            return False
+        # Veblensk's riflemen settle at 1.20 m in cover and 1.65 m upright.
+        if crouch is None:
+            return True
+        return body["height"] < 1.3 if crouch else body["height"] > 1.55
+
+    guest.wait(aligned, "agree on target position and stance", 6)
+
+
+def aim_at_torso(shooter, actor):
+    """Place the crosshair below the shoulders even if the patrol froze in a crouch."""
+    eye = shooter.call("mission")["camera"]["position"]
+    dx, dy, dz = (actor["position"][i] - eye[i] for i in range(3))
+    shooter.look(math.atan2(dx, dz), math.atan2(dy + actor["height"] * 2 / 3, math.hypot(dx, dz)))
+
+
 def soldier(host, guest):
     """Follow an AI weapon change, fire and full magazine exchange at both actual draws."""
     guest.wait(lambda: enemies(host) and enemies(host).keys() == enemies(guest).keys(),
@@ -527,13 +551,8 @@ def firefight(host, guest):
     dx, _, dz = guest.call("mission")["camera"]["forward"][:3]
     point = [x + dx * 3.5, y, z + dz * 3.5]
     assert host.call("enemy", action="move", slot=slot, position=point, heading=math.pi)["ok"]
-    time.sleep(.8)
-    # Aim at the centre of the torso. With a level camera the frozen
-    # soldier's shoulder can be outside the shot cone after a flinch.
-    enemy = enemies(guest)[target]["position"]
-    eye = guest.call("mission")["camera"]["position"]
-    dx, dy, dz = (enemy[i] - eye[i] for i in range(3))
-    guest.look(math.atan2(dx, dz), math.atan2(dy + 1.1, math.hypot(dx, dz)))
+    wait_for_target(host, guest, target, point)
+    aim_at_torso(guest, enemies(guest)[target])
     kills = host.probe()["kills"], guest.probe()["kills"]
     before = guest.probe()["rounds"]
     for _ in range(5):

@@ -492,7 +492,7 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "actors" || action == "shock" || action == "strike" || action == "arm" || action == "report")
+        if (action == "actors" || action == "stance" || action == "shock" || action == "strike" || action == "arm" || action == "report")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
@@ -534,6 +534,12 @@ namespace multiplayer::tests
                     auto& actor = *character;
                     const auto id = actor.Object.ID();
                     const auto partner = PartnerSlot(actor.Object.Key);
+                    if (action == "stance" && room.Mode == Role::Host && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy && actor.LifeState == Character::Alive)
+                    {
+                        // The frozen brain skips Think. Let the title animate the stance and resize the body.
+                        character->Brain->Crouch = request.Arguments.at("crouch").get<bool>();
+                        return { { "requested", id } };
+                    }
                     if (action == "arm" && id && id == target && partner == Unassigned)
                     {
                         const auto name = ResourceKey::Encode(request.Arguments.value("weapon", ""));
@@ -569,7 +575,7 @@ namespace multiplayer::tests
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
                         return { { "struck", id } };
                     }
-                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "height", actor.Height }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
                     if (campaign::IsReinforcement(actor.Object.Key))
                     {
                         result["actors"].back()["reinforcement"] = true;
