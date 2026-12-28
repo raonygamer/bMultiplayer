@@ -172,17 +172,19 @@ namespace multiplayer::session
         }
         if (room.Mode != Role::Host)
             return;
-        for (unsigned i = 0; i < 2; ++i)
+        const auto sendRecords = [&](Kind type, const auto& sent, const auto& received)
         {
-            const auto size = replication.Outgoing[i].Pack(body, now);
+            const auto size = sent.Pack(body, now);
             if (!size)
-                continue;
-            Write(body, 0, replication.Incoming[i].GetSequence());
-            body[5] = i ? local.Load : 0;
-            body[6] = i ? local.LoadLevel : 0;
+                return;
+            Write(body, 0, received.GetSequence());
+            body[5] = type == Kind::World ? local.Load : 0;
+            body[6] = type == Kind::World ? local.LoadLevel : 0;
             body[7] = 0;
-            Transmit(slot, i ? Kind::World : Kind::Shots, size);
-        }
+            Transmit(slot, type, size);
+        };
+        sendRecords(Kind::Shots, replication.Outgoing.Shots, replication.Incoming.Shots);
+        sendRecords(Kind::World, replication.Outgoing.World, replication.Incoming.World);
         if (const auto size = replication.Mission.Pack(body, replication.Remote, local.Load, peers[slot].Pose.Load))
             Transmit(slot, Kind::Mission, size);
         if (replication.ActorBytes)

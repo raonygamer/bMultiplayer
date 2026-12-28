@@ -6,17 +6,7 @@
 
 namespace multiplayer::campaign
 {
-    /// Reliable BKCO world operations.
-    enum class Operation : std::uint8_t
-    {
-        Death = 1,  ///< Host-confirmed death.
-        Prop,       ///< Destroyed scenery.
-        Projectile, ///< Launched grenade or rocket.
-        Flow = 5,   ///< Mission outcome.
-        Objective,  ///< Secondary objective collected.
-        Impact = 8, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
-        Item,       ///< Host-arbitrated pickup and drop requests.
-    };
+    using protocol::Operation;
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.
     struct MULTIPLAYER_API Event

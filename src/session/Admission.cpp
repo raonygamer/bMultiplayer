@@ -373,7 +373,7 @@ namespace multiplayer::session
                     registration.Disconnect(link);
                 }
             for (std::uint8_t i = 1; i < Capacity; ++i)
-                if (peers[i].Link && now - peers[i].Heard > 15000)
+                if (peers[i].Link && (traffic[i].NeedsResync || now - peers[i].Heard > 15000))
                 {
                     const auto link = *peers[i].Link;
                     registration.Disconnect(link);

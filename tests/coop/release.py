@@ -105,6 +105,8 @@ def release(party):
         assert math.dist(position(host), position(guest)) < 4
         play(guest)
         print("Guest rejoined the same live mission by " + ("address" if by_address else "discovery"), flush=True)
+    rejected = [line for line in host.lines().splitlines() if "multiplayer: world queue rejected" in line]
+    assert not rejected, rejected
     quit_mission(host)
     title(guest)
     time.sleep(3.5)

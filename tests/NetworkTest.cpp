@@ -797,7 +797,7 @@ namespace
         Write(grenade, 44, std::uint16_t{ 27 });
         REQUIRE(sender.Send(Stream::World, grenade, 0, 1200));
         Buffer packet = {};
-        auto& queue = sender.Outgoing[1];
+        auto& queue = sender.Outgoing.World;
         REQUIRE(queue.Pack(packet, 1240) == 146);
         REQUIRE(Read<std::uint16_t>(packet, 56) == 67);
         REQUIRE(queue.Pack(packet, 1470) == 146);
@@ -973,24 +973,88 @@ namespace
         REQUIRE(!RecordSize(Kind::World, step));
     }
 
-    /// A late joiner's scenery replay may fill only part of the world window.
+    /// A replaying guest retains live changes, including a whole wave killed before its first receipt.
     void TestWorldWindow()
     {
         session::Replication sender;
+        session::Replication receiver;
+        auto& queue = sender.Outgoing.World;
         std::array<std::uint8_t, 42> event = {};
-        event[4] = 2;
+        event[7] = 1;
+        constexpr std::array Replay = { Operation::Item, Operation::Objective, Operation::Prop };
         for (unsigned i = 0; i < 20; ++i)
+        {
+            event[4] = static_cast<std::uint8_t>(Replay[i % Replay.size()]);
+            event[10] = i;
             REQUIRE(sender.Send(Stream::World, event, 0));
-        REQUIRE(!sender.Send(Stream::World, event, 0));
-        event[4] = 1;
-        for (unsigned i = 0; i < 12; ++i)
+        }
+        for (const auto operation : Replay)
+        {
+            event[4] = static_cast<std::uint8_t>(operation);
+            REQUIRE(!sender.Send(Stream::World, event, 0));
+        }
+        REQUIRE(queue.GetSequence() == 20 && !sender.NeedsResync);
+        event[4] = static_cast<std::uint8_t>(Operation::Death);
+        for (unsigned i = 0; i < NPCCount; ++i)
+        {
+            event[10] = 20 + i;
             REQUIRE(sender.Send(Stream::World, event, 0));
+        }
+        event[4] = static_cast<std::uint8_t>(Operation::Item);
+        event[10] = 20 + NPCCount;
         REQUIRE(!sender.Send(Stream::World, event, 0));
-        auto& queue = sender.Outgoing[static_cast<unsigned>(Stream::World)];
-        queue.Acknowledge(13);
-        event[4] = 2;
+        Buffer packet = {};
+        const auto transfer = [&]
+        {
+            const auto batch = Bytes(packet).first(queue.Pack(packet));
+            REQUIRE(!batch.empty() && Validate(Kind::World, batch));
+            receiver.Accept(Kind::World, batch);
+            receiver.Accept(Kind::World, batch);
+            sender.Acknowledge(receiver.GetReceipts());
+        };
+        transfer();
         REQUIRE(sender.Send(Stream::World, event, 0));
+        transfer();
+        REQUIRE(queue.Size() == 0);
+        for (unsigned i = 0; i < 21 + NPCCount; ++i)
+        {
+            REQUIRE(receiver.Receive(Stream::World, event) == event.size());
+            REQUIRE(event[10] == i);
+            auto expected = Operation::Death;
+            if (i < 20)
+                expected = Replay[i % Replay.size()];
+            else if (i == 20 + NPCCount)
+                expected = Operation::Item;
+            REQUIRE(event[4] == static_cast<std::uint8_t>(expected));
+        }
+        REQUIRE(!receiver.Receive(Stream::World, event));
+    }
+
+    /// A permanently stalled guest must restore a fresh baseline before receiving more live changes.
+    void TestWorldOverflow()
+    {
+        session::Replication sender;
+        auto& queue = sender.Outgoing.World;
+        std::array<std::uint8_t, 42> event = {};
+        event[4] = static_cast<std::uint8_t>(Operation::Death);
+        for (unsigned i = 0; i < queue.Depth; ++i)
+            REQUIRE(sender.Send(Stream::World, event, 0));
+        REQUIRE(!queue.Available());
+        queue.Acknowledge(queue.GetSequence() + 1);
+        queue.Acknowledge(queue.GetSequence() + 0x80000000u);
+        queue.Acknowledge(0);
+        REQUIRE(!queue.Available());
+        event[4] = static_cast<std::uint8_t>(Operation::Prop);
+        REQUIRE(!sender.Send(Stream::World, event, 0) && !sender.NeedsResync);
+        event[4] = 0;
+        REQUIRE(!sender.Send(Stream::World, event, 0) && !sender.NeedsResync);
+        event[4] = static_cast<std::uint8_t>(Operation::Flow);
+        REQUIRE(!sender.Send(Stream::World, event, 0) && sender.NeedsResync);
+        queue.Acknowledge(queue.GetSequence());
         REQUIRE(!sender.Send(Stream::World, event, 0));
+        sender.Reset();
+        REQUIRE(!sender.NeedsResync && sender.Send(Stream::World, event, 0));
+        REQUIRE(queue.GetSequence() == 1 && queue.Size() == 1);
     }
 
     /// Expiring shots during a local pause preserves confirmations, fresh shots and world events.
@@ -1005,7 +1069,7 @@ namespace
         {
             shot[4] = i;
             REQUIRE(sender.Send(Stream::Shots, shot, 0));
-            receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing[0].Pack(packet)), 500 + i);
+            receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing.Shots.Pack(packet)), 500 + i);
             sender.Acknowledge(receiver.GetReceipts());
         }
         REQUIRE(receiver.Receive(Stream::Shots, {}, 751) == shot.size());
@@ -1013,14 +1077,14 @@ namespace
         REQUIRE(receiver.Receive(Stream::Shots, shot, 753) == 0);
         REQUIRE(receiver.GetReceipts().Shots == 3);
         REQUIRE(sender.Send(Stream::Shots, shot, 0));
-        receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing[0].Pack(packet)), 900);
+        receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing.Shots.Pack(packet)), 900);
         REQUIRE(receiver.Receive(Stream::Shots, shot, 901) == shot.size());
         REQUIRE(receiver.GetReceipts().Shots == 4);
 
         std::array<std::uint8_t, 42> event = {};
         event[4] = 1;
         REQUIRE(sender.Send(Stream::World, event, 0));
-        receiver.Accept(Kind::World, Bytes(packet).first(sender.Outgoing[1].Pack(packet)), 500);
+        receiver.Accept(Kind::World, Bytes(packet).first(sender.Outgoing.World.Pack(packet)), 500);
         REQUIRE(receiver.Receive(Stream::World, event, 9000) == event.size());
     }
 
@@ -1072,13 +1136,13 @@ namespace
             REQUIRE(sender.Send(Stream::Shots, shot, 0));
         }
         REQUIRE(!sender.Send(Stream::Shots, shot, 0));
-        auto& queue = sender.Outgoing[0];
+        auto& queue = sender.Outgoing.Shots;
         REQUIRE(!queue.Pack({}) && !queue.Pack(Output(packet).first(7)));
         const auto count = queue.Pack(packet);
         REQUIRE(count + HeaderSize <= BatchLimit && count + 64 + HeaderSize > BatchLimit);
         Buffer retry = {};
         REQUIRE(queue.Pack(retry) == count && retry == packet);
-        REQUIRE(!receiver.Incoming[0].Push(Bytes(packet).subspan(72, 64), false));
+        REQUIRE(!receiver.Incoming.Shots.Push(Bytes(packet).subspan(72, 64), false));
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
         REQUIRE(receiver.GetReceipts().Shots == 17);
@@ -1814,6 +1878,43 @@ namespace
         REQUIRE(guests.back()->Campaign.GetRoom().Local == Unassigned);
     }
 
+    /// Only the stalled guest reconnects. Its room membership survives, but its old packets do not.
+    void TestWorldReconnect()
+    {
+        auto host = std::make_unique<Node>(Image);
+        auto stalled = std::make_unique<Node>(Image);
+        auto active = std::make_unique<Node>(Image);
+        auto& server = host->Campaign;
+        REQUIRE(server.Start(Role::Host, Loopback, 0, "Host"));
+        REQUIRE(stalled->Campaign.Start(Role::Guest, Loopback, server.GetRoom().Port, "Delayed"));
+        Exchange(*host, *stalled, 1);
+        REQUIRE(active->Campaign.Start(Role::Guest, Loopback, server.GetRoom().Port, "Active"));
+        Exchange(*host, *active, 2);
+        const auto previous = server.GetParticipant(1);
+        const auto member = server.GetMember(1);
+        const auto unaffected = server.GetParticipant(2);
+        REQUIRE(previous && member.ID && unaffected);
+        std::array<std::uint8_t, 42> event = {};
+        event[4] = static_cast<std::uint8_t>(Operation::Death);
+        for (unsigned i = 0; i < session::RecordQueue<Kind::World>::Depth; ++i)
+            REQUIRE(server.Send(1, Stream::World, event));
+        REQUIRE(!server.Send(1, Stream::World, event));
+        Exchange(*host, *stalled, 30);
+        REQUIRE(!server.GetParticipant(1) && stalled->Campaign.GetRoom().Local == Unassigned);
+        Exchange(*host, *active, 100);
+        REQUIRE(server.GetParticipant(2) == unaffected && active->Campaign.GetRoom().Local == 2);
+        Exchange(*host, *stalled, 600);
+        REQUIRE(server.GetParticipant(1) && server.GetParticipant(1) != previous);
+        REQUIRE(server.GetMember(1).ID == member.ID);
+        REQUIRE(stalled->Campaign.GetRoom().Local == 1 && server.GetRoom().Members == 7);
+        REQUIRE(!stalled->Campaign.Receive(0, Stream::World, event));
+        event[10] = 73;
+        REQUIRE(server.Send(1, Stream::World, event));
+        Exchange(*host, *stalled, 675);
+        event.fill(0);
+        REQUIRE(stalled->Campaign.Receive(0, Stream::World, event) == event.size() && event[10] == 73);
+    }
+
     /// Exercises real sockets, routed guests, replication and timeouts.
     void TestRoom()
     {
@@ -2121,6 +2222,8 @@ static int Run()
     TestVolume();
     TestDestinations();
     TestWorldWindow();
+    TestWorldOverflow();
+    TestWorldReconnect();
     TestPopulation();
     TestDiscovery();
     TestRevision();

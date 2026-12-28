@@ -35,6 +35,18 @@ namespace multiplayer::protocol
     using Buffer = std::array<std::uint8_t, DatagramSize>;      ///< Reusable wire storage.
     using Output = std::span<std::uint8_t>;                     ///< Writable packet region.
 
+    /// Reliable BKCO world operations.
+    enum class Operation : std::uint8_t
+    {
+        Death = 1,  ///< Host-confirmed death.
+        Prop,       ///< Destroyed scenery.
+        Projectile, ///< Launched grenade or rocket.
+        Flow = 5,   ///< Mission outcome.
+        Objective,  ///< Secondary objective collected.
+        Impact = 8, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
+        Item,       ///< Host-arbitrated pickup and drop requests.
+    };
+
     /// The impact source occupies a route nibble. Two independent effect bits follow.
     struct ImpactFlags
     {

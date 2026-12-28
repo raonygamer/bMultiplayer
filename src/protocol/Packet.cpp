@@ -146,22 +146,25 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 9)
+        if (type != Kind::World || data.size() < 46)
             return 0;
-        if (data[8] == 9)
+        switch (static_cast<Operation>(data[8]))
+        {
+        case Operation::Item:
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
-        // Projectile impact is host-only. Four bits identify the shooter, two select
-        // effects, then a launch tag, contact point and direction.
-        if (data[8] == 8)
+        case Operation::Impact:
+            // Source route, effect flags, launch tag, contact point and direction.
             return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
-        // The server chooses both melee contacts and script crossings.
-        if (data[8] == 4 || data[8] == 7)
-            return 0;
-        if (data[8] != 6 && !IsFinite(data, 26, 5))
-            return 0;
-        if (data[8] == 3)
-            return data.size() >= 138 && IsFinite(data, 58, 20) ? 138 : 0;
-        return 46;
+        case Operation::Objective:
+            return 46;
+        case Operation::Projectile:
+            return data.size() >= 138 && IsFinite(data, 26, 5) && IsFinite(data, 58, 20) ? 138 : 0;
+        case Operation::Prop:
+        case Operation::Flow:
+        case Operation::Death:
+            return IsFinite(data, 26, 5) ? 46 : 0;
+        }
+        return 0;
     }
 
     bool Validate(Kind type, Bytes body) noexcept
