@@ -188,8 +188,8 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `link` | Interrupt each direction separately. Verify input expiry, damage and health across reconnects, recover a downed player and deliver a missing completion message amid loss and duplication. |
 | `silence` | Delay the first enemy snapshot until the guest opens a menu under host pause. Check that new actors stay still, then interrupt enemy updates and all downstream traffic separately. |
 | `replacement` | Restart the host on the same port while a guest is down. |
-| `collection` | Walk over intel while disconnected. Return once the server can observe contact and verify both items on a fresh profile in the same slot. |
-| `missed-intel` | Collect two items on the host while a guest's position is stale. Check that the guest receives each once without a new baseline. |
+| `collection` | Cross intel locally during an outage. Verify that the server retains the player at the original position and corrects the guest on recovery. Collect the item together and verify both items after slot reuse. |
+| `missed-intel` | Collect two items on the host while guest input is stale. Check that the guest receives each once without a new baseline. |
 | `crossing` | Leave an exit during an outage. The host must wait for an observed return before both profiles save. |
 
 Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time. These tests use LAN discovery on UDP port 45410. The `first-run`, `campaign-link` and `full-room` tests host through the menu on an available port and connect over loopback.
