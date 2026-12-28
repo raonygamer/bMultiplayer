@@ -164,11 +164,23 @@ namespace
         }
         update.Health = 0;
         RUNNER_CHECK(valid() && update.Down());
-        update.Checkpoint = 2;
-        RUNNER_CHECK(!valid());
-        update.Checkpoint = 1;
+        for (unsigned flags = 1; flags <= 255; ++flags)
+        {
+            update.Flags = static_cast<std::uint8_t>(flags);
+            RUNNER_CHECK(!valid());
+            update.Health = 1200;
+            RUNNER_CHECK(valid() == !(flags & ~Feedback::Known));
+            RUNNER_CHECK(update.WaitingUnit() == (flags & Feedback::AtGate ? 2 : 0));
+            update.Health = 0;
+        }
         update.Health = 1200;
-        RUNNER_CHECK(valid() && !update.Down());
+        update.Flags = Feedback::Checkpoint | Feedback::AtGate;
+        RUNNER_CHECK(valid() && !update.Down() && update.WaitingUnit() == 2);
+        update.Unit = 255;
+        RUNNER_CHECK(!valid());
+        update.Unit = 1;
+        update.Flags = Feedback::Checkpoint;
+        RUNNER_CHECK(valid() && !update.WaitingUnit());
         for (unsigned i = 0; i < sizeof(update); ++i)
             RUNNER_CHECK(!Validate(Kind::Correction, Bytes(buffer).first(i)));
         update.Yaw = 181.f;

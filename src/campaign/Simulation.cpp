@@ -105,6 +105,8 @@ namespace multiplayer::campaign
         const auto* pad = enabled && body ? network.GetControls(slot) : nullptr;
         Player result;
         result.Feet = prior.Feet;
+        if (travel.AtGate(slot, prior))
+            result.Waiting = static_cast<std::uint8_t>(prior.Unit + 1);
         if (body)
         {
             for (unsigned i = 0; i < 3; ++i)

@@ -37,6 +37,12 @@ namespace multiplayer::campaign
         /// @param slot Partner the simulation just placed.
         /// @param leader Living teammate at the destination.
         void Arrived(std::uint8_t slot, std::uint8_t leader) noexcept;
+        /// @param slot Guest route on the server.
+        /// @param peer Character in the current unit.
+        /// @return Whether this character counts toward releasing the streaming gate.
+        bool AtGate(std::uint8_t slot, const Player& peer) const noexcept;
+        /// @param unit Gate the server acknowledged for this guest, or zero after leaving it.
+        void Confirm(std::uint8_t unit) noexcept;
 
     private:
         /// A boundary remains identifiable when a unit is deactivated or its memory reused.
@@ -50,11 +56,12 @@ namespace multiplayer::campaign
         /// Proof that the server itself landed a player alongside a specific active crossing.
         struct Arrival
         {
-            std::uint32_t Member = 0;       ///< Human admitted to the placed seat.
-            std::uint32_t Placement = 0;    ///< Exact discontinuity, invalidated on another landing.
-            std::uint32_t Leader = 0;       ///< Human already at the door.
-            std::uint8_t Seat = Unassigned; ///< Route of that human.
-            std::uint64_t Key = 0;          ///< Door identity at placement.
+            std::uint32_t Member = 0;          ///< Human admitted to the placed seat.
+            std::uint32_t Placement = 0;       ///< Exact discontinuity, invalidated on another landing.
+            std::uint32_t Leader = 0;          ///< Human already at the door.
+            std::uint32_t LeaderPlacement = 0; ///< Landing that reached the door.
+            std::uint8_t Seat = Unassigned;    ///< Route of that human.
+            Crossing Gate;                     ///< Original approach to this door.
         };
 
         /// Progress through a single participant's movement history.
@@ -80,14 +87,19 @@ namespace multiplayer::campaign
         void Walk(black::MissionObjects& objects, black::World& world);
         /// @param objects Live script table.
         /// @param world Loaded world.
+        /// @param slot Server route of the moving partner.
         /// @param walker Partner traversing a segment.
         /// @param start Previous point or landing position.
         /// @param end Received feet.
         /// @param actor Current player body on the server.
-        void Sweep(black::MissionObjects& objects, black::World& world, Walker& walker, const Vector& start, const Vector& end, black::Character& actor);
+        void Sweep(black::MissionObjects& objects, black::World& world, std::uint8_t slot, Walker& walker, const Vector& start, const Vector& end, black::Character& actor);
         /// @param slot Route of the player to check.
         /// @return Current server-observed gate or an empty crossing.
         Crossing Reached(std::uint8_t slot) const noexcept;
+        /// @param slot Player physically touching the door.
+        /// @param gate Crossing measured on the player's own path.
+        /// @return Direct crossing with the original approach when placed in the trigger.
+        Crossing Enter(std::uint8_t slot, Crossing gate) noexcept;
         /// @param slot Admitted human at the gate.
         /// @param peer Latest server pose for that human.
         /// @return Whether this landing still belongs to a nearby teammate's pending crossing.
@@ -107,6 +119,7 @@ namespace multiplayer::campaign
         Crossing pending;                            ///< Local deferred advance.
         std::uint32_t host = 0;                      ///< Current room identity.
         std::uint8_t load = 0;                       ///< Local mission generation.
+        std::uint8_t confirmed = 0;                  ///< Server decision for the local guest, independent of native trigger prediction.
         bool stalled = false;                        ///< Only resume waits initiated here.
         bool advancing = false;                      ///< Reentering the title after the group has caught up.
     };

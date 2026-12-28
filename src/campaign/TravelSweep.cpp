@@ -24,7 +24,7 @@ namespace multiplayer::campaign
 
     }
 
-    void Travel::Sweep(MissionObjects& objects, World& world, Walker& walker, const Vector& start, const Vector& end, Character& actor)
+    void Travel::Sweep(MissionObjects& objects, World& world, std::uint8_t slot, Walker& walker, const Vector& start, const Vector& end, Character& actor)
     {
         for (std::size_t list = 0; list < objects.Triggers.size(); ++list)
         {
@@ -51,7 +51,10 @@ namespace multiplayer::campaign
 
                 const Volume box(area->Inverse, area->Half);
                 if ((advance || beyond) && walker.Reached.Target && walker.Reached.Key == area->Object.ID() && box.Returned(end, walker.Reached.Direction))
+                {
                     walker.Reached = {};
+                    continue;
+                }
                 if (!box.Crosses(start, end, area->Minimum, actor.Height, area->PointOnly != 0))
                     continue;
                 if (activate)
@@ -66,7 +69,7 @@ namespace multiplayer::campaign
                     {
                         const int next = AreaTrigger::Unit(area);
                         if (next == world.Unit + 1)
-                            walker.Reached = { area->Object.ID(), next, box.Direction(start, end) };
+                            walker.Reached = Enter(slot, { area->Object.ID(), next, box.Direction(start, end) });
                     }
                     continue;
                 }
@@ -133,7 +136,7 @@ namespace multiplayer::campaign
                     walker.Reached = {};
                 if (!InWorld(end))
                     continue;
-                Sweep(objects, world, walker, continuous ? start : end, end, *actor);
+                Sweep(objects, world, slot, walker, continuous ? start : end, end, *actor);
                 if (world.Transition || world.LoadState != UnitSlot::Ready)
                     return;
             }

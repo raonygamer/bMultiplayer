@@ -125,7 +125,7 @@ namespace multiplayer::campaign
         // overtake the placement which released it, even across a unit gate.
         if ((body.LifeState == 2 || body.LifeState == 3) && down && !world->Transition &&
             world->LoadState == UnitSlot::Ready && world->Unit == update.Unit)
-            Revive(*world, *game, nullptr, update.Checkpoint);
+            Revive(*world, *game, nullptr, (update.Flags & protocol::Feedback::Checkpoint) != 0);
         if (body.LifeState == Character::Alive)
         {
             local.Down = 0;

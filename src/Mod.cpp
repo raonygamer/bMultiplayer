@@ -201,7 +201,10 @@ namespace multiplayer
                     local.Joining = 1;
                 Network.BeginFrame(now, local);
                 if (const auto* feedback = Network.GetFeedback())
+                {
                     Effects.GetLife().Apply(*feedback, local);
+                    Effects.GetTravel().Confirm(feedback->WaitingUnit());
+                }
                 if (const auto step = Network.TakeCorrection(); step && sampler.Correct(*step, local))
                 {
                     Network.Corrected(*step);

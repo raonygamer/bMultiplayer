@@ -226,6 +226,7 @@ namespace multiplayer::session
                         peer.Buttons = {};
                         peer.Count = peer.Cursor = 0;
                         peer.Steps.First = peer.Steps.End;
+                        peer.Pose.Waiting = peer.Pose.NextActive = 0;
                         if (peer.Pose.Ready)
                             peer.Pose.Unit = sample.Unit;
                     }

@@ -207,7 +207,12 @@ namespace multiplayer::session
         // A fresh deployment needs its own health budget before it can be acknowledged.
         if (peer.Placement && !pose.Down && !peer.Health)
             return;
-        Write(outgoing, 0, Feedback{ attempt, peer.Placement, peer.Serial, pose.Feet, pose.Yaw, host.Load, pose.Load, host.Unit, static_cast<std::uint8_t>(!pose.Down && peer.Checkpoint), peer.Health });
+        std::uint8_t flags = 0;
+        if (!pose.Down && peer.Checkpoint)
+            flags |= Feedback::Checkpoint;
+        if (pose.Waiting && pose.Waiting == host.Unit + 1)
+            flags |= Feedback::AtGate;
+        Write(outgoing, 0, Feedback{ attempt, peer.Placement, peer.Serial, pose.Feet, pose.Yaw, host.Load, pose.Load, host.Unit, flags, peer.Health });
         Transmit(slot, Kind::Correction, sizeof(Feedback));
     }
 

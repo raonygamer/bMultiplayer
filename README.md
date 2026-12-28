@@ -167,6 +167,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
+| `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
@@ -179,7 +180,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `revision` | Supply `--other-game /path/to/other-release.iso`. A different retail release stays visible on LAN, cannot take a seat and gets a reason on direct join. |
 | `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
 | `squad` | Start eight copies and a ninth waiting player. Check 16 enemies, 23 physics registrations, landing positions, departures and slot reuse. |
-| `squad-story` | Finish Foundry with eight players. Vary the last player at each door and verify all eight saves. |
+| `squad-story` | Finish Foundry with eight players. Vary the last player at each door. Verify all eight copies agree on the seven arrivals, clear the prompt after crossing and save. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
 | `continuation`, `retry-loss` | Choose Continue Mission after a three-player wipe. Withhold the retry message from a late joiner until the new attempt is playable. |
 | `regroup`, `focus` | Verify the landing heading, pause menu, health-pack key and remapped hold controls. Verify background play and the return of offline pause. |
@@ -252,7 +253,7 @@ Each guest has a dedicated character controller and collider on the server. The 
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges each successful treatment against that player’s kits and marks a lethal hit before accepting another action. The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
 
-The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests.
+The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests. The **WAIT FOR YOUR TEAM** prompt uses the same arrival check as the server’s decision to release the old unit. A player placed beside a teammate at the gate can count even when the landing is outside the narrow trigger.
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 

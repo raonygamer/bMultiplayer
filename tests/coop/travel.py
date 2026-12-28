@@ -92,10 +92,67 @@ def squad_fall(host, guest):
     print(f"Partner fell {start[1] - after['position'][1]:.1f} metres and kept controller {after['slot']}", flush=True)
 
 
-def door_regroup(host, guest):
-    """Going back to a teammate cancels the earlier crossing, even on the host's inferred path."""
+def approach(host, guest):
+    """Start close enough to walk through the first Foundry gate."""
     activate(guest, host, 1)
-    wait_at_door(guest, host, 1)
+    # The first Foundry gate runs north-south. Approach it from the east
+    # under player control so the sweep has a real entry direction.
+    door = next(area for area in triggers(host).values() if area["operation"] == 2 and area["unit"] == 2)
+    x, y, z = centre(door)
+    guest.move([x + door["half"][0] + .8, y - door["half"][1] + .1, z], -math.pi / 2)
+    time.sleep(.8)
+
+
+def waiting(clients, *targets):
+    """Check the same squad decision on each machine while unit one stays playable."""
+    for client in clients:
+        state = client.probe()
+        if not at_unit(state, 1) or {p["slot"]: p["waiting"] for p in state["players"]} != dict(enumerate(targets)):
+            return False
+    return True
+
+
+def door_assist(host, guest, last):
+    """Back out after the server lands directly alongside a waiting player."""
+    clients = (host, guest, last)
+    approach(host, guest)
+    with guest.holding("w"):
+        guest.wait(lambda: pose(guest)["waiting"] == 2, "approach from the east", 3)
+    guest.wait(lambda: waiting(clients, 0, 2, 0), "confirm the first arrival", 4)
+    host.key("j", 1.7)
+    host.wait(lambda: waiting(clients, 2, 2, 0), "land with the guest inside the door", 6)
+    guest.key("s", .63)
+    # Walk along the wall, then east. Placement reset the host's previous
+    # position, so the door must remember which way the first guest came.
+    host.look(0.)
+    host.key("w", 1.25)
+    host.look(math.pi / 2)
+    host.key("w", 1.5)
+    host.wait(lambda: waiting(clients, 0, 0, 0), "both retreat through the near side", 4)
+    guest.key("w", .35)
+    guest.wait(lambda: waiting(clients, 0, 2, 0), "return to the doorway", 4)
+    enter(last, 2, 2)
+    last.wait(lambda: waiting(clients, 0, 2, 2), "wait for the host alone", 5)
+    time.sleep(.5)
+    assert waiting(clients, 0, 2, 2)
+    host.key("s", .55)
+    for client in clients:
+        client.wait(lambda: settled(client, 2), "advance after the host re-enters", 15)
+    print("Both players backed out after regroup and the guests waited for the host's new crossing", flush=True)
+
+
+def door_regroup(host, guest):
+    """A physical retreat and a regroup must each cancel the earlier crossing."""
+    approach(host, guest)
+    clients = (host, guest)
+    assert waiting(clients, 0, 0)
+    for attempt in range(2):
+        with guest.holding("w"):
+            guest.wait(lambda: waiting(clients, 0, 2), "confirm the guest at the door on both copies", 2)
+        if not attempt:
+            guest.key("s", .56)
+            guest.wait(lambda: waiting(clients, 0, 0), "cancel the crossing by backing out", 4)
+            print("Both players saw the guest enter and retreat on foot", flush=True)
     before = guest.lines().count("multiplayer: regrouped ")
     guest.key("j", 2.25)
     guest.wait(lambda: guest.lines().count("multiplayer: regrouped ") > before, "regroup from the door", 5)

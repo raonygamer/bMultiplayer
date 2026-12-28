@@ -54,6 +54,7 @@ namespace multiplayer::session
         peer.Interactions = {};
         peer.Count = peer.Cursor = 0;
         peer.Pose.Down = 1;
+        peer.Pose.Waiting = 0;
         peer.Pose.Playing = 0;
         peer.Pose.Weapon = 0;
         peer.Pose.Stance &= Player::ImpactReports;
@@ -119,6 +120,7 @@ namespace multiplayer::session
         // for contacts the server already granted before separating two bodies.
         peer.Count = peer.Cursor = 0;
         peer.Pose.Playing = peer.Pose.Down = peer.Pose.Joining = 0;
+        peer.Pose.Waiting = 0;
         peer.Pose.Stance = Player::ImpactReports;
         peer.Pose.Feet = point;
         peer.Pose.Yaw = yaw;
@@ -145,6 +147,8 @@ namespace multiplayer::session
         pose.Speed = body.Speed;
         pose.Stance = body.Stance | Player::ImpactReports;
         pose.Playing = body.Playing;
+        pose.NextActive = peers[0].Pose.NextActive;
+        pose.Waiting = body.Waiting == pose.Unit + 1 ? body.Waiting : 0;
         pose.Weapon = body.Weapon;
         peer.PoseChanged = true;
         auto& path = peer.Steps;

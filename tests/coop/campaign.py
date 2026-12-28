@@ -21,7 +21,7 @@ from rules import dedicated_duel, falling_objects, server_rules, wounds
 from scenery import scenery
 from squad import full_room, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
-from travel import LEVELS, activate, boundary_loss, checkpoint, door_regroup, enter, late, scripts, settled, squad_fall, travel, wait_at_door
+from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, scripts, settled, squad_fall, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -159,7 +159,7 @@ def main():
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
-        "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
+        "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
@@ -331,12 +331,15 @@ def main():
             elif args.scenario == "retained":
                 ready(host, guest)
                 retained(party, host, guest, ready)
-            elif args.scenario == "team-rescue":
+            elif args.scenario in ("team-rescue", "door-assist"):
                 ready(host, guest)
                 ally = party.add("Ally")
                 ally.join()
                 ready(host, ally)
-                team_rescue(host, guest, ally)
+                if args.scenario == "door-assist":
+                    door_assist(host, guest, ally)
+                else:
+                    team_rescue(host, guest, ally)
             elif args.scenario == "continuation":
                 continuation(party, host, guest)
             elif args.scenario == "retry-loss":

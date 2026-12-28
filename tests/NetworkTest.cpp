@@ -1566,6 +1566,7 @@ namespace
         server.SetHealth(1, 1201.f);
         client.SetHealth(1, 0);
         remote.Feet[0] = 110;
+        remote.Waiting = remote.Unit + 1;
         remote.Weapon = 16;
         remote.Stance = Player::Firing;
         protocol::Controls pad;
@@ -1574,7 +1575,7 @@ namespace
         advance(5);
         REQUIRE(!server.GetControls(1));
         REQUIRE(server.GetPlayer(1)->Feet == Vector{} && !server.GetPlayer(1)->Weapon);
-        REQUIRE(client.GetFeedback() && client.GetFeedback()->Health == 1050.f && !client.GetFeedback()->Checkpoint);
+        REQUIRE(client.GetFeedback() && client.GetFeedback()->Health == 1050.f && !client.GetFeedback()->Flags);
         const auto start = client.TakeCorrection();
         REQUIRE(start && start->Placement == 1 && start->Point == Vector{} && start->Yaw == 30);
         REQUIRE(!client.TakeCorrection() && !server.TakeCorrection());
@@ -1617,8 +1618,17 @@ namespace
         client.SetControls(pad);
         Player placed = local;
         placed.Weapon = 1;
+        // A guest's predicted crossing has no authority. Only the server can
+        // confirm the gate, and returning to the near side clears it.
+        REQUIRE(!server.GetPlayer(1)->Waiting);
+        placed.Waiting = placed.Unit + 1;
         server.Resolve(1, placed);
         advance(3);
+        REQUIRE(client.GetFeedback() && client.GetFeedback()->WaitingUnit() == placed.Unit + 1);
+        placed.Waiting = 0;
+        server.Resolve(1, placed);
+        advance(3);
+        REQUIRE(client.GetFeedback() && !client.GetFeedback()->WaitingUnit());
         const ItemInput claim = { .Key = 20, .Ticket = 31, .Verb = ItemAction::Recover, .Category = 2, .Variant = 3 };
         ItemInput input;
         REQUIRE(!server.RequestItem(claim));
@@ -1731,7 +1741,7 @@ namespace
             REQUIRE(server.Deploy(1, remote.Feet, -45));
             server.SetHealth(1, 1200);
             advance(4);
-            REQUIRE(client.GetFeedback() && client.GetFeedback()->Checkpoint && client.GetFeedback()->Health == 1200);
+            REQUIRE(client.GetFeedback() && (client.GetFeedback()->Flags & Feedback::Checkpoint) && client.GetFeedback()->Health == 1200);
             relocated = client.TakeCorrection();
             REQUIRE(relocated && relocated->Placement == 4 && relocated->Yaw == -45);
             client.Corrected(*relocated);

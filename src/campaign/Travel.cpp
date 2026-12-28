@@ -3,6 +3,8 @@
 
 #include <foundry/Logger.hpp>
 
+#include <utility>
+
 namespace multiplayer::campaign
 {
     using namespace black;
@@ -123,24 +125,52 @@ namespace multiplayer::campaign
 
     void Travel::Arrived(std::uint8_t slot, std::uint8_t leader) noexcept
     {
+        if (slot >= Capacity || leader >= Capacity)
+            return;
+        arrivals[slot] = {};
         const auto* player = network.GetPlayer(slot);
         const auto* other = network.GetPlayer(leader);
         const auto crossing = Reached(leader);
-        if (!slot || !player || !other || slot == leader || !crossing.Key || crossing.Target != player->Unit + 1 ||
-            !Volume::Together(*other, *player))
+        if (!player || !other || slot == leader || !crossing.Key || crossing.Target != player->Unit + 1 ||
+            (slot && !Volume::Together(*other, *player)))
             return;
-        arrivals[slot] = { network.GetParticipant(slot), network.GetPlacement(slot), network.GetParticipant(leader), leader, crossing.Key };
+        // The host's next sample will contain the landing. Check proximity
+        // against that sample before counting it, never the pre-regroup pose.
+        arrivals[slot] = { network.GetParticipant(slot), network.GetPlacement(slot),
+                           network.GetParticipant(leader), network.GetPlacement(leader), leader, crossing };
+    }
+
+    Travel::Crossing Travel::Enter(std::uint8_t slot, Crossing gate) noexcept
+    {
+        // Placement resets the native previous position. A player landing in
+        // the doorway still has to back out on the original approach side.
+        const auto arrival = std::exchange(arrivals[slot], {});
+        if (arrival.Gate.Key == gate.Key && arrival.Gate.Target == gate.Target && arrival.Gate.Direction &&
+            arrival.Member == network.GetParticipant(slot) && arrival.Placement == network.GetPlacement(slot))
+            gate.Direction = arrival.Gate.Direction;
+        return gate;
     }
 
     bool Travel::Accompanied(std::uint8_t slot, const Player& peer) const noexcept
     {
         const auto& proof = arrivals[slot];
-        if (!proof.Key || network.GetParticipant(slot) != proof.Member || network.GetPlacement(slot) != proof.Placement ||
-            network.GetParticipant(proof.Seat) != proof.Leader || network.GetSampleAge(slot) > 250)
+        if (!proof.Gate.Key || network.GetParticipant(slot) != proof.Member || network.GetPlacement(slot) != proof.Placement ||
+            network.GetParticipant(proof.Seat) != proof.Leader || network.GetPlacement(proof.Seat) != proof.LeaderPlacement)
             return false;
         const auto crossing = Reached(proof.Seat);
         const auto* other = network.GetPlayer(proof.Seat);
-        return other && crossing.Target == peer.Unit + 1 && crossing.Key == proof.Key && Volume::Together(*other, peer);
+        return other && crossing.Target == peer.Unit + 1 && crossing.Key == proof.Gate.Key && Volume::Together(*other, peer);
+    }
+
+    bool Travel::AtGate(std::uint8_t slot, const Player& peer) const noexcept
+    {
+        return slot && slot < Capacity && network.GetSampleAge(slot) <= 250 &&
+               (Reached(slot).Target == peer.Unit + 1 || Accompanied(slot, peer));
+    }
+
+    void Travel::Confirm(std::uint8_t unit) noexcept
+    {
+        confirmed = unit;
     }
 
     bool Travel::Waiting(const World& world) const
@@ -165,7 +195,7 @@ namespace multiplayer::campaign
                 continue;
             if (peer->Joining || peer->Unit != world.Unit)
                 return true;
-            if (Reached(slot).Target != world.Unit + 1 && !Accompanied(slot, *peer))
+            if (!AtGate(slot, *peer))
                 return true;
         }
         return false;
@@ -179,7 +209,7 @@ namespace multiplayer::campaign
         if (!area)
             return false;
         const Volume box(area->Inverse, area->Half);
-        pending = { area->Object.ID(), unit, box.Direction(Feet(world.Local.PreviousPosition), Feet(world.Local.Position)) };
+        pending = Enter(0, { area->Object.ID(), unit, box.Direction(Feet(world.Local.PreviousPosition), Feet(world.Local.Position)) });
         foundry::Logger::Info("multiplayer: waiting for the squad at unit {}", unit);
         return true;
     }
@@ -229,26 +259,40 @@ namespace multiplayer::campaign
             }
             host = id;
             load = local.Load;
+            confirmed = 0;
             walkers = {};
             arrivals = {};
             history.Reset();
         }
+        if (!local.Ready || local.Down || local.Joining || confirmed != local.Unit + 1)
+            confirmed = 0;
         if (!local.Ready)
             return;
+        // The native guest trigger holds the buffers. Only the server knows
+        // whether a safe landing beside a teammate also counted as a crossing.
+        if (network.GetRoom().Mode == Role::Guest)
+        {
+            local.Waiting = confirmed;
+            return;
+        }
         const auto* world = World::Get();
         if (world && world->Unit == local.Unit)
-            local.Waiting = pending.Target || world->Transition == 1 || world->Transition == 3 ? local.Unit + 1 : 0;
+            local.Waiting = pending.Target || Accompanied(0, local) || world->Transition == 1 || world->Transition == 3 ? local.Unit + 1 : 0;
     }
 
     void Travel::Placed(World& world, const Player* helper)
     {
-        if (helper && helper->Waiting == world.Unit + 1 && helper->NextActive && Next(world))
-        {
-            // A placement on the far side did not walk through the volume.
-            pending = { 0, helper->Waiting, 0 };
-        }
-        else if (pending.Target)
+        if (pending.Target)
             Release(&world, true);
+        arrivals[0] = {};
+        if (!helper || helper->Waiting != world.Unit + 1 || !helper->NextActive || !Next(world))
+            return;
+        for (std::uint8_t slot = 1; slot < Capacity; ++slot)
+            if (network.GetPlayer(slot) == helper)
+            {
+                Arrived(0, slot);
+                return;
+            }
     }
 
     void Travel::Update(const Player& local)
@@ -306,7 +350,7 @@ namespace multiplayer::campaign
             World::ActivateNext(GPointer<World>::Of(world), world->Unit);
             return;
         }
-        if (!pending.Target && !follow)
+        if (!pending.Target && !follow && !Accompanied(0, local))
             return;
         if (!next || !next->Active || (!follow && Waiting(*world)))
             return;

@@ -59,6 +59,10 @@ namespace multiplayer::protocol
     /// Private server response. All controls before Placement are obsolete.
     struct Feedback
     {
+        static constexpr std::uint8_t Checkpoint = 1;              ///< The last placement was a checkpoint revival.
+        static constexpr std::uint8_t AtGate = 2;                  ///< The server counted this player at the next unit.
+        static constexpr std::uint8_t Known = Checkpoint | AtGate; ///< Assigned feedback flags.
+
         std::uint32_t Attempt = 0;   ///< Server-issued mission identity.
         std::uint32_t Placement = 0; ///< Nonzero once the server has selected a spawn.
         std::uint32_t Command = 0;   ///< Sequence number at the authoritative sample.
@@ -67,8 +71,14 @@ namespace multiplayer::protocol
         std::uint8_t Host = 0;       ///< Server load.
         std::uint8_t Guest = 0;      ///< Recipient load.
         std::uint8_t Unit = 0;       ///< Server unit.
-        std::uint8_t Checkpoint = 0; ///< The latest placement was a checkpoint revival.
+        std::uint8_t Flags = 0;      ///< Independent state for the current placement.
         float Health = 0;            ///< Server balance at this exact position. Zero after a fatal hit.
+
+        /// @return The next unit acknowledged by the server, or zero away from its gate.
+        std::uint8_t WaitingUnit() const noexcept
+        {
+            return Flags & AtGate ? static_cast<std::uint8_t>(Unit + 1) : 0;
+        }
 
         /// @return Whether a deployed character has fallen.
         bool Down() const noexcept

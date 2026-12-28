@@ -89,8 +89,10 @@ namespace multiplayer::protocol
                 if (body.size() != sizeof(Feedback))
                     return false;
                 const auto published = Read<Feedback>(body, 0);
-                return published.Attempt && published.Unit && published.Checkpoint <= 1 && std::abs(published.Yaw) <= 180 &&
-                       published.Health >= 0 && published.Health <= 1200 && (published.Placement || (!published.Health && !published.Checkpoint)) &&
+                return published.Attempt && published.Unit && !(published.Flags & ~Feedback::Known) &&
+                       (!(published.Flags & Feedback::AtGate) || published.WaitingUnit()) &&
+                       std::abs(published.Yaw) <= 180 && published.Health >= 0 && published.Health <= 1200 &&
+                       (published.Placement || !published.Health) && (published.Health || !published.Flags) &&
                        std::ranges::all_of(published.Feet, [](float value)
                 {
                     return std::abs(value) < 32768.f;

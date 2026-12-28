@@ -175,14 +175,20 @@ def squad_story(party, host, ready):
         for client in clients:
             if client not in (leader, last):
                 enter(client, 2, unit + 1)
+        # Stacking the entrants at one narrow door deliberately makes the
+        # server separate some bodies outside its trigger. Their own HUD and
+        # all seven observers must still see the same seven arrivals.
+        expected = {seat: 0 if client is last else unit + 1 for seat, client in enumerate(clients)}
         for client in clients:
-            if client is not last:
-                client.wait(lambda: pose(client)["waiting"] == unit + 1, "wait for the last teammate", 8)
+            client.wait(lambda: {p["slot"]: p["waiting"] for p in client.probe()["players"]} == expected,
+                        "agree on everyone waiting for the last teammate", 8)
         assert all(settled(client, unit) for client in clients)
         enter(last, 2, unit + 1)
         for client in clients:
             client.wait(lambda: settled(client, unit + 1), "switch the entire squad", 20)
             assert client.probe()["members"] == 255
+            client.wait(lambda: all(not p["waiting"] for p in client.probe()["players"]),
+                        "clear the previous door for the whole squad", 5)
         print(f"Eight players crossed into unit {unit + 1} after {last.name} arrived", flush=True)
     foundry(clients)
 
