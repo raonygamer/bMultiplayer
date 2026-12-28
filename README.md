@@ -106,6 +106,10 @@ Set these optional fields on the same JSON object.
 
 See [campaign server decisions](docs/campaign-review.md) for the current limits.
 
+## Online compatibility
+
+The [online guest adapter](docs/online-guest.md) can negotiate a v3.0.2 lobby with a local test provider. Live Epic rooms are unavailable in this build.
+
 ## Scope
 
 A guest on the title menu follows the host into the active level. The regular campaign button leaves the session and keeps the original mission selector. The mod samples BLACK's pose, motion, equipped weapon, streaming state and mission metadata. Player and enemy poses share a 30 Hz schedule. Each send uses the current frame, with at most one update per rendered frame. Guests interpolate teammates’ bodies and cameras in server time. A late packet can add up to 100 ms of buffering while the connection settles. Firing, reloads, damage and server collisions run independently of that visual delay. The host responds to discovery, sends the roster when membership changes and releases silent slots after 15 seconds. Guests reconnect automatically. A downed guest waits for the same host during an interruption and can still be revived when play resumes. A replacement host starts a fresh load even at the same address and checkpoint. Guests hide remote poses after two seconds without updates. The server releases held controls after 150 ms without fresh input and keeps the character present and vulnerable until disconnect.
