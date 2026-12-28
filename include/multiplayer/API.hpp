@@ -194,6 +194,7 @@ namespace multiplayer
         std::uint8_t Variant = 0;       ///< Weapon set.
         std::uint8_t BonusM16A2 = 0;    ///< Additional starting weapon in the retail loadout.
         std::uint8_t Weapon = 0;        ///< One-based weapon catalogue ID or zero if unknown.
+        std::uint16_t SampleTime = 0;   ///< Server pose clock modulo 65536 ms for remote playback only.
         ViewFrame View = {};            ///< Right, up, forward and eye.
         Vector Feet = {};               ///< World position.
         Vector Movement = {};           ///< Horizontal movement direction.

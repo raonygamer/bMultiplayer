@@ -110,7 +110,10 @@ namespace multiplayer::session
             if (!GetPlayer(source))
                 continue;
             if (pose)
+            {
+                peer.Pose.SampleTime = static_cast<std::uint16_t>(now);
                 EncodeState(outgoing, peer.Pose, {});
+            }
             for (std::uint8_t target = 1; target < Capacity; ++target)
             {
                 const auto& recipient = peers[target];

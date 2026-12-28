@@ -29,6 +29,32 @@ namespace multiplayer::campaign
             return fallback;
         }
 
+        constexpr std::uint64_t Gap = 150;     ///< A longer break terminates the current motion.
+        constexpr std::uint64_t Horizon = 100; ///< Maximum lead of queued motion in milliseconds.
+
+        constexpr std::uint64_t Recovery = 400; ///< Hold the delay for twelve updates after a burst.
+
+        /// @param player Gameplay sample for this pose.
+        /// @return Whether the player can move under their own control.
+        bool CanMove(const Player& player) noexcept
+        {
+            return player.Playing && !player.Joining && !player.Down;
+        }
+
+        /// @param player Gameplay sample for this position and camera.
+        /// @return Visual pose before stride filtering.
+        PlayerFrame Pose(const Player& player) noexcept
+        {
+            PlayerFrame result{ Camera(player), player.Feet, {}, 0.f, player.Yaw, player.Pitch };
+            const float length = std::hypot(player.Movement[0], player.Movement[2]);
+            if (CanMove(player) && length > .01f && length < 2.f && player.Speed > .1f)
+            {
+                result.Direction = { player.Movement[0] / length, 0, player.Movement[2] / length };
+                result.Speed = std::min(player.Speed, 6.5f);
+            }
+            return result;
+        }
+
         /// @param first Previous sample.
         /// @param second Latest sample.
         /// @param t Time between samples in [0,1].
@@ -82,36 +108,126 @@ namespace multiplayer::campaign
         return std::lerp(std::min(2.8f, Speed), Speed, sprint);
     }
 
+    bool PlayerTrack::Continuous(const Player& player, std::uint32_t participant) const noexcept
+    {
+        return active && identity && participant == identity && player.Level == level && player.Unit == unit && player.Load == load &&
+               CanMove(player);
+    }
+
+    void PlayerTrack::Remember(const Player& player, std::uint32_t participant) noexcept
+    {
+        identity = participant;
+        active = CanMove(player);
+        level = player.Level;
+        load = player.Load;
+        unit = player.Unit;
+        stamp = player.SampleTime;
+    }
+
+    void PlayerTrack::UpdateLocal(const Player& player, std::uint64_t now, std::uint32_t participant) noexcept
+    {
+        auto next = Pose(player);
+        if (Continuous(player, participant) && now - sampled < Gap)
+            Stride(frame, next, now - sampled);
+        Remember(player, participant);
+        sampled = now;
+        count = 0;
+        frame = next;
+    }
+
+    void PlayerTrack::Compress(std::uint64_t due, std::uint64_t limit) noexcept
+    {
+        // A burst can fill the entire horizon. Shortening only the last leg
+        // would make the character cover most of a step in a single draw.
+        auto& start = samples[first];
+        if (start.Due < sampled)
+            start = { frame, sampled };
+        const auto available = limit - start.Due;
+        const auto remaining = due - start.Due;
+        auto preceding = start.Due;
+        for (unsigned i = 1; i < count; ++i)
+        {
+            auto& time = samples[(first + i) % samples.size()].Due;
+            const auto scaled = start.Due + (time - start.Due) * available / remaining;
+            time = std::clamp(scaled, preceding + 1, limit - (count - i));
+            preceding = time;
+        }
+    }
+
+    void PlayerTrack::Push(const Player& player, std::uint64_t arrival, std::uint32_t participant) noexcept
+    {
+        const auto step = static_cast<std::uint16_t>(player.SampleTime - stamp);
+        const auto pose = Pose(player);
+        auto due = arrival;
+        if (count && Continuous(player, participant) && step && step < Gap && arrival - received < Gap)
+        {
+            const auto last = static_cast<std::uint8_t>((first + count - 1) % samples.size());
+            auto& previous = samples[last];
+            const auto& feet = previous.Pose.Feet;
+            const float x = pose.Feet[0] - feet[0], y = pose.Feet[1] - feet[1], z = pose.Feet[2] - feet[2];
+            if (x * x + y * y + z * z < 4.f)
+            {
+                // Keep spacing in server time. If the last sample has already
+                // been shown, resume from it without replaying an earlier pose.
+                if (previous.Due <= arrival)
+                {
+                    first = last;
+                    count = 1;
+                    previous.Due = arrival;
+                    relax = arrival + Recovery;
+                }
+                // Let a burst drain before reclaiming a millisecond per sample.
+                due = previous.Due + step - (arrival >= relax && step > 1 ? 1 : 0);
+                const auto limit = std::max(arrival, sampled) + Horizon;
+                if (due > limit)
+                {
+                    Compress(due, limit);
+                    due = limit;
+                }
+            }
+        }
+        if (due == arrival)
+        {
+            first = count = 0;
+            frame = pose;
+        }
+        if (count == samples.size())
+        {
+            first = (first + 1) % samples.size();
+            --count;
+        }
+        samples[(first + count++) % samples.size()] = { pose, due };
+        received = arrival;
+        Remember(player, participant);
+    }
+
     void PlayerTrack::Update(const Player& player, std::uint64_t arrival, std::uint64_t now, std::uint32_t participant) noexcept
     {
-        if (identity != participant || received != arrival || load != player.Load || unit != player.Unit || !identity)
+        if (!count || player.SampleTime != stamp || received != arrival || identity != participant || level != player.Level || load != player.Load ||
+            unit != player.Unit || active != CanMove(player))
+            Push(player, arrival, participant);
+        while (count > 1 && samples[(first + 1) % samples.size()].Due <= now)
         {
-            const auto step = arrival - received;
-            const float x = player.Feet[0] - to.Feet[0], y = player.Feet[1] - to.Feet[1], z = player.Feet[2] - to.Feet[2];
-            const bool continuous = identity && identity == participant && load == player.Load && unit == player.Unit &&
-                                    step > 0 && step < 150 && !player.Joining && !player.Down && x * x + y * y + z * z < 4.f;
-            from = to;
-            to = { Camera(player), player.Feet, {}, 0.f, player.Yaw, player.Pitch };
-            const float length = std::hypot(player.Movement[0], player.Movement[2]);
-            if (player.Playing && length > .01f && length < 2.f && player.Speed > .1f)
-            {
-                to.Direction = { player.Movement[0] / length, 0, player.Movement[2] / length };
-                to.Speed = std::min(player.Speed, 6.5f);
-            }
-            duration = continuous ? static_cast<std::uint8_t>(std::clamp<std::uint64_t>(step, 8, 60)) : 0;
-            identity = participant;
-            received = arrival;
-            load = player.Load;
-            unit = player.Unit;
+            first = (first + 1) % samples.size();
+            --count;
         }
-        const auto elapsed = now - received;
-        auto next = elapsed < duration ? Blend(from, to, static_cast<float>(elapsed) / duration) : to;
-        if (elapsed > 150 || !player.Playing || player.Down || player.Joining)
+        const auto& a = samples[first];
+        auto next = a.Pose;
+        if (count > 1 && now > a.Due)
+        {
+            const auto& b = samples[(first + 1) % samples.size()];
+            // Millisecond rounding must not keep a stopped player one frame short.
+            if (!b.Pose.Speed && b.Due - now <= 1)
+                next = b.Pose;
+            else
+                next = Blend(a.Pose, b.Pose, static_cast<float>(now - a.Due) / (b.Due - a.Due));
+        }
+        if (now - received >= Gap || !active)
         {
             next.Speed = 0;
             next.Direction = {};
         }
-        else if (duration && now - sampled < 150)
+        else if (now - sampled < Gap)
             Stride(frame, next, now - sampled);
         sampled = now;
         frame = next;

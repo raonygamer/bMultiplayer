@@ -151,33 +151,40 @@ namespace
         sample.Movement = { 1, 0, 0 };
         sample.Speed = 4.5f;
         campaign::PlayerTrack track;
+        sample.SampleTime = 100;
         track.Update(sample, 100, 100, 5);
         sample.Yaw = -179.f;
         sample.Feet[0] = .18f;
+        sample.SampleTime = 140;
         track.Update(sample, 140, 160, 5);
         const auto& frame = track.GetFrame();
         REQUIRE(std::abs(frame.Feet[0] - .09f) < .0001f && std::abs(frame.Yaw) == 180.f);
         REQUIRE(frame.Speed == 4.5f && frame.GaitSpeed() == 2.8f);
         sample.Feet[0] = 10;
         sample.Movement = { 0, 0, -1 };
+        sample.SampleTime = 180;
         track.Update(sample, 180, 180, 5);
         REQUIRE(frame.Feet[0] == 10.f && frame.GaitSpeed() == 4.5f);
         sample.Feet[0] = 11.f;
+        sample.SampleTime = 210;
         track.Update(sample, 210, 210, 6);
         REQUIRE(frame.Feet[0] == 11.f);
         sample.Feet[2] = .018f;
         sample.Speed = .56f;
         sample.Movement = { 0, 0, 1 };
+        sample.SampleTime = 242;
         track.Update(sample, 242, 242, 6);
         track.Update(sample, 242, 274, 6);
         REQUIRE(frame.Feet[2] == .018f && frame.Speed < 4.f && frame.Direction[2] < 0.f);
         track.Update(sample, 242, 274, 6);
         REQUIRE(frame.Direction[2] < 0.f);
         sample.Speed = 0.f;
+        sample.SampleTime = 275;
         track.Update(sample, 275, 315, 6);
         track.Update(sample, 275, 354, 6);
         REQUIRE(frame.Speed == 0.f);
         sample.Speed = 4.5f;
+        sample.SampleTime = 355;
         track.Update(sample, 355, 390, 6);
         REQUIRE(frame.Direction[2] > 0.f && frame.Speed > 0.f);
         track.Update(sample, 355, 520, 6);
@@ -1953,6 +1960,7 @@ namespace
         REQUIRE(second->Campaign.Start(Role::Guest, Loopback, port, "Second"));
         std::uint64_t now = 0;
         auto pose = Pose();
+        pose.SampleTime = 12345;
         const auto advance = [&]
         {
             now += 34;
@@ -1992,6 +2000,14 @@ namespace
             pose.Feet[0] = static_cast<float>(i) * .125f;
             host->Campaign.Resolve(1, pose);
             advance();
+        }
+        // A client cannot set a partner's playback clock. Both the local
+        // host and the relayed guest are stamped on the server's schedule.
+        for (const auto slot : { 0, 1 })
+        {
+            const auto* body = second->Campaign.GetPlayer(slot);
+            REQUIRE(body && body->SampleTime && body->SampleTime % 34 == 0);
+            REQUIRE(body->SampleTime < now && now - body->SampleTime <= 4 * 34);
         }
         const auto* path = host->Campaign.GetPath(1);
         REQUIRE(path && path->End - path->First == path->Points.size());

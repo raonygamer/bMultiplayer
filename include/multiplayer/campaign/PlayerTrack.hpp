@@ -21,31 +21,66 @@ namespace multiplayer::campaign
         float GaitSpeed() const noexcept;
     };
 
-    /// A bounded, one-sample blend for rendering and locomotion. Gameplay still uses authoritative snapshots.
+    /// A short queue of server poses for a single remote player. Only the displayed
+    /// body, gaze and gait follow this timeline. Actions use the latest game state.
     class MULTIPLAYER_API PlayerTrack
     {
     public:
-        /// @param player Most recent session sample.
+        /// @param player Most recent server sample.
         /// @param arrival Local receive timestamp in milliseconds.
         /// @param now Local render timestamp in milliseconds.
         /// @param participant Session identity to distinguish reused slots.
         void Update(const Player& player, std::uint64_t arrival, std::uint64_t now, std::uint32_t participant) noexcept;
 
-        /// @return The most recent interpolated pose.
+        /// @param player Character integrated locally by the server.
+        /// @param now Current simulation time in milliseconds.
+        /// @param participant Session identity to distinguish reused slots.
+        void UpdateLocal(const Player& player, std::uint64_t now, std::uint32_t participant) noexcept;
+
+        /// @return Body and view at the current presentation time.
         const PlayerFrame& GetFrame() const noexcept
         {
             return frame;
         }
 
     private:
-        PlayerFrame frame;          ///< Pose evaluated for the current title tick.
-        PlayerFrame from;           ///< Initial pose, kept until the next packet.
-        PlayerFrame to;             ///< Most recent network target.
-        std::uint64_t sampled = 0;  ///< Previous local gait tick.
-        std::uint64_t received = 0; ///< Local arrival time of the target.
-        std::uint32_t identity = 0; ///< Source session ID.
-        std::uint8_t load = 0;      ///< Current load generation.
-        std::uint8_t unit = 0;      ///< Current unit.
-        std::uint8_t duration = 0;  ///< Interpolation period in milliseconds.
+        /// One sample on the receiver's presentation timeline.
+        struct Sample
+        {
+            PlayerFrame Pose;      ///< Body and camera evaluated on the same server tick.
+            std::uint64_t Due = 0; ///< Local time to reach this pose.
+        };
+
+        /// @param player Current server state.
+        /// @param participant Current identity in the slot.
+        /// @return Whether the previous pose belongs to the same uninterrupted life.
+        bool Continuous(const Player& player, std::uint32_t participant) const noexcept;
+
+        /// @param player Current server state.
+        /// @param participant Current identity in the slot.
+        void Remember(const Player& player, std::uint32_t participant) noexcept;
+
+        /// @param due Due time of the incoming pose at the original speed.
+        /// @param limit Latest permitted time for the incoming pose.
+        void Compress(std::uint64_t due, std::uint64_t limit) noexcept;
+
+        /// @param player Newly arrived sample.
+        /// @param arrival Local time in milliseconds.
+        /// @param participant Current identity in the slot.
+        void Push(const Player& player, std::uint64_t arrival, std::uint32_t participant) noexcept;
+
+        std::array<Sample, 6> samples{}; ///< Bounded history for a 30 Hz sender.
+        PlayerFrame frame;               ///< Pose evaluated for the current title tick.
+        std::uint64_t sampled = 0;       ///< Previous local gait tick.
+        std::uint64_t received = 0;      ///< Arrival time of the latest sample.
+        std::uint64_t relax = 0;         ///< Earliest time to reclaim headroom after the last late sample.
+        std::uint32_t identity = 0;      ///< Source session ID for the current life.
+        std::uint16_t stamp = 0;         ///< Server time modulo 65536 ms.
+        std::uint8_t level = 0;          ///< Current mission.
+        std::uint8_t load = 0;           ///< Current load generation.
+        std::uint8_t unit = 0;           ///< Current streaming unit.
+        bool active = false;             ///< Live and under player control at the last sample.
+        std::uint8_t first = 0;          ///< Oldest active sample.
+        std::uint8_t count = 0;          ///< Number of queued poses.
     };
 }

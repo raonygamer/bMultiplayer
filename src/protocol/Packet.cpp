@@ -184,6 +184,7 @@ namespace multiplayer::protocol
         std::memcpy(body.data() + 87, bytes + offsetof(Player, View), 84);
         Write(body, 171, receipts.Shots);
         Write(body, 175, receipts.World);
+        Write(body, 179, player.SampleTime);
     }
 
     bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept
@@ -201,6 +202,7 @@ namespace multiplayer::protocol
         receipts.Next = Read<std::uint16_t>(body, 85);
         receipts.Shots = Read<std::uint32_t>(body, 171);
         receipts.World = Read<std::uint32_t>(body, 175);
+        player.SampleTime = Read<std::uint16_t>(body, 179);
         return true;
     }
 }

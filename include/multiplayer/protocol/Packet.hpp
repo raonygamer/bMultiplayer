@@ -18,7 +18,7 @@ namespace multiplayer::protocol
     inline constexpr std::size_t BatchLimit = 1170;                             ///< Original BKCO limit for reliable batches.
     inline constexpr std::size_t HeaderSize = 13;                               ///< Routing envelope.
     inline constexpr std::size_t RosterSize = Capacity * sizeof(std::uint32_t); ///< IDs by route, zero for unoccupied seats.
-    inline constexpr std::size_t StateSize = 179;                               ///< Player and acknowledgements after the header.
+    inline constexpr std::size_t StateSize = 181;                               ///< Player, acknowledgements and server time.
     inline constexpr std::size_t ArmsSize = 62;                                 ///< Wrist, support and magazine frames with campaign context.
     inline constexpr std::size_t ChunkSize = 1100;                              ///< Full mission fragment.
     inline constexpr std::size_t MissionLimit = 256 * 1024;                     ///< Maximum baseline.

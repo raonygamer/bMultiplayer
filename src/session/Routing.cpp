@@ -245,6 +245,7 @@ namespace multiplayer::session
             local.Sampled = time;
             local.Pose = sample;
             local.Pose.Name = nickname;
+            local.Pose.SampleTime = static_cast<std::uint16_t>(now);
         }
 
         if (room.Mode == Role::Discover)

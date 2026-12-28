@@ -27,6 +27,7 @@ namespace
         player.Stance = Player::ImpactReports | Player::Crouched | Player::Firing;
         player.Feet = { 200, 18, -8 };
         player.Movement = { 1, 0, 0 };
+        player.SampleTime = 65532;
         player.Speed = 6.5f;
         player.Yaw = -180;
         player.Pitch = 90;
@@ -47,7 +48,7 @@ namespace
         RUNNER_CHECK(receipts.Token == 5 && receipts.Next == 2 && receipts.Shots == 15 && receipts.World == 4);
     }
 
-    /// Check every possible truncation and an extra byte after the last receipt.
+    /// Check every possible truncation and an extra byte after the server clock.
     void Lengths()
     {
         const auto data = Crossing();
@@ -60,7 +61,7 @@ namespace
         Receipts receipts;
         RUNNER_CHECK(DecodeState(data, player, receipts));
         RUNNER_CHECK(player.Speed == 6.5f && player.Yaw == -180 && player.Pitch == 90);
-        RUNNER_CHECK(receipts.Shots == 43 && receipts.World == 15);
+        RUNNER_CHECK(receipts.Shots == 43 && receipts.World == 15 && player.SampleTime == 65532);
     }
 
     /// Negative transitions and out-of-range flags cannot release a streaming barrier.

@@ -471,7 +471,10 @@ namespace multiplayer::campaign
             state.Movement = {};
         }
         state.Participant = network.GetParticipant(slot);
-        state.Movement.Update(*player, host ? now : now - network.GetSampleAge(slot), now, state.Participant);
+        if (host)
+            state.Movement.UpdateLocal(*player, now, state.Participant);
+        else
+            state.Movement.Update(*player, now - network.GetSampleAge(slot), now, state.Participant);
         if (reserve.Owns(body->Brain))
             Drive(*body->Brain);
         if (state.Weapon != player->Weapon)
