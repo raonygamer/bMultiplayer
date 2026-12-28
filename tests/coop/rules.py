@@ -183,8 +183,8 @@ def wounds(party, ready):
     print("The server charged one melee hit and 100 HP for two simultaneous blast contributions", flush=True)
 
 
-def dedicated_duel(party):
-    """Deny a distant melee request. Then route real hits between two guests on a server without a player."""
+def dedicated_pair(party):
+    """Start two guests with no physical host and wait for both replicas."""
     from link import body
 
     server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3, "difficulty": 0, "friendly_fire": True})
@@ -198,6 +198,46 @@ def dedicated_duel(party):
     second.wait(lambda: second.probe().get("control"), "take control", 35)
     for client, slots in ((server, (1, 2)), (first, (2,)), (second, (1,))):
         client.wait(lambda: all(body(client, slot) == 1 for slot in slots), "attach both guests", 10)
+    assert server.probe()["members"] == 6 and not body(server, 0)
+    return server, first, second
+
+
+def dedicated_kits(party):
+    """Treat two distinct wounds in reverse order. No seat may spend the other's kit."""
+    from inventory import collect_kit
+    from lobby import press
+
+    server, first, second = dedicated_pair(party)
+    effects = server.probe("kit-effects")["calls"]
+    for player in (first, second):
+        collect_kit(server, player)
+
+    def kits(player):
+        return server.probe("balance", slot=player.probe()["slot"])["packs"]
+
+    for player, damage in ((first, 780), (second, 960)):
+        assert player.probe()["health"] == 1200
+        assert server.probe("hurt", slot=player.probe()["slot"], amount=damage)["ok"]
+        player.wait(lambda: player.probe()["health"] == 1200 - damage, "receive a distinct wound", 5)
+    for player, other in ((second, first), (first, second)):
+        partner = other.probe()
+        remaining = kits(other)
+        expected = math.sqrt(player.probe()["health"] ** 2 + .5 * 1200 ** 2)
+        press(player, "h")
+        player.wait(lambda: not kits(player) and not player.probe()["health_packs"] and
+                    abs(player.probe()["health"] - expected) < .001, "reconcile the patient's own kit", 6)
+        assert kits(other) == remaining
+        current = other.probe()
+        assert all(current[key] == partner[key] for key in ("health", "health_packs"))
+        assert server.probe("kit-effects")["calls"] == effects
+        print(f"{player.name} healed to {expected:.3f} HP without changing {other.name}'s inventory or health", flush=True)
+
+
+def dedicated_duel(party):
+    """Deny a distant melee request. Then route real hits between two guests on a server without a player."""
+    from link import body
+
+    server, first, second = dedicated_pair(party)
     x, y, z = first.probe()["position"][:3]
     second.move([x + 5, y, z])
     time.sleep(1)

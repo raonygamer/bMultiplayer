@@ -258,6 +258,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `falling-objects` | Reject weak, retreating and client-only contacts. Check player damage and incapacitation from two server collisions. |
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
+| `dedicated-kits` | Wound two guests by different amounts and spend their health packs in reverse order. Check both balances and the server's HUD calls. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
 | `split-focus` | Keep the host and guest visible in the street, swap distances four times and check which target the soldier fires at. |
 | `equal-range` | Give each player the distance advantage, then place them on the same arc. Measure the current target bonus after subtracting the distance term at a real shot. |
