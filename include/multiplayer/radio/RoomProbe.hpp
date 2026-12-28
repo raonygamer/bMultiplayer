@@ -21,10 +21,10 @@ namespace multiplayer::radio
         static Space Classify(const Distances& lengths) noexcept;
 
         /// @param world Stable mission world, valid only during this title tick.
-        /// @param listener Current listener pose and unit identity.
+        /// @param eye Current listener in world coordinates.
         /// @param now Monotonic milliseconds.
         /// @return Last complete sample at this location.
-        Space Measure(black::World& world, const Player& listener, std::uint64_t now);
+        Space Measure(black::World& world, const Vector& eye, std::uint64_t now);
 
         /// @return Most recent classification without scheduling another collision query.
         Space GetSpace() const noexcept

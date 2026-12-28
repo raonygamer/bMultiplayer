@@ -12,7 +12,7 @@ namespace multiplayer::campaign
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles, injuries),
         travel(service, characters),
-        life(service, travel, rules),
+        life(service, travel, rules, characters, sight),
         outcome(service, events, life),
         scenery(service, events),
         items(service, events, rules, supplies, injuries, characters, sight),
@@ -40,11 +40,11 @@ namespace multiplayer::campaign
         travel.Prepare(local);
     }
 
-    void WorldEvents::Update(const Player& local, std::uint64_t now)
+    void WorldEvents::Update(const Player& local, std::uint64_t now, bool allowView)
     {
         injuries.Update(local);
         travel.Update(local);
-        life.Update(local, now);
+        life.Update(local, now, allowView);
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = Game::Get();
         if (!world || !game || game->Next || !game->IsInMission() || world->Transition || world->LoadState != UnitSlot::Ready)

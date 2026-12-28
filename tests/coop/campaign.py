@@ -23,7 +23,7 @@ from radio import radio
 from release import release
 from rules import dedicated_duel, dedicated_kits, falling_objects, server_rules, wounds
 from scenery import scenery
-from squad import full_room, squad, squad_story, team_rescue
+from squad import full_room, spectator, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
 from targeting import equal_range, fallen_focus, replacement
 from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, partner_crossings, passages, reentry, scripts, settled, squad_fall, travel, wait_at_door
@@ -159,7 +159,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
+        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "equipment-sounds", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -188,7 +188,7 @@ def main():
             if args.scenario in movement:
                 locomotion(party, movement[args.scenario])
                 return
-            if args.scenario in ("radio", "dedicated-radio", "radio-activation", "radio-room"):
+            if args.scenario in ("radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator"):
                 radio(party, ready, args.scenario)
                 return
             if args.scenario == "chat":
@@ -385,13 +385,15 @@ def main():
             elif args.scenario == "retained":
                 ready(host, guest)
                 retained(party, host, guest, ready)
-            elif args.scenario in ("team-rescue", "door-assist"):
+            elif args.scenario in ("team-rescue", "door-assist", "spectator"):
                 ready(host, guest)
                 ally = party.add("Ally")
                 ally.join()
                 ready(host, ally)
                 if args.scenario == "door-assist":
                     door_assist(host, guest, ally)
+                elif args.scenario == "spectator":
+                    spectator(host, guest, ally)
                 else:
                     team_rescue(host, guest, ally)
             elif args.scenario == "continuation":

@@ -30,7 +30,8 @@ namespace multiplayer::campaign
         void Prepare(Player& local);
         /// @param local Latest local sample.
         /// @param now Monotonic milliseconds.
-        void Update(const Player& local, std::uint64_t now);
+        /// @param allowView Whether menus have left the spectator in control.
+        void Update(const Player& local, std::uint64_t now, bool allowView);
 
         /// A server placement ends a guest's outstanding request to leave the previous area.
         void Placed();

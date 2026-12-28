@@ -220,8 +220,8 @@ namespace multiplayer::ui
         {
             if (life.Progress() > 0)
                 Prompt(painter, "BEING REVIVED", life.Progress());
-            else if (life.Watching() < Capacity)
-                Prompt(painter, std::format("SPECTATING   {}", names.Get(life.Watching())));
+            else if (const auto* subject = network.GetPlayer(life.Watching()))
+                watch.Draw(painter, life.GetSpectator(), *subject, names.Get(life.Watching()));
             else
                 Prompt(painter, "WAITING FOR REVIVE");
         }

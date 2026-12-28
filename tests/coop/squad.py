@@ -46,6 +46,64 @@ def formation(clients):
     print(f"All eight copies agree on the squad, nearest pair {closest:.2f} m apart", flush=True)
 
 
+def spectator(host, guest, ally):
+    """Follow during full turns, swap shoulders and subjects, then lose and regain control."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    slot = ally.probe("lobby")["slot"]
+    x, _, z = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    heading = math.atan2(x - gx, z - gz)
+    guest.look(heading, -.16)
+    guest.probe("down")
+
+    def following(subject, shoulder):
+        state = guest.probe()
+        return state["spectating"] == subject and state["shoulder"] == shoulder and not state["hud"] and not state["control"]
+
+    guest.wait(lambda: following(0, 0), "watch from the right shoulder", 10)
+    assert guest.probe()["can_switch"]
+    visible = set()
+    for turn in range(8):
+        host.look(math.remainder(heading + math.pi * .5 * turn, math.tau))
+        time.sleep(.5)
+        if not guest.probe()["body_visible"]:
+            continue  # Camera obstruction can legitimately force eyes.
+        actors = guest.probe("actors", joints=True)["actors"]
+        subject = next(actor for actor in actors if actor["partner"] == 0)
+        joints = subject["joints"]
+        # A partial native pose copies the chest into the head and left arm
+        # and collapses both legs onto the pelvis. Check the actual draw.
+        lengths = [math.dist(joints[a][3][:3], joints[b][3][:3]) for a, b in
+                   ((6, 16), (8, 9), (9, 10), (17, 18), (22, 23))]
+        assert min(lengths) > .07 and subject["posed"], (turn, lengths, subject["posed"])
+        visible.add(subject["draw"])
+    assert len(visible) >= 3, visible
+
+    with guest.holding("Mouse1"):
+        time.sleep(.6)
+        assert following(0, 1)
+    for button, subject, shoulder in (("e", slot, 1), ("q", 0, 1), ("r", slot, 1),
+                                      ("Mouse1", slot, 2), ("Mouse1", slot, 0)):
+        guest.key(button)
+        guest.wait(lambda: following(subject, shoulder), f"switch with {button}", 3)
+        if shoulder == 2:
+            assert not guest.probe()["body_visible"]
+
+    host.key("Escape")
+    host.wait(lambda: host.probe()["paused"], "pause the mission", 5)
+    with guest.holding("r"):
+        time.sleep(.4)
+        host.key("Escape")
+        host.wait(lambda: host.probe()["control"], "resume the mission", 5)
+        time.sleep(.4)
+        assert following(slot, 0)
+    ally.close()
+    guest.wait(lambda: following(0, 0) and not guest.probe()["can_switch"], "follow the remaining player", 18)
+    host.key("f", 3.2)
+    guest.wait(lambda: guest.probe()["control"] and guest.probe()["hud"], "restore input and HUD after revival", 7)
+    print(f"Checked {len(visible)} shoulder poses, 3 views, focus, pause, disconnect and revival.")
+
+
 def team_rescue(host, guest, ally):
     """Compete for one rescue, then recover two players with the same Interact hold."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]

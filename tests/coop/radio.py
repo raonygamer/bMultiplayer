@@ -8,7 +8,7 @@ import time
 
 RATE = 48000
 BLOCK = RATE // 50
-TONES = {"One": 733, "Two": 1367}
+TONES = {"One": 733, "Two": 1367, "Three": 1051}
 
 
 def synthetic(client):
@@ -141,10 +141,17 @@ def activity(host, guest):
         assert min(means) > .029, means
         return means
 
-    left, right = turn(-math.pi / 2)
-    assert right > 2 * left, (left, right)
-    left, right = turn(math.pi / 2)
-    assert left > 2 * right, (left, right)
+    # Check the visible side of the speaker, independently of the audio coordinate conversion.
+    slot = guest.probe("lobby")["slot"]
+    directions = set()
+    for heading in (-math.pi / 2, math.pi / 2):
+        left, right = turn(heading)
+        side = host.probe("locomotion", slot=slot)["screen_side"]
+        assert abs(side) > .1
+        directions.add(side > 0)
+        near, far = (right, left) if side > 0 else (left, right)
+        assert near > 2 * far, (side, left, right)
+    assert len(directions) == 2
     # Center the direct radio signal with the send off. Real reflections reach the ears at different times.
     assert host.call("option", path=radio_page, changes=([{"row": 4, "direction": -1}] * 10 +
                                                          [{"row": 5, "direction": -1}] * 13))["ok"]
@@ -163,7 +170,38 @@ def activity(host, guest):
     assert max(measure(path, start, TONES["Two"])) < .065, "voice activation remained open in inventory"
     assert max(measure(listener, monitor, TONES["One"])) < .065, "listen-only mode transmitted"
     guest.key("Escape")
-    print("Both ears reversed, radio centered, gate closed on noise, inventory and listen-only silent", flush=True)
+    print("Near ear matches both screen sides, radio centered, gate closed on noise, inventory and listen-only silent", flush=True)
+
+
+def spectate(host, subject, speaker):
+    """Use one stationary talker, then turn the watched player without turning the listener's body."""
+    path = host.root / "radio.f32"
+    slot = speaker.probe("lobby")["slot"]
+    watched = subject.probe("lobby")["slot"]
+    x, _, z = subject.probe()["position"][:3]
+    a, _, b = speaker.probe()["position"][:3]
+    toward = math.atan2(a - x, b - z)
+    host.probe("down")
+    host.wait(lambda: host.probe()["spectating"] == watched, "spectate second player", 10)
+    host.key("Mouse1")
+    host.key("Mouse1")
+    host.wait(lambda: host.probe()["shoulder"] == 2, "switch to eye level", 3)
+
+    directions = set()
+    with speaker.holding("k"):
+        for angle in (-.7, .7):
+            subject.look(math.remainder(toward + angle, math.tau), -.14)
+            time.sleep(.7)
+            start = path.stat().st_size
+            time.sleep(.65)
+            side = host.probe("locomotion", slot=slot)["screen_side"]
+            channels = [list(measure(path, start, TONES[speaker.name], ear)) for ear in (0, 1)]
+            left, right = [sum(ear) / len(ear) for ear in channels]
+            near, far = (right, left) if side > 0 else (left, right)
+            assert abs(side) > .1 and near > max(.05, far * 1.2), (side, left, right)
+            directions.add(side > 0)
+            print(f"Spectator direction {side:.2f}, channels {left:.3f} / {right:.3f}", flush=True)
+    assert len(directions) == 2
 
 
 def radio(party, ready, scenario):
@@ -184,6 +222,12 @@ def radio(party, ready, scenario):
     second.join()
     ready(first, second)
     assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
+    if scenario == "radio-spectator":
+        third = party.add("Three")
+        third.join()
+        ready(first, third)
+        spectate(first, second, third)
+        return
     if scenario == "radio-room":
         reflections(first, second)
         return

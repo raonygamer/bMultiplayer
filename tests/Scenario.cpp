@@ -20,6 +20,7 @@
 #include <foundry/black/AreaTrigger.hpp>
 #include <foundry/black/Collision.hpp>
 #include <foundry/black/CombatFrames.hpp>
+#include <foundry/black/Display.hpp>
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
@@ -236,6 +237,15 @@ namespace multiplayer::tests
                 return result;
             result["position"] = player->Feet;
             result["view"] = player->View;
+            if (const auto* display = black::Display::Get(); display && display->Camera.Render)
+            {
+                const auto& projection = display->Camera.Render->Projection;
+                auto projected = projection[3].Direction;
+                for (unsigned i = 0; i < 3; ++i)
+                    for (unsigned axis = 0; axis < 3; ++axis)
+                        projected[axis] += player->View[3][i] * projection[i].Direction[axis];
+                result["screen_side"] = projected[0] - projected[2] * .5f;
+            }
             result["yaw"] = player->Yaw;
             result["pitch"] = player->Pitch;
             result["speed"] = player->Speed;
@@ -865,6 +875,16 @@ namespace multiplayer::tests
         result["controller"] = body.Brain ? body.Brain.GetAddress() - GPointer<Character>::Of(&body).GetAddress() : 0;
         result["control"] = body.Brain.GetAddress() == GPointer<LookController>::Of(&body.Controls).GetAddress();
         result["spectating"] = campaign.GetLife().Watching();
+        if (campaign.GetLife().Watching() < Capacity)
+        {
+            const auto& watch = campaign.GetLife().GetSpectator();
+            result["shoulder"] = static_cast<unsigned>(watch.Camera().GetMode());
+            result["body_visible"] = watch.Camera().ShowsBody();
+            result["can_switch"] = watch.CanSwitch();
+            if (const auto* display = black::Display::Get())
+                if (const auto* frame = display->Camera.GetFrame())
+                    result["eye"] = frame->World.Position.Direction;
+        }
         result["rescue"] = campaign.GetLife().Progress();
         result["paused"] = game->Paused;
         result["world_time"] = world->Timer.Time;

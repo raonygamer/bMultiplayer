@@ -64,6 +64,8 @@ A scripted attack keeps its reinforcements queued while soldiers in the same wav
 
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Weapons show rounds loaded, magazine capacity and matching reserves. Suppressors name the weapon they fit. Select a stack to see how many units will drop and how many will stay. Confirm to drop the selected item. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
+When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. The camera moves in at walls. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json
@@ -226,6 +228,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `invite-chat`, `public-chat` | Exchange whispers between guests, kick one during a draft, verify the replacement inherits neither the whisper nor the mute, then ban the replacement. |
 | `chat-operator` | Try `/start` before receiving a console grant, after revocation during typing and after a fresh grant on a dedicated server. |
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
+| `radio-spectator` | Turn the watched player and compare the speaker’s screen position with both ears of the downed listener. |
 | `radio-room` | Compare room decay after the same audio bursts at minimum and maximum send on both voice routes. |
 | `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation, menu privacy and listen-only mode. |
 | `radio`, `dedicated-radio` | Send different synthetic signals in both directions through real push-to-talk, measure gaps and echo in the SDL file mix, then check that inventory input cannot key the radio. |
@@ -249,6 +252,7 @@ Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs i
 | `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
 | `squad` | Start eight copies and a ninth waiting player. Check 16 enemies, 23 physics registrations, landing positions, departures and slot reuse. |
 | `squad-story` | Finish Foundry with eight players. Vary the last player at each door. Verify all eight copies agree on the seven arrivals, clear the prompt after crossing and save. |
+| `spectator` | Inspect the drawn head, support arm and legs through two turns, cycle views and teammates, then check pause, disconnect and revival. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
 | `continuation`, `retry-loss` | Choose Continue Mission after a three-player wipe. Withhold the retry message from a late joiner until the new attempt is playable. |
 | `regroup`, `focus` | Verify the landing heading, pause menu, remapped hold controls and health-pack key. Confirm only the user of a kit hears the sound and sees the HUD prompts. Verify background play and the return of offline pause. |

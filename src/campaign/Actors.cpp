@@ -101,6 +101,13 @@ namespace multiplayer::campaign
         return body && body == partners[slot].Body.Get() && body->LifeState == Character::Alive ? body : nullptr;
     }
 
+    const PlayerFrame* Actors::Presentation(std::uint8_t slot) const noexcept
+    {
+        if (slot >= Capacity || !partners[slot].Participant || partners[slot].Participant != network.GetParticipant(slot) || !Partner(slot))
+            return nullptr;
+        return &partners[slot].Movement.GetFrame();
+    }
+
     const Character* Actors::Simulated(std::uint8_t slot) const noexcept
     {
         const auto placement = network.GetPlacement(slot);

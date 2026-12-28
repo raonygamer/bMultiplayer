@@ -1,0 +1,88 @@
+#include <multiplayer/campaign/FollowCamera.hpp>
+#include <runner/tests/Suite.hpp>
+
+#include <cmath>
+#include <limits>
+
+namespace
+{
+    using namespace multiplayer;
+    using campaign::FollowCamera;
+    using campaign::Joint;
+    using runner::tests::Suite;
+
+    /// @return Unobstructed world for the entire camera arm.
+    float Clear(const Vector&, const Vector&)
+    {
+        return 1.f;
+    }
+
+    /// At every cardinal heading both shoulders move with the subject.
+    void Angles()
+    {
+        for (float yaw : { -180.f, -90.f, 0.f, 90.f, 180.f })
+        {
+            FollowCamera follow;
+            auto centre = Joint::View(yaw, 14.f);
+            centre.Position = { 2.f, 3.f, -8.f };
+            for (float sign : { 1.f, -1.f })
+            {
+                const auto camera = follow.Advance(centre, 250.f, sign > 0, Clear);
+                RUNNER_CHECK(follow.ShowsBody());
+                RUNNER_CHECK(camera.Forward == centre.Forward);
+                auto delta = camera.Position;
+                for (unsigned i = 0; i < 3; ++i)
+                    delta[i] -= centre.Position[i];
+                const auto local = centre.Inverse(delta);
+                RUNNER_CHECK(local[0] * sign < -.6f && local[1] > .1f && local[2] < -1.5f);
+                follow.Cycle();
+            }
+            RUNNER_CHECK(follow.GetMode() == FollowCamera::Mode::Eyes);
+            const auto eyes = follow.Advance(centre, 0, false, Clear);
+            RUNNER_CHECK(eyes.Position == centre.Position && !follow.ShowsBody());
+            follow.Cycle();
+            RUNNER_CHECK(follow.GetMode() == FollowCamera::Mode::Right);
+        }
+    }
+
+    /// Only the upper corner hits the door. A centre trace would clip through it.
+    void Door()
+    {
+        FollowCamera follow;
+        const Joint eye;
+        const auto full = follow.Advance(eye, 0, true, Clear);
+        RUNNER_CHECK(follow.ShowsBody());
+        const auto tight = follow.Advance(eye, 1, false, [](const Vector&, const Vector& point)
+        {
+            return point[0] < -.7f && point[1] > .2f ? .29f : 1.f;
+        });
+        RUNNER_CHECK(tight.Position[2] > -.50f && !follow.ShowsBody());
+        const auto leaving = follow.Advance(eye, 5.f, false, Clear);
+        RUNNER_CHECK(leaving.Position[2] < tight.Position[2] && leaving.Position[2] > -1.f);
+        RUNNER_CHECK(!follow.ShowsBody());
+        const auto open = follow.Advance(eye, 85.f, false, Clear);
+        RUNNER_CHECK(follow.ShowsBody() && open.Position[2] > full.Position[2]);
+        const auto other = follow.Advance(eye, 1.f, true, Clear);
+        RUNNER_CHECK(other.Position == full.Position);
+    }
+
+    /// Missing or invalid collision data cannot authorize a displaced camera.
+    void Blocked()
+    {
+        FollowCamera follow;
+        const Joint eye;
+        for (float fraction : { 0.f, -1.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN() })
+        {
+            follow.Advance(eye, 17.f, true, Clear);
+            const auto result = follow.Advance(eye, 17.f, false, [fraction](const Vector&, const Vector&)
+            {
+                return fraction;
+            });
+            RUNNER_CHECK(result.Position == eye.Position && !follow.ShowsBody());
+        }
+    }
+
+    const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);   ///< Shoulder and eye views.
+    const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);     ///< Obstruction and recovery.
+    const Suite Failures(BRUNNER_TEST_NAME, "invalid", Blocked); ///< Failed probe.
+}

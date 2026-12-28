@@ -23,7 +23,9 @@ namespace multiplayer::campaign
         /// @param service Current party.
         /// @param travel Movement and regrouping at unit boundaries.
         /// @param settings Current server rules.
-        Life(API& service, Travel& travel, const RoomSettings& settings);
+        /// @param actors Watched teammates' interpolated poses.
+        /// @param sight Shared world queries for camera clearance.
+        Life(API& service, Travel& travel, const RoomSettings& settings, const Actors& actors, Sightline& sight);
         /// @param update Latest ordered health and landing from the server.
         /// @param local Guest sample updated before applying the server position.
         void Apply(const protocol::Feedback& update, Player& local);
@@ -34,7 +36,8 @@ namespace multiplayer::campaign
 
         /// @param local Current sample.
         /// @param now Monotonic milliseconds.
-        void Update(const Player& local, std::uint64_t now);
+        /// @param allowView Whether spectator controls are available.
+        void Update(const Player& local, std::uint64_t now, bool allowView);
 
         /// @return Collision and occupancy checks for authoritative placements.
         Rally& Landings() noexcept
@@ -68,6 +71,12 @@ namespace multiplayer::campaign
 
         /// @return Participant being watched after the fall.
         std::uint8_t Watching() const noexcept;
+
+        /// @return Spectator camera and controls for the presentation pass.
+        const Spectator& GetSpectator() const noexcept
+        {
+            return spectator;
+        }
 
         /// @return Completion fraction for the current rescue.
         float Progress() const noexcept;

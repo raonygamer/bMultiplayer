@@ -17,8 +17,8 @@ namespace multiplayer::ui
 
         /// @param network Current room.
         /// @param available Live gameplay, including spectating, without chat or menus.
-        /// @param listener Followed player or Unassigned for the local camera.
-        void Update(session::Session& network, bool available, std::uint8_t listener = Unassigned);
+        /// @param listener Optional spectator view, borrowed for this update.
+        void Update(session::Session& network, bool available, const ViewFrame* listener = nullptr);
 
         /// @return Local and remote indicators for the HUD.
         const radio::Status& GetStatus() const noexcept

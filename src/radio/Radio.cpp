@@ -15,25 +15,35 @@ namespace multiplayer::radio
 
     namespace
     {
+        /// @param point World point or direction from a BLACK camera.
+        /// @return DirectSound coordinates. Looking along positive Z, BLACK's
+        ///         projection places positive X on the left of the screen,
+        ///         whereas DirectSound derives positive X as the right ear.
+        Vector AudioSpace(Vector point) noexcept
+        {
+            point[0] = -point[0];
+            return point;
+        }
+
         /// @param session Current game.
-        /// @param listener Local player or followed teammate.
+        /// @param local Local player in the listener's unit.
+        /// @param eye Rendered camera including the spectator offset.
         /// @return Positions for this unit only. Missing or transitioning peers use radio.
-        SoundField Locate(session::Session& session, std::uint8_t listener)
+        SoundField Locate(session::Session& session, const Player* local, const ViewFrame* eye)
         {
             SoundField field;
-            const auto* local = session.GetPlayer(listener);
-            if (!local || !local->Ready || local->Joining)
+            if (!local || !local->Ready || local->Joining || !eye)
                 return field;
-            std::ranges::copy(local->View[3], field.Listener.Position);
-            std::ranges::copy(local->View[2], field.Listener.Front);
-            std::ranges::copy(local->View[1], field.Listener.Top);
+            std::ranges::copy(AudioSpace((*eye)[3]), field.Listener.Position);
+            std::ranges::copy(AudioSpace((*eye)[2]), field.Listener.Front);
+            std::ranges::copy(AudioSpace((*eye)[1]), field.Listener.Top);
             for (std::uint8_t i = 0; i < Capacity; ++i)
             {
                 const auto* peer = session.GetPlayer(i);
                 if (!peer || !peer->Ready || peer->Joining || peer->Unit != local->Unit || peer->Level != local->Level)
                     continue;
                 field.Nearby |= 1u << i;
-                field.Heads[i] = peer->View[3];
+                field.Heads[i] = AudioSpace(peer->View[3]);
             }
             return field;
         }
@@ -47,7 +57,7 @@ namespace multiplayer::radio
 
     Radio::~Radio() = default;
 
-    void Radio::Update(session::Session& network, bool pressed, const Preferences& preferences, std::uint8_t listener)
+    void Radio::Update(session::Session& network, bool pressed, const Preferences& preferences, const ViewFrame* listener)
     {
         const auto room = network.GetRoom();
         const auto local = room.GetLocalPlayer();
@@ -109,18 +119,19 @@ namespace multiplayer::radio
         // Sample at most once per 10 ms during speech, with an immediate snapshot at each new press.
         if (owner && (held != pressed || ((wake || pressed || status.Speakers) && now - sampled >= 10)))
         {
-            const auto seat = listener < Capacity ? listener : local;
-            auto field = Locate(network, seat);
+            const auto* player = network.GetPlayer(local);
+            if (!listener && player)
+                listener = &player->View;
+            auto field = Locate(network, player, listener);
             if (preferences.Reverb > 0.f && (!bus || !bus->HasRoom()) && field.Nearby)
             {
                 // Trace only when receiving speech, and never while the world is being replaced.
                 auto* world = receiving ? black::World::Get() : nullptr;
-                const auto* player = network.GetPlayer(seat);
-                if (world && !world->Transition && player && player->Ready && !player->Joining)
+                if (world && !world->Transition && listener)
                 {
                     if (!probe)
                         probe = std::make_unique<RoomProbe>();
-                    field.Environment = probe->Measure(*world, *player, now);
+                    field.Environment = probe->Measure(*world, (*listener)[3], now);
                 }
                 else if (probe && !receiving)
                     field.Environment = probe->GetSpace();

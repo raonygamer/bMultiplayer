@@ -69,7 +69,7 @@ namespace multiplayer::ui
         options.Colour = settings.IsEnabled(Filter);
     }
 
-    void RadioControl::Update(session::Session& network, bool available, std::uint8_t listener)
+    void RadioControl::Update(session::Session& network, bool available, const ViewFrame* listener)
     {
         if (dirty.load(std::memory_order_acquire) && dirty.exchange(false))
             Configure();

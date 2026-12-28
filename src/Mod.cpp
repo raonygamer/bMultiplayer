@@ -234,7 +234,7 @@ namespace multiplayer
                 simulation.Update(local, now);
                 Characters.Update(local, now, sample);
                 Shots.Update(local);
-                Effects.Update(local, now);
+                Effects.Update(local, now, !Pause.HasMenu() && !Pause.IsLocked() && !lobby.Chat.Visible() && !backpack.Visible());
                 if (mode == Role::Guest)
                 {
                     auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked());
@@ -274,7 +274,7 @@ namespace multiplayer
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
-                radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible(), Effects.GetLife().Watching());
+                radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible(), Effects.GetLife().GetSpectator().GetView());
                 const bool visible = !Pause.HasMenu() && !lobby.Chat.Visible() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
                     hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause, radio.GetStatus());

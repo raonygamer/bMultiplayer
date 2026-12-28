@@ -43,10 +43,9 @@ namespace multiplayer::radio
         space = candidate = Space::Open;
     }
 
-    Space RoomProbe::Measure(black::World& world, const Player& listener, std::uint64_t now)
+    Space RoomProbe::Measure(black::World& world, const Vector& eye, std::uint64_t now)
     {
-        const auto& eye = listener.View[3];
-        const unsigned unit = (static_cast<unsigned>(listener.Level) << 8) | listener.Unit;
+        const unsigned unit = (static_cast<unsigned>(world.Level) << 8) | world.Unit;
         const float distance = std::hypot(position[0] - eye[0], position[1] - eye[1], position[2] - eye[2]);
         if (unit != sector || distance > 6.f || (sampled && now - sampled > 3000))
         {

@@ -119,6 +119,9 @@ namespace multiplayer::campaign
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
+        /// @param slot Teammate whose rendered camera is needed on the title thread.
+        /// @return Interpolated body and aim until the next update, or null before a living body exists.
+        const PlayerFrame* Presentation(std::uint8_t slot) const noexcept;
         /// @param slot Guest seat active on the server.
         /// @return Body after applying the latest server placement, null during a handoff.
         const black::Character* Simulated(std::uint8_t slot) const noexcept;

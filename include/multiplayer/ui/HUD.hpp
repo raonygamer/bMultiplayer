@@ -8,6 +8,7 @@
 #include <multiplayer/radio/Radio.hpp>
 #include <multiplayer/session/Session.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
+#include <multiplayer/ui/SpectatorPanel.hpp>
 
 #include <foundry/ui/scene/Scene.hpp>
 
@@ -35,6 +36,7 @@ namespace multiplayer::ui
         const campaign::Actors& actors;                      ///< Current host stream.
         const campaign::Life& life;                          ///< Local revive and spectate state.
         std::array<campaign::Rescue, Capacity> helping = {}; ///< Local prediction for each downed teammate.
+        SpectatorPanel watch;                                ///< Real button mappings for the current device.
         Callsigns names;                                     ///< In-game names, including seat numbers for duplicates.
     };
 }

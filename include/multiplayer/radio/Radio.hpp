@@ -56,8 +56,8 @@ namespace multiplayer::radio
         /// @param network Admitted room and current occupants.
         /// @param pressed Local authorization to capture, false while menus own controls.
         /// @param preferences Current user's radio settings.
-        /// @param listener Followed player when spectating, otherwise the local seat.
-        void Update(session::Session& network, bool pressed, const Preferences& preferences, std::uint8_t listener);
+        /// @param listener Optional spectator camera, borrowed only during this update.
+        void Update(session::Session& network, bool pressed, const Preferences& preferences, const ViewFrame* listener);
 
         /// @return Snapshot for the current frame.
         const Status& GetStatus() const noexcept

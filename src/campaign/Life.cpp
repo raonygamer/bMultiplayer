@@ -48,10 +48,11 @@ namespace multiplayer::campaign
         }
     }
 
-    Life::Life(API& service, Travel& travel, const RoomSettings& settings) :
+    Life::Life(API& service, Travel& travel, const RoomSettings& settings, const Actors& actors, Sightline& sight) :
         network(service),
         rules(settings),
         binding(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "regroup", { "bmultiplayer/regroup", foundry::input::DesktopKeys::Code("J"), -1 }, foundry::input::ButtonBit(14) | foundry::input::ButtonBit(15)),
+        spectator(actors, sight),
         rally(service, travel)
     {
         binding.SetActive(false);
@@ -264,7 +265,7 @@ namespace multiplayer::campaign
         rescues = {};
     }
 
-    void Life::Update(const Player& local, std::uint64_t now)
+    void Life::Update(const Player& local, std::uint64_t now, bool allowView)
     {
         const auto room = network.GetRoom();
         auto* world = local.Ready ? World::Get() : nullptr;
@@ -377,7 +378,10 @@ namespace multiplayer::campaign
         {
             ClearDeathEffect();
             body.Health = std::max(health, 1.f);
-            spectator.Update(network, local, now);
+            auto* controls = foundry::GetRuntime().GetFeatures().GetControls();
+            const bool focused = allowView && !game->Paused && !game->Stalled && controls && controls->GetInput().IsFocused() &&
+                                 !controls->GetWindow().IsMenu() && !controls->GetWindow().IsInputReserved();
+            spectator.Update(network, *world, local, now, focused);
         }
     }
 

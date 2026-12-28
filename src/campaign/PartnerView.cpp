@@ -39,6 +39,17 @@ namespace multiplayer::campaign
             return y > -.15f && y < height && x * x + z * z < .42f * .42f;
         }
 
+        /// @param view Follow camera while the usual visibility test still uses the downed player.
+        /// @param body Soldier whose firing arm alone would survive the offscreen mask.
+        /// @return Whether the camera could see the body, allowing for its extent at close range.
+        bool InFront(const ViewFrame& view, const Character& body) noexcept
+        {
+            float depth = 0.f;
+            for (std::size_t axis = 0; axis < 3; ++axis)
+                depth += (body.Position[axis] - view[3][axis]) * view[2][axis];
+            return depth > -2.f;
+        }
+
         /// @param value Homogeneous point or axis in model space.
         /// @return Spatial components.
         Vector XYZ(const black::Vector4& value) noexcept
@@ -498,6 +509,29 @@ namespace multiplayer::campaign
     {
         if (!Character::Submit)
             return;
+        if (black::WeaponRig::SelectDetail)
+            hooks.HookFunction(black::WeaponRig::SelectDetail, [this, &life](auto& original, GPointer<black::WeaponRig> rig)
+            {
+                if (!active || !rig || rig->FullDetail || !rig->Owner || rig->Owner->Rig != rig)
+                    return original(rig);
+                const auto& body = *rig->Owner;
+                const auto* view = life.GetSpectator().GetView();
+                if (!IsPartner(body.Object.Key) && !(view && body.Brain && InFront(*view, body)))
+                    return original(rig);
+                // Both hands are needed for a partner's pose even when the local
+                // character looks away. Only override the native joint selection,
+                // never the actor's own perception, distance or playback controls.
+                struct RestoreDetail
+                {
+                    std::uint8_t& Value;
+                    ~RestoreDetail()
+                    {
+                        Value = 0;
+                    }
+                } restore{ rig->FullDetail };
+                rig->FullDetail = 1;
+                original(rig);
+            });
         if (black::WeaponRig::UpdateAttachments)
             hooks.HookFunction(black::WeaponRig::UpdateAttachments, [this](auto& original, GPointer<black::WeaponRig> rig)
             {
@@ -535,7 +569,7 @@ namespace multiplayer::campaign
             std::size_t slot = PartnerSlot(body->Object.Key);
             if (slot < Capacity)
             {
-                if (life.Watching() == slot || Inside(*body))
+                if ((life.Watching() == slot && !life.GetSpectator().Camera().ShowsBody()) || Inside(*body))
                     return;
                 const auto& partner = partners[slot];
                 if (partner.Body != body || !partner.Model)
