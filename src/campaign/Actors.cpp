@@ -676,6 +676,8 @@ namespace multiplayer::campaign
             load = local.Load;
         }
         active = true;
+        if (room.Mode == Role::Host)
+            ForgetFallen(*world, room);
         if (sample && room.GetLocalPlayer() < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))
             SendArms(local, world->Local, room);
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)

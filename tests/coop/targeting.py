@@ -109,3 +109,59 @@ def replacement(party, host, guest, ready):
     other.wait(lambda: other.probe()["state"] in (2, 3), "fall while selected", 5)
     observe(host, target, local, current[0], absent=True)
     print(f"Patrol left target {remote} on disconnect, engaged the new occupant {current[0]} and switched back when down", flush=True)
+
+
+def fallen_focus(host, guest, host_falls):
+    """Down a visible incumbent. Check every enemy's retained records, even outside its next sight scan."""
+    target, _, _, local, remote, home, _ = watch_shooter(host, guest)
+    near = [-72.40, -3.698, 33.92]
+    far = [-69.34, -3.698, 35.15]
+    fallen, survivor = (host, guest) if host_falls else (guest, host)
+    old, living = (local, remote) if host_falls else (remote, local)
+    engage(host, guest, home, *((near, far) if host_falls else (far, near)))
+    observe(host, target, old, living)
+    if host_falls:
+        host.probe("down")
+    else:
+        assert host.probe("defeat", slot=1)["ok"]
+    fallen.wait(lambda: fallen.probe()["state"] in (2, 3), "confirm the selected player's fall", 5)
+    before = target()["rounds"]
+    started = time.monotonic()
+    misses = []
+    shot = False
+    samples = 0
+    while time.monotonic() - started < 8:
+        roster = host.probe("actors", targets=True)
+        for actor in roster["actors"]:
+            if actor.get("state") or actor.get("health", 0) <= 0 or actor.get("partner") != 15 or actor["type"] < 0x24:
+                continue
+            targets = actor.get("targets", ())
+            if any(entry[0] == old for entry in targets):
+                misses.append((actor["key"], actor["selected"], targets))
+        current = target()
+        index = current["selected"]
+        if index >= 0 and current["targets"][index][0] == living and current["rounds"] < before:
+            shot = True
+        before = current["rounds"]
+        samples += 1
+        if shot and time.monotonic() - started >= 1.5:
+            break
+        time.sleep(.028)
+    print(f"{fallen.name} down, {len(misses)} stale records in {samples} observations, shot at {survivor.name}={shot}", flush=True)
+    assert not misses, (old, misses[:3])
+    assert shot, target()
+
+    # A rescue may allocate a fresh target ID for the guest. Never cache the pre-fall seat mapping.
+    freeze(host, True)
+    feet = fallen.probe()["position"][:3]
+    survivor.move([feet[0] + 1.1, feet[1], feet[2]])
+    survivor.key("f", 3.6)
+    fallen.wait(lambda: fallen.probe()["control"], "get up after the rescue", 6)
+    time.sleep(.65)
+    roster = host.probe("actors", targets=True)
+    revived = roster["local_target"] if host_falls else next(
+        a["target_id"] for a in roster["actors"] if a["partner"] == 1)
+    assert revived >= 0 and revived != living
+    engage(host, guest, home, *((near, far) if host_falls else (far, near)))
+    observe(host, target, revived, living)
+    print(f"Patrol reacquired {fallen.name} after rescue", flush=True)

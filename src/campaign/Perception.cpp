@@ -49,6 +49,31 @@ namespace multiplayer::campaign
         /// BLACK passes the candidate in ESI and its observer's table on the stack.
         using LocateTarget = foundry::GFunction<void(foundry::InRegister<bjit::guest::Register::ESI, GPointer<TargetRecord>>, GPointer<std::array<TargetRecord, 3>>)>;
 
+        /// BLACK's release pass (USA 0x1AB945) calls this per observer. It removes the ID from
+        /// the candidate mask and records, stops the current firing behaviour and resets hearing.
+        /// Use the per-observer call, never the outer release which also frees the target slot.
+        constexpr foundry::game::CodeSite Forget = { { 0x001D5990 }, "53 8B D8 8B CB B8 01 00 00 00 D3 E0 55 8B 6C 24 0C 85 85 84 02 00 00 74 0F 56 8D B5 60 01 00 00 8B D3 E8 ? ? ? ?" };
+        /// Target ID in EAX, observer on the stack (ret 4).
+        using ForgetTarget = foundry::GFunction<void(foundry::InRegister<bjit::guest::Register::EAX, std::int32_t>, GPointer<AIBrain>)>;
+
+        /// @param id Observer's candidate ID, not a player slot.
+        /// @param world Current mission.
+        /// @return A player that currently owns the ID, including one just downed.
+        const Character* PlayerBody(std::int32_t id, const World& world) noexcept
+        {
+            if (id < 0)
+                return nullptr;
+            if (world.Local.TargetID == id)
+                return &world.Local;
+            // A slot may have been released or recycled since the last pose. Resolve
+            // the ID in the current pool before reading a partner's character.
+            if (const auto* pool = CharacterPool::Get())
+                for (auto body : pool->Active())
+                    if (body && body->TargetID == id && IsPartner(body->Object.Key))
+                        return body.Get();
+            return nullptr;
+        }
+
         /// Restore the campaign list even when a title call ends the current frame.
         struct RestoreSquad
         {
@@ -110,23 +135,45 @@ namespace multiplayer::campaign
         }
     };
 
+    bool Actors::CanTarget(const Character& body, const World& world, const Room& room) const noexcept
+    {
+        if (&body == &world.Local)
+            return !room.IsDedicatedServer() && body.LifeState == Character::Alive && body.Health > 0;
+        const auto slot = PartnerSlot(body.Object.Key);
+        if (slot >= Capacity)
+            return true;
+        if (body.LifeState != Character::Alive || !(room.Members & (1u << slot)) || partners[slot].Body.Get() != &body ||
+            partners[slot].Participant != network.GetParticipant(slot))
+            return false;
+        const auto* player = network.GetPlayer(slot);
+        return player && !player->Down && player->Ready && player->InMission && player->Level == world.Level && player->Unit == world.Unit &&
+               body.Brain && body.Brain->IsRunning() && !body.Brain->Remove;
+    }
+
+    void Actors::ForgetFallen(const World& world, const Room& room) const
+    {
+        // A downed host keeps the same actor until rescue. The ordinary release pass never
+        // runs for it, and an enemy can keep shooting without taking another sight sample.
+        const auto id = world.Local.TargetID;
+        if (static_cast<unsigned>(id) >= 32 || CanTarget(world.Local, world, room))
+            return;
+        auto* ai = AIManager::Get();
+        if (!ai)
+            return;
+        const ForgetTarget forget(Forget.Address);
+        for (auto& brain : ai->Brains)
+        {
+            if (!brain.IsRunning() || brain.Remove || !brain.Body || brain.Body->LifeState != Character::Alive ||
+                !IsEnemy(*brain.Body) || !std::ranges::contains(brain.Targets, id, &TargetRecord::ID))
+                continue;
+            forget(id, GPointer<AIBrain>::Of(&brain));
+        }
+    }
+
     const Character* Actors::TargetPlayer(std::int32_t id, const World& world, const Room& room) const noexcept
     {
-        if (id < 0)
-            return nullptr;
-        if (world.Local.TargetID == id)
-            return !room.IsDedicatedServer() && world.Local.LifeState == Character::Alive ? &world.Local : nullptr;
-        if (const auto* pool = CharacterPool::Get())
-            for (auto body : pool->Active())
-            {
-                if (!body || body->TargetID != id || body->LifeState != Character::Alive)
-                    continue;
-                const auto slot = PartnerSlot(body->Object.Key);
-                if (slot < Capacity && (room.Members & (1u << slot)) && partners[slot].Body == body &&
-                    partners[slot].Participant == network.GetParticipant(slot) && body->Brain && body->Brain->IsRunning() && !body->Brain->Remove)
-                    return body.Get();
-            }
-        return nullptr;
+        const auto* body = PlayerBody(id, world);
+        return body && CanTarget(*body, world, room) ? body : nullptr;
     }
 
     void Actors::RememberPlayers(AIBrain& brain, std::uint32_t visible, const Room& room) const
@@ -149,7 +196,8 @@ namespace multiplayer::campaign
     bool Actors::InstallPerception(foundry::HookGroup& hooks)
     {
         const foundry::game::CodeSearch code(*foundry::GetRunner().Machine);
-        if (!foundry::game::Present(code, "soldier sidestep", std::array{ BeginStep, Blocked, FaceTarget, FinishStep }))
+        if (!foundry::game::Present(code, "soldier sidestep", std::array{ BeginStep, Blocked, FaceTarget, FinishStep }) ||
+            !foundry::game::Present(code, "forget fallen players", { &Forget, 1 }))
             return false;
         hooks.HookInstruction(BeginStep.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -166,9 +214,14 @@ namespace multiplayer::campaign
             {
                 // Scripted alerts and sounds can bypass the visual candidate list.
                 // BLACK uses a negative result when a target cannot be admitted.
-                if (active && id >= 0 && network.GetRoom().IsDedicatedServer())
-                    if (const auto* world = World::Get(); world && id == world->Local.TargetID)
-                        return std::int32_t(-1);
+                if (active && id >= 0)
+                {
+                    const auto room = network.GetRoom();
+                    const auto* world = World::Get();
+                    if (room.Mode == Role::Host && world)
+                        if (const auto* body = PlayerBody(id, *world); body && !CanTarget(*body, *world, room))
+                            return std::int32_t(-1);
+                }
                 return original(targets, id, update);
             });
         if (AIBrain::Remember && AIBrain::Perceive &&
@@ -196,17 +249,17 @@ namespace multiplayer::campaign
                 Sightings observations(scan, senses);
                 {
                     const RestoreSquad originalSquad{ *ai, ai->Squad };
-                    if (room.IsDedicatedServer())
-                        if (const auto* world = World::Get())
-                            for (auto& member : ai->Squad)
-                                if (member.Get() == &world->Local)
-                                    member = {};
+                    const auto* world = World::Get();
+                    if (!world)
+                        return original(senses);
+                    for (auto& member : ai->Squad)
+                        if (member && !CanTarget(*member, *world, room))
+                            member = {};
                     auto entry = ai->Squad.begin();
                     for (std::uint8_t slot = 1; slot < Capacity; ++slot)
                     {
                         const auto actor = partners[slot].Body;
-                        if (!actor || !(room.Members & (1u << slot)) || partners[slot].Participant != network.GetParticipant(slot) ||
-                            !Partner(slot) || std::ranges::contains(originalSquad.Saved, actor))
+                        if (!actor || !Partner(slot) || !CanTarget(*actor, *world, room) || std::ranges::contains(originalSquad.Saved, actor))
                             continue;
                         while (entry != ai->Squad.end() && *entry)
                             ++entry;

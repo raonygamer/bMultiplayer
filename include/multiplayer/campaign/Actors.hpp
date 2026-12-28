@@ -154,6 +154,14 @@ namespace multiplayer::campaign
         /// @param hooks Permanent sensing and target scoring callbacks.
         /// @return Whether the movement action handles a lost target.
         bool InstallPerception(foundry::HookGroup& hooks);
+        /// @param body Candidate in the AI manager's squad.
+        /// @param world Current mission.
+        /// @param room Authoritative seats and server type.
+        /// @return Whether a player body can be targeted, leaving story characters to BLACK.
+        bool CanTarget(const black::Character& body, const black::World& world, const Room& room) const noexcept;
+        /// @param world Resident mission with the local character still in its target slot.
+        /// @param room Authoritative seats and server type.
+        void ForgetFallen(const black::World& world, const Room& room) const;
         /// @param id Native target ID used by an observing enemy.
         /// @param world Current mission.
         /// @param room Authoritative seats and server type.
