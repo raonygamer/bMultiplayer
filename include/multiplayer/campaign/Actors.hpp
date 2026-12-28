@@ -152,7 +152,8 @@ namespace multiplayer::campaign
         /// @param hooks Permanent lifetime group.
         void InstallWaves(foundry::HookGroup& hooks);
         /// @param hooks Permanent sensing and target scoring callbacks.
-        void InstallPerception(foundry::HookGroup& hooks);
+        /// @return Whether the movement action handles a lost target.
+        bool InstallPerception(foundry::HookGroup& hooks);
         /// @param id Native target ID used by an observing enemy.
         /// @param world Current mission.
         /// @param room Authoritative seats and server type.

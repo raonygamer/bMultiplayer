@@ -308,8 +308,7 @@ namespace multiplayer::campaign
                 brain->Locomotion = gait;
                 body->MeasuredSpeed = measured;
             });
-        InstallPerception(hooks);
-        return true;
+        return InstallPerception(hooks);
     }
 
     void Actors::Spawn(World& world, std::uint8_t slot, const Player& player)

@@ -193,10 +193,15 @@ def rescue_defender(host, guest):
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host at the defence", 8)
     origin = host.probe()["position"][:3]
-    x, y, z = guest.probe()["position"][:3]
-    host.move([x + 1.25, y, z])
-    time.sleep(.5)
-    host.key("f", 3.2)
+    # The spectating camera can be well away from the body. Approach the
+    # confirmed position, and try the other side if the wall blocks a landing.
+    for offset in (1.25, -1.25):
+        x, y, z = host.probe("locomotion", slot=slot)["position"]
+        host.move([x + offset, y, z])
+        time.sleep(.5)
+        host.key("f", 3.2)
+        if not host.probe("locomotion", slot=slot)["down"]:
+            break
     guest.wait(lambda: guest.probe()["control"], "rejoin the defence after rescue", 6)
     assert not host.probe("locomotion", slot=slot)["down"]
     host.move(origin)
@@ -206,6 +211,10 @@ def rescue_defender(host, guest):
 
 def defend(host, guest):
     """Defend the Treneska position through native spawn, damage and death callbacks."""
+    initial = guest.probe()["kills"]
+    passes = int(host.probe("rules")["enemy_count"])
+    assert host.probe("defence", start=True, interrupt=passes > 1)["watching"]
+    assert guest.probe("defence", start=True)["watching"]
     for key in (0x72AE332601C7CBA8, 0x72AE332601C7D0A5, 0x72AE332601C7D0A6,
                 0x72AE332601C7D196, 0x72AE332601C7D19C):
         visit(host, guest, key)
@@ -217,8 +226,7 @@ def defend(host, guest):
         0xD149, 0xD14A, 0xD14B, 0xDDEF, 0xDE13,
         0xD172, 0xD171, 0xD170, 0xD16F, 0xD197, 0xD199,
         0xD1E3, 0xD1E4, 0xD1C4, 0xD1C3, 0xD1C2, 0xD1C1, 0xDDF4, 0xDDF2, 0xDDF1)}
-    initial = guest.probe()["kills"]
-    passes = int(host.probe("rules")["enemy_count"])
+    seat = guest.probe("lobby")["slot"]
     seen = {key: set() for key in attackers}
     attempts = {}
     deadline = time.monotonic() + 90 * passes
@@ -236,9 +244,15 @@ def defend(host, guest):
                 continue
             assert peers[key].get("source", key) == source
             seen[source].add(key)
-            if target is None:
+            # Avoid pursuing one moving target while ignoring everyone else.
+            if target is None or attempts.get(key, 0) < attempts.get(target, 0):
                 target = key
         if not target:
+            if all(len(ids) == passes for ids in seen.values()) and not any(
+                    a.get("source", k) in attackers for k, a in roster.items()):
+                # The final script runs several seconds after combat has ended.
+                host.wait(lambda: host.probe("objectives")["counts"][0], "confirm the last defence wave", 12)
+                break
             time.sleep(.4)
             continue
         x, y, z = roster[target]["position"][:3]
@@ -261,11 +275,31 @@ def defend(host, guest):
                 rescue_defender(host, guest)
                 continue
             time.sleep(.24)
+    # The server can hit a nearby patrolman during the same fight. Require
+    # one credit per distinct victim instead of assuming a fixed kill count.
+    log = host.probe("defence")
+    peer = guest.probe("defence")
+    count = log["total"]
+    assert 0 < count <= len(log["deaths"]), (count, log)
+    victims = [d["key"] for d in log["deaths"][-count:] if d["slot"] == seat]
+    assert victims and len(victims) == len(set(victims)), list(map(hex, victims))
     kills = guest.probe()["kills"] - initial
-    assert 0 < kills <= len(attackers) * passes, kills
+    assert kills == len(victims), (kills, list(map(hex, victims)))
     if passes > 1:
-        incomplete = {hex(key): len(ids) for key, ids in seen.items() if key not in ids or len(ids) != passes}
-        assert not incomplete, incomplete
+        # A native soldier can kill a new arrival between two swings.
+        # Require the same live identities on both copies, even for those
+        # short-lived actors, without assuming simultaneous debugger polls.
+        def deployed(data):
+            return {(key, source) for key, source in data["actors"] if source in attackers}
+
+        server, client = deployed(log), deployed(peer)
+        assert server == client, (server - client, client - server)
+        for source in attackers:
+            group = {key for key, origin in server if origin == source}
+            assert source in group and len(group) == passes, (hex(source), list(map(hex, group)))
+        print(f"Both copies observed {len(server)} live attackers from {len(attackers)} placements", flush=True)
+        assert log["interrupted"] and log["continued"], log
+        print(f"Interrupted {log['interrupted']:x} during movement, reached completion checks, reacquired {log['reacquired']}", flush=True)
     print(f"Survived all three waves with {kills} guest kills", flush=True)
 
 

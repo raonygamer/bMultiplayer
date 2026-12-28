@@ -25,6 +25,9 @@ namespace multiplayer::tests
         /// @param hooks Session hook group for observing native title operations.
         Scenario(session::Session& service, campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks);
 
+        /// Observe each live attacker while a test is following a battle.
+        void Observe();
+
     private:
         /// @param world Resident mission.
         /// @param slot Local body at zero, server partner otherwise.
@@ -101,6 +104,21 @@ namespace multiplayer::tests
             black::Vector4 Impact = {};               ///< Latest detonation in world space.
         };
 
+        /// One partner kill as observed by BLACK on the server.
+        struct Casualty
+        {
+            std::uint64_t Victim = 0;       ///< Mission or reinforcement key, independent of the reused controller.
+            std::uint8_t Seat = Unassigned; ///< Actual attacker in the native death call.
+        };
+
+        std::map<std::uint64_t, std::uint64_t> observed;                       ///< Live placement or reinforcement key to its mission source.
+        bool watching = false;                                                 ///< Collect attackers each simulation frame during one defence.
+        bool reacquired = false;                                               ///< The interrupted attacker selected another valid target.
+        bool interrupt = false;                                                ///< Arm a single native target loss on the server.
+        std::uint64_t interrupted = 0;                                         ///< Placement that lost sight of its target during movement.
+        bool continued = false;                                                ///< The same action reached its native movement and timeout checks.
+        std::array<Casualty, 64> casualties = {};                              ///< Most recent deaths in order across the defence.
+        std::size_t casualtyCount = 0;                                         ///< Total entries since boot, including previous levels.
         std::array<GestureSample, Capacity> gestures = {};                     ///< Native partner animation requests.
         std::array<Ordnance, black::ProjectilePool::Player + 1> ordnance = {}; ///< Native side IDs run from Enemy to Player.
         unsigned lastImpact = 0;                                               ///< Side of the latest detonation across the pool.

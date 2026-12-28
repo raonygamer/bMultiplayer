@@ -52,6 +52,35 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "defence")
+        {
+            watching = request.Arguments.value("start", false);
+            interrupt = watching && room.Mode == Role::Host && request.Arguments.value("interrupt", false);
+            if (watching)
+            {
+                observed.clear();
+                interrupted = 0;
+                continued = false;
+                reacquired = false;
+                casualtyCount = 0;
+                return { { "watching", true } };
+            }
+            result["actors"] = JSON::array();
+            for (const auto& [key, source] : observed)
+                result["actors"].push_back({ key, source });
+            result["interrupted"] = interrupted;
+            result["continued"] = continued;
+            result["reacquired"] = reacquired;
+            const auto count = std::min(casualtyCount, casualties.size());
+            result["total"] = casualtyCount;
+            result["deaths"] = JSON::array();
+            for (auto index = casualtyCount - count; index < casualtyCount; ++index)
+            {
+                const auto& death = casualties[index % casualties.size()];
+                result["deaths"].push_back({ { "key", death.Victim }, { "slot", death.Seat } });
+            }
+            return result;
+        }
         if (action == "rules")
         {
             const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));
@@ -818,6 +847,18 @@ namespace multiplayer::tests
                 recordImpact(pool->GrenadePool, pool->GrenadeSides, *grenade);
             original(pool, grenade);
         });
+        // Observe native deaths separately from the guest's score counter.
+        // A swing can reach an unrelated patrolman before the intended target.
+        hooks.HookFunction(Character::Die, [this, &service](auto& original, std::uint32_t noise, GPointer<void> manager, GPointer<Character> victim, std::uint32_t part, GPointer<const Vector4> direction, float power, GPointer<Character> shooter)
+        {
+            if (watching && service.GetRoom().Mode == Role::Host && shooter && victim && victim->Brain && victim->Object.ID() && !IsPartner(victim->Object.Key))
+            {
+                const auto seat = PartnerSlot(shooter->Object.Key);
+                if (seat != Unassigned)
+                    casualties[casualtyCount++ % casualties.size()] = { victim->Object.ID(), seat };
+            }
+            original(noise, manager, victim, part, direction, power, shooter);
+        });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
             ++kills;
@@ -827,6 +868,37 @@ namespace multiplayer::tests
                 ++blasts;
             original(score);
         });
+        // Lose one selection after native action dispatch, before the
+        // sidestep indexes the target table. Leave acquisition to the AI.
+        constexpr foundry::game::CodeSite Step[] = {
+            { { 0x001A403E }, "8B 77 04 8B 86 80 02 00 00 8D 8E 60 01 00 00 8D 04 40 C1 E0 05" },
+            { { 0x001A40CC }, "8B 83 50 08 00 00 85 C0 74 22 83 F8 08 74 1D" }
+        };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "sidestep interruption", Step))
+        {
+            hooks.HookInstruction(Step[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!interrupt)
+                    return;
+                const GPointer<const GPointer<AIBrain>> state(cpu.GetRegister(bjit::guest::Register::EDI));
+                const auto brain = state[1];
+                if (!brain || !brain->Body || brain->Type < AIBrain::FirstEnemy || brain->Selected < 0)
+                    return;
+                interrupted = brain->Body->Object.ID();
+                if (interrupted)
+                {
+                    interrupt = false;
+                    brain->Selected = -1;
+                }
+            });
+            hooks.HookInstruction(Step[1].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!interrupted || continued)
+                    return;
+                const GPointer<const AIBrain> brain(cpu.GetRegister(bjit::guest::Register::EBX));
+                continued = brain->Body && brain->Body->Object.ID() == interrupted && brain->Selected == -1;
+            });
+        }
         // FireMode::Fire uses an instant trace for AI and the travelling
         // bullet pool for players. Here EBX still owns the mode and the
         // direction at ESP+0x40 already includes the pellet's spread.

@@ -1,6 +1,7 @@
 #include "Scenario.hpp"
 
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
 
 #include <foundry/GAddress.hpp>
 #include <foundry/GAllocator.hpp>
@@ -28,6 +29,39 @@ namespace multiplayer::tests
             Vector4 Sphere;    ///< Position and search radius.
             ThreatList Nearby; ///< Output of 0x1C30D0.
         };
+    }
+
+    void Scenario::Observe()
+    {
+        if (!watching)
+            return;
+        const auto* game = Game::Get();
+        if (!game || !game->IsInMission())
+            return;
+        const auto* ai = AIManager::Get();
+        const auto* objects = MissionObjects::Get();
+        if (!ai || !objects)
+            return;
+        for (const auto& brain : ai->Brains)
+        {
+            if (!brain.IsRunning() || brain.Remove || !brain.Body || !campaign::Actors::IsEnemy(*brain.Body))
+                continue;
+            const auto& actor = *brain.Body;
+            const auto key = actor.Object.ID();
+            if (!key || actor.LifeState != Character::Alive || actor.Health <= 0)
+                continue;
+            if (continued && key == interrupted && static_cast<std::size_t>(brain.Selected) < brain.Targets.size() && brain.Targets[brain.Selected].ID >= 0)
+                reacquired = true;
+            if (observed.contains(key) || observed.size() >= 128)
+                continue;
+            if (campaign::IsReinforcement(actor.Object.Key))
+            {
+                if (const auto source = campaign::Actors::FindSpawn(*objects, actor.Object.Key))
+                    observed.emplace(key, source->Object.ID());
+            }
+            else
+                observed.emplace(key, key);
+        }
     }
 
     JSON Scenario::Impact(World& world, unsigned slot, unsigned index, std::string_view kind)

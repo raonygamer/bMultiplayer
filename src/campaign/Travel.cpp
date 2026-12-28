@@ -167,6 +167,17 @@ namespace multiplayer::campaign
         return slot && slot < Capacity && (Reached(slot).Target == peer.Unit + 1 || Accompanied(slot, peer));
     }
 
+    bool Travel::CanSeparate(std::uint8_t slot, const Player& peer, std::uint8_t other) const noexcept
+    {
+        if (!AtGate(slot, peer))
+            return true;
+        // Deploy clears the path that proved this player reached the door.
+        // Wait for the other body's own sweep before using it as the witness.
+        // Assisted arrivals cannot vouch for each other.
+        const auto crossing = Reached(other);
+        return crossing.Key && crossing.Target == peer.Unit + 1;
+    }
+
     void Travel::Confirm(std::uint8_t unit) noexcept
     {
         confirmed = unit;

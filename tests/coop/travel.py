@@ -330,17 +330,21 @@ def late(party, host, guest, ready):
     print("All three arrived in unit three after joining at the boundary", flush=True)
 
 
-def partner_crossings(host, guest):
-    """Keep the same living actor as either side leads across Naszran Town."""
-    def partner(client, slot):
-        bodies = [a for a in client.probe("actors", targets=True)["actors"] if a["partner"] == slot]
-        assert len(bodies) == 1, (client.name, slot, bodies)
-        body = bodies[0]
-        assert "assembly" in body and body.get("model"), (client.name, slot, body)
-        return body["slot"], body["target_id"], client.lines().count("multiplayer: partner ")
+def partner_crossings(first, second, server=None, others=()):
+    """Keep every remote body while alternating the leading seat at each gate."""
+    players = (first, second, *others)
+    observers = (server, *players) if server else players
+    seats = {player.probe()["slot"] for player in players}
+
+    def roster(client):
+        expected = seats - {client.probe()["slot"]}
+        partners = [a for a in client.probe("actors", targets=True)["actors"] if a["partner"] != 15]
+        assert sorted(a["partner"] for a in partners) == sorted(expected), (client.name, expected, partners)
+        assert all("assembly" in a and a.get("model") for a in partners), (client.name, partners)
+        return sorted((a["partner"], a["slot"], a["target_id"]) for a in partners), client.lines().count("multiplayer: partner ")
 
     def identities():
-        return partner(host, 1), partner(guest, 0)
+        return [roster(c) for c in observers]
 
     initial = identities()
     visited = []
@@ -350,24 +354,27 @@ def partner_crossings(host, guest):
         assert actual == initial, (unit, initial, actual)
         visited.append(unit)
 
-    travel(host, guest, 5, check)
+    travel(first, second, 5, check, others)
     assert visited == [1, 2, 3, 4, 5, 6], visited
-    print("Both partners kept their original bodies and equipment through five gates", flush=True)
+    print(f"All {len(observers)} copies kept their original partners and equipment through five gates", flush=True)
 
 
-def travel(host, guest, level, visit=None):
+def travel(host, guest, level, visit=None, others=()):
     """Cross every boundary without using a direct unit switch."""
-    loads = [pose(c)["load"] for c in (host, guest)]
+    players = (host, guest, *others)
+    loads = [pose(c)["load"] for c in players]
     for unit in range(1, LEVELS[level]):
         leader, other = (host, guest) if unit % 2 else (guest, host)
         activate(leader, other, unit)
+        for client in others:
+            client.wait(lambda: pose(client)["next"] and not client.probe()["transition"], "load adjacent unit", 16)
         if visit:
             visit(unit)
         if unit + 1 == LEVELS[level] and not any(
                 a["operation"] == 2 and a["unit"] == unit + 1 for a in triggers(leader).values()):
             # Some final areas stay resident beside the previous one. Verify
-            # the second list and its native collision buffer on both copies.
-            for client in (leader, other):
+            # the second list and its native collision buffer on every copy.
+            for client in players:
                 assert any(not area["current"] for area in triggers(client, True).values())
                 assert not any(item["operation"] == 2 and item["unit"] == unit + 1
                                for item in triggers(client).values())
@@ -377,8 +384,19 @@ def travel(host, guest, level, visit=None):
             print(f"Level {level} final unit {unit + 1} stays active alongside {unit}", flush=True)
             return
         wait_at_door(leader, other, unit)
+        if others:
+            # At the second door seats 4, 3, 2 and 1 land on the same point.
+            # Separating the pair must preserve earlier arrivals too.
+            waiting = {pose(c)["slot"]: 0 for c in players}
+            waiting[pose(leader)["slot"]] = unit + 1
+            for entrant in others:
+                enter(entrant, 2, unit + 1)
+                waiting[pose(entrant)["slot"]] = unit + 1
+                for client in players:
+                    client.wait(lambda: {p["slot"]: p["waiting"] for p in client.probe()["players"]} == waiting,
+                                "retain every previous arrival at this door", 6)
         enter(other, 2, unit + 1)
-        for client in (leader, other):
+        for client in players:
             client.wait(lambda: settled(client, unit + 1), f"reach unit {unit + 1}", 18)
-        assert [pose(c)["load"] for c in (host, guest)] == loads
+        assert [pose(c)["load"] for c in players] == loads
         print(f"Level {level} unit {unit + 1} reached with {leader.name} leading", flush=True)

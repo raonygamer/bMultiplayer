@@ -19,6 +19,26 @@ namespace multiplayer::campaign
 
     namespace
     {
+        /// The sidestep action clears the trigger, then computes a direction
+        /// relative to its target. EAX is the observer and EDI is the action.
+        constexpr foundry::game::CodeSite BeginStep = { { 0x001B0B2E }, "8B 5F 04 8B 83 80 02 00 00 8D 8B 60 01 00 00 8D 04 40 C1 E0 05" };
+        /// The same failure path as two blocked directions. Ends the action
+        /// through BLACK's own state machine with a negative result.
+        constexpr foundry::game::CodeSite Blocked = { { 0x001B0CC7 }, "6A 00 8B C7 E8 ? ? ? ? 5F 5E 5B 8B E5 5D C3" };
+        /// USA 0x1497A assigns the action at brain + 0x1A60. Its update
+        /// indexes the target list even after the selected slot becomes -1.
+        constexpr foundry::game::CodeSite FaceTarget = { { 0x001A4041 }, "8B 86 80 02 00 00 8D 8E 60 01 00 00 8D 04 40 C1 E0 05 03 C1 8B 00 8B 0D ? ? ? ? 8D 04 40" };
+        /// The action keeps its movement and timeout when facing is unavailable.
+        constexpr foundry::game::CodeSite FinishStep = { { 0x001A40C9 }, "8B 5F 04 8B 83 50 08 00 00 85 C0 74 22 83 F8 08 74 1D" };
+
+        /// @param brain Observer entering or updating a movement action.
+        /// @return Whether the current record still names a target.
+        bool HasTarget(const AIBrain& brain) noexcept
+        {
+            const auto slot = static_cast<std::size_t>(brain.Selected);
+            return slot < brain.Targets.size() && brain.Targets[slot].ID >= 0;
+        }
+
         /// USA 0x1AD5BB returns sight and range tests for EBX. Only a visible
         /// candidate reaches the comparison against the nearest at 0x1AD5C8.
         constexpr foundry::game::CodeSite Visible = { { 0x001AD5C8 }, "F3 0F 10 47 08 0F 2F C4 76 08 F3 0F 11 67 08 89 5F 04" };
@@ -126,8 +146,21 @@ namespace multiplayer::campaign
         }
     }
 
-    void Actors::InstallPerception(foundry::HookGroup& hooks)
+    bool Actors::InstallPerception(foundry::HookGroup& hooks)
     {
+        const foundry::game::CodeSearch code(*foundry::GetRunner().Machine);
+        if (!foundry::game::Present(code, "soldier sidestep", std::array{ BeginStep, Blocked, FaceTarget, FinishStep }))
+            return false;
+        hooks.HookInstruction(BeginStep.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (active && !HasTarget(*GPointer<const AIBrain>(cpu.GetRegister(bjit::guest::Register::EAX))))
+                cpu.ContinueAt(Blocked.Address);
+        });
+        hooks.HookInstruction(FaceTarget.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (active && !HasTarget(*GPointer<const AIBrain>(cpu.GetRegister(bjit::guest::Register::ESI))))
+                cpu.ContinueAt(FinishStep.Address);
+        });
         if (AIBrain::Remember)
             hooks.HookFunction(AIBrain::Remember, [this](auto& original, GPointer<std::array<TargetRecord, 3>> targets, std::int32_t id, std::uint32_t update)
             {
@@ -139,7 +172,7 @@ namespace multiplayer::campaign
                 return original(targets, id, update);
             });
         if (AIBrain::Remember && AIBrain::Perceive &&
-            foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad sightings", std::array{ Visible, Locate }))
+            foundry::game::Present(code, "squad sightings", std::array{ Visible, Locate }))
             hooks.HookInstruction(Visible.Address, [this](bjit::hook::InstructionContext& cpu)
             {
                 if (!scan || cpu.GetRegister(bjit::guest::Register::EDI) != scan->Address)
@@ -238,5 +271,6 @@ namespace multiplayer::campaign
                 const EnemyFocus focus{ observer->Type, player != &world->Local, challenged };
                 candidate->Score = focus.Score(candidate->Score);
             });
+        return true;
     }
 }

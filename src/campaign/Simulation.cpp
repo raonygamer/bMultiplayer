@@ -82,13 +82,24 @@ namespace multiplayer::campaign
             state.SettleUntil = 0;
             return;
         }
-        // Two revivals may finish between consecutive title updates. A stable
-        // seat order keeps both controllers from trying to yield to each other.
-        for (std::uint8_t i = 0; i < slot; ++i)
+        // Keep the first occupant in place. Moving a waiting teammate can
+        // invalidate every landing that used their crossing as its witness.
+        // Only simultaneous deployments need a seat-order tie break.
+        for (std::uint8_t i = 0; i < Capacity; ++i)
         {
+            if (i == slot)
+                continue;
+            if (i)
+            {
+                const auto& occupant = controllers[i];
+                if (occupant.Participant != network.GetParticipant(i) || occupant.Placement != network.GetPlacement(i) ||
+                    occupant.Unit != player.Unit || occupant.SettleUntil > state.SettleUntil ||
+                    (occupant.SettleUntil == state.SettleUntil && i > slot))
+                    continue;
+            }
             const auto* other = network.GetPlayer(i);
             if (!other || !other->Ready || other->Down || other->Joining || other->Unit != player.Unit ||
-                other->Level != player.Level || distance(other->Feet) >= .8f)
+                other->Level != player.Level || distance(other->Feet) >= .8f || !travel.CanSeparate(slot, player, i))
                 continue;
             if (Spawn(world, slot, i))
             {

@@ -41,6 +41,11 @@ namespace multiplayer::campaign
         /// @param peer Character in the current unit.
         /// @return Whether the server has observed this character at the streaming gate.
         bool AtGate(std::uint8_t slot, const Player& peer) const noexcept;
+        /// @param slot Player the solver wants to move away from an overlapping landing.
+        /// @param peer Current server pose for that player.
+        /// @param other Earlier occupant who would anchor the new landing.
+        /// @return Whether separating the two can preserve a confirmed arrival.
+        bool CanSeparate(std::uint8_t slot, const Player& peer, std::uint8_t other) const noexcept;
         /// @param unit Gate the server acknowledged for this guest, or zero after leaving it.
         void Confirm(std::uint8_t unit) noexcept;
 

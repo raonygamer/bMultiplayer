@@ -329,7 +329,12 @@ namespace multiplayer
             if (!foundry::GetRuntime().GetFrameEnd().Add("multiplayer", []
             {
                 if (Active)
+                {
                     Active->Update();
+#if defined(MULTIPLAYER_SCENARIOS)
+                    Active->Probe->Observe();
+#endif
+                }
             }))
                 return false;
             Active = std::move(campaign);

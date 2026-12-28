@@ -8,7 +8,7 @@ from combat import isolate_shooter
 from link import Link, body
 from lobby import press
 from progression import final_counts, save, skip_ending
-from travel import activate, enter, settled, wait_at_door
+from travel import activate, enter, partner_crossings, settled, wait_at_door
 
 
 def moderation(party):
@@ -89,6 +89,28 @@ def capacity(party, public=False):
     for client in [server, *humans, last]:
         client.wait(lambda: present(client), "recreate the final actor with a new owner", 20)
     print("The replacement in seat eight has a new body and no operator rights", flush=True)
+
+
+def dedicated_crossings(party):
+    """Let a lower seat arrive on top of a waiting higher seat in Naszran Town."""
+    server = party.add("Server", host=True, rules={"role": "dedicated", "level": 5, "access": "public"})
+    server.logged("multiplayer: dedicated 127.")
+    rules = {"invite": server.invitation(private=False)}
+    humans = []
+    for slot in range(1, 5):
+        player = party.add(f"Player{slot}", rules=rules)
+        player.boot()
+        player.wait(lambda: player.probe("lobby")["slot"] == slot, f"admit seat {slot}")
+        humans.append(player)
+    server.command("start")
+    server.logged("dedicated mission 5")
+    for player in humans:
+        player.join()
+        player.wait(lambda: player.probe().get("control"), "take control")
+    assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for player in humans:
+        player.wait(lambda: settled(player, 1), "all four players ready in the first unit")
+    partner_crossings(humans[0], humans[3], server=server, others=(humans[2], humans[1]))
 
 
 def dedicated(party):
