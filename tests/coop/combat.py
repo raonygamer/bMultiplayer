@@ -511,9 +511,18 @@ def contact(host, guest):
         player = guest.probe()
         if player["health"] < health:
             health, last_hit = player["health"], time.monotonic()
-        elif player["control"] and time.monotonic() - last_hit >= 4:
+        elif player["state"] not in (2, 3) and player["control"] and time.monotonic() - last_hit >= 4:
             x, _, z = player["position"][:3]
-            guest.look(math.atan2(a[0] - x, a[2] - z))
+            try:
+                guest.look(math.atan2(a[0] - x, a[2] - z))
+            except RuntimeError as error:
+                # A lethal round can retire the look controller between the two title frames.
+                if "invalid view or inactive controller" not in str(error):
+                    raise
+                fallen = guest.probe()
+                if fallen["state"] not in (2, 3):
+                    raise
+                return fallen
             guest.key("d", .3)
             last_hit = time.monotonic()
         return player
