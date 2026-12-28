@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.3.49 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.50 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -25,8 +25,13 @@ endblock()
 
 add_library(CampaignNetwork OBJECT
     src/protocol/Voice.cpp
+    src/radio/Acoustics.cpp
+    src/radio/VoiceGate.cpp
     src/radio/AudioBridge.cpp
     src/radio/Radio.cpp
+    src/radio/RadioWorker.cpp
+    src/radio/RoomEffect.cpp
+    src/radio/RoomProbe.cpp
     src/radio/Encoder.cpp
     src/radio/Receiver.cpp
     src/session/VoiceInbox.cpp

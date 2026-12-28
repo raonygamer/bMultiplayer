@@ -24,9 +24,9 @@ namespace multiplayer::radio
     {
         auto*& encoder = state->Handle;
         encoder = opus_encoder_create(Voice::Rate, 1, OPUS_APPLICATION_VOIP, nullptr);
-        if (!encoder || opus_encoder_ctl(encoder, OPUS_SET_BITRATE(20000)) != OPUS_OK ||
+        if (!encoder || opus_encoder_ctl(encoder, OPUS_SET_BITRATE(28000)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE)) != OPUS_OK ||
-            opus_encoder_ctl(encoder, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_WIDEBAND)) != OPUS_OK ||
+            opus_encoder_ctl(encoder, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_FULLBAND)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(5)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(10)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_INBAND_FEC(1)) != OPUS_OK)

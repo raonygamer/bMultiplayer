@@ -31,32 +31,55 @@ namespace multiplayer::radio
             Speakers = 0;
             return;
         }
+        std::ranges::fill(frames, 0.f);
+        Play(frames, {});
+    }
+
+    void AudioBridge::Mix(std::span<float> speakers, std::span<float> room) noexcept
+    {
+        Play(speakers, room);
+    }
+
+    void AudioBridge::Play(std::span<float> frames, std::span<float> send) noexcept
+    {
+        using namespace foundry::host::apu;
+        const bool routed = !send.empty();
+        const auto channels = routed ? SpeakerCount : 2u;
         SeatMask heard = 0;
+        SeatMask local = 0;
         while (!frames.empty())
         {
-            if (offset == playing.Samples.size())
+            if (offset == protocol::Voice::Samples)
             {
                 if (!Output.Pop(playing))
-                {
-                    std::ranges::fill(frames, 0.f);
                     break;
-                }
                 offset = 0;
             }
             if (playing.Revision != Revision.load(std::memory_order_acquire))
             {
-                offset = playing.Samples.size();
+                offset = protocol::Voice::Samples;
                 continue;
             }
             heard |= playing.Active;
-            const auto n = std::min(frames.size() / channels, playing.Samples.size() - offset);
-            for (std::size_t i = 0; i < n; ++i)
+            local |= playing.Direct;
+            const auto n = std::min(frames.size() / channels, protocol::Voice::Samples - offset);
+            for (std::size_t i = 0; i < n; ++i, ++offset)
             {
-                frames[0] = frames[1] = playing.Samples[offset++];
+                frames[FrontLeft] += playing.Left[offset];
+                frames[FrontRight] += playing.Right[offset];
+                if (routed)
+                {
+                    frames[BackLeft] += playing.RearLeft[offset];
+                    frames[BackRight] += playing.RearRight[offset];
+                    send[i] += playing.Room[offset];
+                }
                 frames = frames.subspan(channels);
             }
+            if (routed)
+                send = send.subspan(n);
         }
         Speakers.store(heard, std::memory_order_relaxed);
+        Direct.store(local, std::memory_order_relaxed);
     }
 
     void AudioBridge::ClearCapture() noexcept
@@ -69,7 +92,7 @@ namespace multiplayer::radio
     void AudioBridge::ClearPlayback() noexcept
     {
         Speakers = 0;
-        offset = playing.Samples.size();
+        offset = protocol::Voice::Samples;
         Output.Discard();
     }
 }

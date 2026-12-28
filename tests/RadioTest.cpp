@@ -1,6 +1,9 @@
 #include "network/Nodes.hpp"
 
+#include <multiplayer/radio/Acoustics.hpp>
 #include <multiplayer/radio/Codec.hpp>
+#include <multiplayer/radio/RoomEffect.hpp>
+#include <multiplayer/radio/RoomProbe.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -183,9 +186,180 @@ namespace
         RUNNER_CHECK(b.Listen(1));
     }
 
-    const Suite Wire(BRUNNER_TEST_NAME, "bounds", Bounds);  ///< One mono frame.
-    const Suite Repair(BRUNNER_TEST_NAME, "loss", Loss);    ///< Reordering and concealment.
-    const Suite Limit(BRUNNER_TEST_NAME, "budget", Budget); ///< Rate and memory limits.
+    /// Opening syllables, quiet tails, gain changes and consent boundaries.
+    void Activation()
+    {
+        VoiceGate gate;
+        Preferences options;
+        Block sample{};
+        RUNNER_CHECK(gate.Process(sample, options).size() == 1);
+        options.Input = Mode::ListenOnly;
+        sample.fill(.8f);
+        RUNNER_CHECK(gate.Process(sample, options).empty() && !gate.IsOpen());
+        options.Input = Mode::VoiceActivity;
+        for (const auto quiet : { .001f, .003f, .004f })
+        {
+            sample.fill(quiet);
+            RUNNER_CHECK(gate.Process(sample, options).empty());
+        }
+        sample.fill(.014f);
+        const auto started = gate.Process(sample, options);
+        RUNNER_CHECK(started.size() == 3 && started[0][0] == .003f && started[1][0] == .004f && started[2][0] == .014f);
+        sample.fill(.007f);
+        for (int i = 0; i < 20; ++i)
+            RUNNER_CHECK(gate.Process(sample, options).size() == 1);
+        sample.fill(0.f);
+        for (int i = 0; i < 14; ++i)
+            RUNNER_CHECK(!gate.Process(sample, options).empty());
+        RUNNER_CHECK(gate.Process(sample, options).empty() && !gate.IsOpen());
+        gate.Reset();
+        options.Gain = 2.f;
+        sample.fill(.006f);
+        RUNNER_CHECK(gate.Process(sample, options).size() == 1);
+    }
+
+    /// One continuous transmission crosses the boundary twice, including room and elevation changes.
+    void Distance()
+    {
+        SoundField field;
+        field.Nearby = 1;
+        Preferences options;
+        Acoustics speaker;
+        const auto distant = [&](float distance)
+        {
+            field.Heads[0] = { 0, 0, distance };
+            return speaker.Locate(field, 0, options.Distance);
+        };
+        RUNNER_CHECK(!distant(50.f));
+        RUNNER_CHECK(distant(50.01f));
+        RUNNER_CHECK(distant(49.f));
+        RUNNER_CHECK(distant(45.01f));
+        RUNNER_CHECK(!distant(45.f));
+        RUNNER_CHECK(!distant(49.f));
+        field.Heads[0][1] = 12;
+        RUNNER_CHECK(speaker.Locate(field, 0, 50));
+        speaker.Reset();
+        RUNNER_CHECK(!distant(49.f));
+        field.Nearby = 0;
+        RUNNER_CHECK(distant(1.f));
+        field.Nearby = 1;
+        RUNNER_CHECK(speaker.Locate(field, 0, 0));
+    }
+
+    /// Ear gains rotate with the listener. Both routes share the room bus and the transition stays continuous.
+    void Spatial()
+    {
+        SoundField field;
+        field.Nearby = 1;
+        field.Heads[0] = { 2, 0, 0 };
+        Block samples;
+        samples.fill(.25f);
+        Preferences options;
+        options.Colour = false;
+        Acoustics speaker;
+        OutputBlock result;
+        auto render = [&]
+        {
+            result = {};
+            speaker.Locate(field, 0, options.Distance);
+            speaker.Add(samples, Signal::Voice, options, result);
+        };
+        render();
+        RUNNER_CHECK(result.Right.back() > 2.f * result.Left.back() && result.Room.back() > 0.f);
+        field.Listener.Front[2] = -1;
+        render();
+        RUNNER_CHECK(result.Left.back() > 2.f * result.Right.back());
+        const float previous = result.Left.back();
+        field.Nearby = 0;
+        render();
+        RUNNER_CHECK(std::abs(previous - result.Left[0]) < .001f && result.Left.back() > result.Right.back());
+        for (int i = 0; i < 3; ++i)
+            render();
+        RUNNER_CHECK(result.Left.back() == .25f && result.Right.back() == .25f && result.Room.back() > 0.f);
+        options.Reverb = 0;
+        speaker.Reset();
+        field.Nearby = 1;
+        field.Surround = true;
+        field.Heads[0] = { 0, 0, 4 };
+        render();
+        RUNNER_CHECK(result.RearLeft.back() > result.Left.back() && result.Room.back() == 0.f);
+    }
+
+    /// Only nearby cover counts. One tree and an open sky never become a room.
+    void Enclosures()
+    {
+        RoomProbe::Distances cover = { { 22, 22, 22, 22, 22 }, { 22, 22, 22, 22 } };
+        RUNNER_CHECK(RoomProbe::Classify(cover) == Space::Open);
+        cover.Walls[0] = cover.Roof[0] = 1.f;
+        RUNNER_CHECK(RoomProbe::Classify(cover) == Space::Open);
+        cover.Walls = { 1, 4, 22, 2, 5 };
+        RUNNER_CHECK(RoomProbe::Classify(cover) == Space::Sheltered);
+        cover.Roof = { 2, 2, 2, 22 };
+        RUNNER_CHECK(RoomProbe::Classify(cover) == Space::Enclosed);
+        cover.Roof = { 12, 12, 12, 10 };
+        RUNNER_CHECK(RoomProbe::Classify(cover) == Space::Hall);
+    }
+
+    /// Check each room's direct and delayed paths and discard old talkers completely on mute.
+    void Reflections()
+    {
+        RoomEffect effect;
+        OutputBlock sample;
+        sample.Room.front() = .5f;
+        sample.Active = 1;
+        RUNNER_CHECK(!effect.Render(sample, Space::Native, false) && sample.Room.front() == .5f);
+        const auto measure = [&](Space room, bool surround)
+        {
+            effect.Reset();
+            float power = 0.f;
+            float rear = 0.f;
+            bool tail = true;
+            unsigned blocks = 0;
+            while (tail && blocks < 120)
+            {
+                sample = {};
+                if (blocks++ == 0)
+                {
+                    sample.Room.front() = .5f;
+                    sample.Active = 1;
+                }
+                tail = effect.Render(sample, room, surround);
+                RUNNER_CHECK(!sample.Room.front());
+                for (std::size_t i = 0; i < sample.Left.size(); ++i)
+                {
+                    power += sample.Right[i] * sample.Right[i];
+                    rear += sample.RearRight[i] * sample.RearRight[i];
+                }
+            }
+            RUNNER_CHECK(blocks > 5 && !tail && power > 0.f);
+            RUNNER_CHECK((rear > 0.f) == surround);
+            return power;
+        };
+        const auto field = measure(Space::Open, false);
+        RUNNER_CHECK(measure(Space::Enclosed, false) > field);
+        RUNNER_CHECK(measure(Space::Hall, true) > field);
+        RUNNER_CHECK(measure(Space::Sheltered, false) > field);
+        sample = {};
+        sample.Room.front() = 1.f;
+        sample.Active = 1;
+        RUNNER_CHECK(effect.Render(sample, Space::Hall, false));
+        effect.Reset();
+        sample = {};
+        RUNNER_CHECK(!effect.Render(sample, Space::Hall, false));
+        RUNNER_CHECK(std::ranges::all_of(sample.Left, [](float value)
+        {
+            return value == 0.f;
+        }));
+    }
+
+    const Suite Cover(BRUNNER_TEST_NAME, "enclosures", Enclosures);  ///< Listener geometry.
+    const Suite Echo(BRUNNER_TEST_NAME, "reflections", Reflections); ///< Tail and bus selection.
+    const Suite Detect(BRUNNER_TEST_NAME, "activation", Activation); ///< Voice activity and privacy.
+    const Suite Proximity(BRUNNER_TEST_NAME, "distance", Distance);  ///< Per-talker hysteresis.
+    const Suite Routing(BRUNNER_TEST_NAME, "spatial", Spatial);      ///< Orientation and room sends.
+    const Suite Wire(BRUNNER_TEST_NAME, "bounds", Bounds);           ///< One mono frame.
+    const Suite Repair(BRUNNER_TEST_NAME, "loss", Loss);             ///< Reordering and concealment.
+    const Suite Limit(BRUNNER_TEST_NAME, "budget", Budget);          ///< Rate and memory limits.
     const Suite Ordinary(BRUNNER_TEST_NAME, "listen", []
     {
         Relay(false);

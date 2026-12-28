@@ -43,6 +43,8 @@ namespace multiplayer::ui
             };
             if (status.Input == Microphone::Live)
                 line("RADIO   TRANSMITTING", false);
+            else if (status.Input == Microphone::Listening)
+                line("MIC   LISTENING", false);
             else if (status.Input == Microphone::Opening)
                 line("RADIO   OPENING MIC", false);
             else if (status.Input == Microphone::Unavailable)
@@ -51,7 +53,7 @@ namespace multiplayer::ui
                 line("RADIO   NO AUDIO OUTPUT", true);
             for (std::uint8_t slot = 0; slot < Capacity; ++slot)
                 if (status.Speakers & (1u << slot))
-                    line(std::format("RADIO   {}", labels.Get(slot)), false);
+                    line(std::format("{}   {}", status.Direct & (1u << slot) ? "NEARBY" : "RADIO", labels.Get(slot)), false);
         }
 
         /// @param painter Game canvas.

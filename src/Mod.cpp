@@ -56,7 +56,7 @@ namespace multiplayer
                 validation(image),
                 configuration(context.DataDirectory / "session.json"),
                 Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt"),
-                radio(context.Host.AudioOutput),
+                radio(context),
                 debugMenu(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::debug::DebugMenuAccess>([this](auto& access)
             {
                 if (Network.GetRoom().Mode == Role::Guest)
@@ -274,7 +274,7 @@ namespace multiplayer
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
-                radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible());
+                radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible(), Effects.GetLife().Watching());
                 const bool visible = !Pause.HasMenu() && !lobby.Chat.Visible() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
                     hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause, radio.GetStatus());

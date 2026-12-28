@@ -13,15 +13,10 @@ namespace multiplayer::radio
     using protocol::IsNewer;
     using protocol::Voice;
 
-    /// One decoder and one receiver filter. No samples from the game's speech are stored.
+    /// Codec state for one admitted participant.
     struct Receiver::State
     {
         OpusDecoder* Handle = opus_decoder_create(Voice::Rate, 1, nullptr); ///< Decoder for this talker.
-        float low = 0;                                                      ///< Low-frequency rejection.
-        float mid = 0;                                                      ///< First low-pass stage.
-        float high = 0;                                                     ///< Second low-pass stage.
-        float peak = 0;                                                     ///< Slowly released peak for level control.
-        std::uint32_t noise = 51497;                                        ///< Private squelch source.
 
         /// Releases the decoder.
         ~State()
@@ -30,36 +25,11 @@ namespace multiplayer::radio
                 opus_decoder_destroy(Handle);
         }
 
-        /// Clears codec history and the radio filter between transmissions.
+        /// Clears codec history between transmissions.
         void Reset() noexcept
         {
             if (Handle)
                 opus_decoder_ctl(Handle, OPUS_RESET_STATE);
-            low = mid = high = peak = 0;
-        }
-
-        /// @param samples Decoded voice or silence at key release.
-        /// @param key First block after the microphone opens.
-        /// @param release Short tail after the last voice packet.
-        void Filter(Block& samples, bool key, bool release) noexcept
-        {
-            float hiss = release ? 0.096f : key ? 0.062f
-                                                : 0.0016f;
-            const float sustain = release ? 0.f : 0.0016f;
-            for (float& sample : samples)
-            {
-                noise = noise * 1664525u + 1013904223u;
-                const float white = static_cast<float>(noise >> 8) * (1.f / 8388608.f) - 1.f;
-                const float input = std::isfinite(sample) ? std::clamp(sample, -1.f, 1.f) : 0.f;
-                peak = std::max(std::abs(input), peak * 0.99975f);
-                const float mixed = input * (0.36f / (0.18f + peak)) + white * hiss;
-                hiss += (sustain - hiss) * 0.004f;
-                // One pole at 300 Hz and two near 5.4 kHz, at the fixed 48 kHz device rate.
-                low += 0.03851f * (mixed - low);
-                mid += 0.5068f * (mixed - low - mid);
-                high += 0.5068f * (mid - high);
-                sample = high;
-            }
         }
     };
 
@@ -125,7 +95,6 @@ namespace multiplayer::radio
             const int result = opus_decode_float(state->Handle, payload.data(), static_cast<int>(payload.size()), samples.data(), Voice::Samples, repair);
             if (result == static_cast<int>(Voice::Samples))
             {
-                state->Filter(samples, !playing, false);
                 losses = present ? 0 : losses + 1;
                 playing = true;
                 consumed = true;
@@ -136,8 +105,6 @@ namespace multiplayer::radio
         }
 
         const bool release = playing;
-        if (release)
-            state->Filter(samples, false, true);
         state->Reset();
         playing = buffering = false;
         losses = 0;

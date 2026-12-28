@@ -44,7 +44,9 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 ### Squad radio
 
-Hold **K** or press and hold the controller touchpad during a mission to talk. Rebind **PUSH TO TALK** in the input menu. The gold **RADIO** strip shows who you hear and when your microphone is live. Release the control to stop. Opening a menu, typing, losing focus or leaving the room also stops capture. On Android, grant microphone access on the first press and press again after returning to the game.
+Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation listens during focused play and sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Menus, chat, focus loss and disconnect stop recording. Android asks for microphone access on first use.
+
+Within 50 m in the same unit you hear each teammate from their position. Beyond that, their voice fades to a centered radio signal. Walk back within 45 m to return to directional speech. Both routes feed the listener’s current room effect. When BLACK leaves that effect muted, short collision probes around the listener select a voice-only response for open ground, partial cover, small rooms or large interiors. Adjust the range, microphone gain, threshold, playback volume, reverb and radio filter locally. Set the range to zero for radio only.
 
 Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.
 
@@ -224,6 +226,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `invite-chat`, `public-chat` | Exchange whispers between guests, kick one during a draft, verify the replacement inherits neither the whisper nor the mute, then ban the replacement. |
 | `chat-operator` | Try `/start` before receiving a console grant, after revocation during typing and after a fresh grant on a dedicated server. |
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
+| `radio-room` | Compare room decay after the same audio bursts at minimum and maximum send on both voice routes. |
+| `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation, menu privacy and listen-only mode. |
 | `radio`, `dedicated-radio` | Send different synthetic signals in both directions through real push-to-talk, measure gaps and echo in the SDL file mix, then check that inventory input cannot key the radio. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
