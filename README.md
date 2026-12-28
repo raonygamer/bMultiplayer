@@ -46,6 +46,8 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation listens during focused play and sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Menus, chat, focus loss and disconnect stop recording. Android asks for microphone access on first use.
 
+A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. When a teammate has no marker, their name appears below the microphone status. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
+
 Within 50 m in the same unit you hear each teammate from their position. Beyond that, their voice fades to a centered radio signal. Walk back within 45 m to return to directional speech. Both routes feed the listener’s current room effect. When BLACK leaves that effect muted, short collision probes around the listener select a voice-only response for open ground, partial cover, small rooms or large interiors. Adjust the range, microphone gain, threshold, playback volume, reverb and radio filter locally. Set the range to zero for radio only.
 
 Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.

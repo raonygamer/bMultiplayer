@@ -119,6 +119,10 @@ namespace multiplayer::campaign
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
+        /// @param slot Teammate with a live model in this unit.
+        /// @param position World point just above the helmet. Unchanged if the skeleton is unavailable.
+        /// @return Whether the point came from the current soldier pose.
+        bool Helmet(std::uint8_t slot, Vector& position) const noexcept;
         /// @param slot Teammate whose rendered camera is needed on the title thread.
         /// @return Interpolated body and aim until the next update, or null before a living body exists.
         const PlayerFrame* Presentation(std::uint8_t slot) const noexcept;

@@ -499,6 +499,11 @@ namespace
     /// Seven names on one edge must fit between the corner gauge and the control legend.
     void TestMarkers()
     {
+        REQUIRE(ui::Marker::Range({}, { 0, 0, 9.9f }, false) == 0);
+        REQUIRE(ui::Marker::Range({}, { 0, 0, 10.f }, false) == 10);
+        REQUIRE(ui::Marker::Range({ 1.f, 0, 2.f }, { 4.f, 0, 6.f }, true) == 5);
+        REQUIRE(ui::Marker::Range({}, { 0, .1f, 0 }, true) == 1);
+        REQUIRE(ui::Marker::Range({}, { 0, 0, 20000.f }, false) == 9999);
         std::array<ui::Marker, Capacity - 1> group = {};
         for (std::uint8_t slot = 0; slot < group.size(); ++slot)
             group[slot] = { 70, 240, 45, -1, slot, false };
@@ -515,6 +520,15 @@ namespace
         ui::Marker::Arrange(std::span(group).first(3), 854, 480);
         REQUIRE(group[0].Y == group[1].Y && group[0].Y >= 105);
         REQUIRE(group[2].X == 430 && group[2].Y == 200);
+
+        constexpr ui::TextBounds Talker{ 34, 100, 235, 132 };
+        for (std::uint8_t slot = 0; slot < group.size(); ++slot)
+            group[slot] = { 75, 103, 52, -1, slot, false };
+        ui::Marker::Arrange(group, 854, 480, {}, Talker);
+        REQUIRE(group.front().Y > Talker.Bottom + 6);
+        REQUIRE(group.back().Y <= 260);
+        for (std::size_t i = 1; i < group.size(); ++i)
+            REQUIRE(group[i].Y - group[i - 1].Y >= 14);
 
         constexpr ui::TextBounds Objective{ 240, 107, 610, 147 };
         for (std::uint8_t slot = 0; slot < group.size(); ++slot)

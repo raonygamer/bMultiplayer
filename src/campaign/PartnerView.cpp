@@ -421,6 +421,32 @@ namespace multiplayer::campaign
         motion.Fire(time, interval, held->Primary->Rounds);
     }
 
+    bool Actors::Helmet(std::uint8_t slot, Vector& position) const noexcept
+    {
+        const auto* body = Partner(slot);
+        const auto rig = body ? body->Rig : nullptr;
+        if (!rig || !rig->Bones || !rig->Bones->Joints || !rig->Palette ||
+            rig->Palette->Count != Joints || !rig->Palette->Current)
+            return false;
+        const auto head = static_cast<unsigned>(rig->Bones->Joints[WeaponBones::Head]);
+        if (head >= Joints)
+            return false;
+        // The two-handed pistol pose also pivots the neck about the spine.
+        // Read the same buffer as Character::Submit when the pose is ready.
+        const auto buffer = rig->Palette->GetBuffer();
+        const bool posed = buffer && palettes[slot] && prepared[slot] == rig->Palette->Current;
+        const auto& bone = posed ? palettes[slot][*buffer].Transforms[head] : rig->Palette->Current[head];
+        const auto point = XYZ(bone.Position);
+        const Joint root{ body->Basis[0].Direction, body->Basis[1].Direction, body->Basis[2].Direction };
+        auto offset = root.Rotate(point);
+        if (!(offset[1] > .3f && offset[1] < 2.f))
+            return false;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            position[axis] = body->Position[axis] + offset[axis];
+        position[1] += .21f;
+        return true;
+    }
+
     bool Actors::ApplyArms(black::WeaponRig& rig, std::size_t slot)
     {
         const auto body = rig.Owner;
