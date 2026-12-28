@@ -10,6 +10,7 @@ import time
 from career import career
 from collection import collection, missed_intel
 from combat import body_contact, contact, crowded_focus, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
+from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
 from inventory import busy_pool, enemy_loot, full_drops, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing
@@ -155,7 +156,7 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
+        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
@@ -183,6 +184,9 @@ def main():
             movement = {"locomotion": "lan", "invite-link": "invite", "public-link": "public"}
             if args.scenario in movement:
                 locomotion(party, movement[args.scenario])
+                return
+            if args.scenario == "debug-menu":
+                debug_menu(party, ready)
                 return
             if args.scenario == "correction":
                 correction(party)

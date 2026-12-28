@@ -148,11 +148,11 @@ class Party:
         if error is None:
             self.check_stop()
 
-    def add(self, name, host=False, lobby=False, port=None, disc=None, bindings=None, rules=None):
+    def add(self, name, host=False, lobby=False, port=None, disc=None, bindings=None, rules=None, cheats=False):
         self.check_stop()
         client = Client(self, name)
         self.clients.append(client)
-        client.start(host, lobby, self.port if port is None else port, disc or self.disc, bindings, rules)
+        client.start(host, lobby, self.port if port is None else port, disc or self.disc, bindings, rules, cheats)
         return client
 
 
@@ -212,7 +212,7 @@ class Client:
         enabled = {info["uuid"]: True for info in packages.values()}
         (mods / "enabled.json").write_text(json.dumps({"enabled": enabled}))
 
-    def start(self, host, lobby, port, disc, bindings, rules):
+    def start(self, host, lobby, port, disc, bindings, rules, cheats):
         self.host = host
         self.prepare(host, lobby, port, bindings, rules)
         self.runtime = tempfile.TemporaryDirectory(prefix="bmultiplayer-")
@@ -234,6 +234,8 @@ class Client:
             command = ["gamescope", "--backend", "headless", "-W", "800", "-H", "600",
                        "-w", "800", "-h", "600", "-r", "30", "--", sys.executable, str(Path(__file__).resolve()),
                        *command, "--gpu-threads=2"]
+        if cheats:
+            command.append("--cheats")
         if not self.party.release:
             command.append("--debug-write")
         with self.log.open("w") as log:

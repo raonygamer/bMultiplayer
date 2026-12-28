@@ -4,7 +4,9 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.15 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.16 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+
+F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 
 | What you want to do | Choose in MULTIPLAYER |
 | --- | --- |
@@ -190,6 +192,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `partner-crossings`, `dedicated-crossings`, `squad-crossings` | Alternate leaders through five gates in Naszran Town. Check every partner’s identity, collider and weapon under packet loss on a player host and after four or eight overlapping arrivals on an encrypted dedicated server. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
+| `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |

@@ -28,6 +28,7 @@
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/ui/debug/DebugWorkspace.hpp>
 #include <foundry/ui/screens/DifficultyScene.hpp>
 #include <foundry/ui/screens/OperatorProfileScene.hpp>
 
@@ -60,6 +61,20 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "debug_menu")
+        {
+            auto& runtime = foundry::GetRuntime();
+            const auto& scenes = runtime.GetScenes();
+            const auto* menu = dynamic_cast<const foundry::ui::debug::DebugWorkspace*>(scenes.GetTop());
+            const auto& player = runtime.GetMissionTools().GetPlayer();
+            result["workspace"] = menu != nullptr;
+            result["editing"] = menu && menu->IsInteractive();
+            result["scenes"] = scenes.GetSize();
+            result["invulnerable"] = player.IsInvulnerable();
+            result["endless"] = player.HasEndlessAmmo();
+            result["guest"] = room.Mode == Role::Guest;
+            return result;
+        }
         if (action == "career")
         {
             const auto* progress = CampaignProgress::Get();

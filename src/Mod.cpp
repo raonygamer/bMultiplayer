@@ -20,6 +20,8 @@
 #include <foundry/Mod.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
+#include <foundry/events/EventBus.hpp>
+#include <foundry/ui/debug/DebugMenuAccess.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -52,7 +54,12 @@ namespace multiplayer
                 texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
                 validation(image),
                 configuration(context.DataDirectory / "session.json"),
-                Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt")
+                Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt"),
+                debugMenu(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::debug::DebugMenuAccess>([this](auto& access)
+            {
+                if (Network.GetRoom().Mode == Role::Guest)
+                    access.Deny();
+            }))
             {
                 lobby.Region = image == USA ? "USA" : "EUROPE";
                 if (!texts || !texts->Asset("assets/translations/menu.json"))
@@ -280,6 +287,7 @@ namespace multiplayer
             campaign::Ammunition Reserves;                                                      ///< Shared reserve and HUD decisions.
             campaign::Progression Missions;                                                     ///< Guest mission transitions.
             session::Session Network;                                                           ///< Shared service.
+            foundry::events::EventBus::Subscription debugMenu;                                  ///< Block offline debug tools throughout guest admission and play.
             campaign::Actors Characters = { Network, Settings };                                ///< Native partner and AI controllers.
             campaign::Armory Supplies = { Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
             campaign::Combat Shots = { Network, Characters, Supplies };                         ///< Native shot replay.
