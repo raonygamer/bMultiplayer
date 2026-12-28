@@ -18,7 +18,7 @@ namespace
     void Lifetime()
     {
         Health points;
-        RUNNER_CHECK(!points.Hurt(1) && !points.Treat(false));
+        RUNNER_CHECK(!points.Hurt(1) && !points.Injured());
         for (unsigned difficulty = 0; difficulty < 4; ++difficulty)
         {
             const float full = difficulty < 2 ? 1200 : 750;
@@ -43,10 +43,10 @@ namespace
             RUNNER_CHECK(points.Hurt(26));
         RUNNER_CHECK(points.Remaining() == 22);
         RUNNER_CHECK(points.Hurt(26));
-        RUNNER_CHECK(!points.Hurt(26) && !points.Treat(true));
+        RUNNER_CHECK(!points.Hurt(26) && !points.Injured());
         points.Observe(7, 2, true);
         points.Observe(7, 2, true);
-        RUNNER_CHECK(points.Remaining() == 0 && !points.Treat(false));
+        RUNNER_CHECK(points.Remaining() == 0 && !points.Injured());
         points.Observe(7, 2, false);
         RUNNER_CHECK(points.Remaining() == 750);
         points.Observe(7, 2, true);
@@ -54,25 +54,61 @@ namespace
         RUNNER_CHECK(points.Remaining() == 750);
     }
 
-    /// Both native kit formulae at every integral starting health.
+    /// Only the server's validated treatment result can credit a living account or debit a pouch.
     void Pouch()
     {
-        for (bool small : { false, true })
-            for (unsigned difficulty : { 0u, 3u })
+        for (unsigned difficulty = 0; difficulty < 4; ++difficulty)
+        {
+            const int full = difficulty < 2 ? 1200 : 750;
+            for (int remaining = 0; remaining <= full; ++remaining)
             {
-                const int full = difficulty == 0 ? 1200 : 750;
-                for (int remaining = 0; remaining <= full; ++remaining)
+                Health points;
+                points.Observe(5, difficulty, false);
+                points.Hurt(static_cast<float>(full - remaining));
+                unsigned payments = 0;
+                const auto spend = [&]
                 {
-                    Health points;
-                    points.Observe(5, difficulty, false);
-                    points.Hurt(static_cast<float>(full - remaining));
-                    const bool possible = remaining && remaining != full;
-                    RUNNER_CHECK(points.Treat(small) == possible);
-                    const auto target = std::sqrt(double(remaining) / full + (small ? .25 : .5)) * full;
-                    const auto expected = possible ? std::min(double(full), target) : remaining;
-                    RUNNER_CHECK(std::abs(points.Remaining() - expected) < .001);
-                }
+                    ++payments;
+                    return true;
+                };
+                const float before = static_cast<float>(remaining);
+                const float after = static_cast<float>(full);
+                const bool possible = remaining && remaining != full;
+                RUNNER_CHECK(!points.ApplyTreatment(before, before, spend));
+                RUNNER_CHECK(!points.ApplyTreatment(before, before - 1, spend));
+                RUNNER_CHECK(!points.ApplyTreatment(before, after + 1, spend));
+                RUNNER_CHECK(!points.ApplyTreatment(before, std::numeric_limits<float>::quiet_NaN(), spend));
+                RUNNER_CHECK(!points.ApplyTreatment(before, std::numeric_limits<float>::infinity(), spend));
+                RUNNER_CHECK(!points.ApplyTreatment(before, after, []
+                {
+                    return false;
+                }));
+                RUNNER_CHECK(!payments && points.Remaining() == before);
+                RUNNER_CHECK(points.ApplyTreatment(before, after, spend) == possible);
+                RUNNER_CHECK(!points.ApplyTreatment(before, after, spend));
+                RUNNER_CHECK(payments == unsigned(possible));
+                RUNNER_CHECK(points.Remaining() == (possible ? after : before));
             }
+        }
+    }
+
+    /// Preserve the fractional result measured in BLACK. A later wound invalidates an earlier treatment.
+    void Wounded()
+    {
+        Health points;
+        points.Observe(1, 3, false);
+        RUNNER_CHECK(points.Hurt(487.5f));
+        int kits = 2;
+        const auto spend = [&]
+        {
+            --kits;
+            return true;
+        };
+        RUNNER_CHECK(points.ApplyTreatment(262.5f, 591.74f, spend));
+        RUNNER_CHECK(points.Remaining() == 591.74f && kits == 1);
+        RUNNER_CHECK(points.Hurt(82.f));
+        RUNNER_CHECK(!points.ApplyTreatment(591.74f, 750.f, spend));
+        RUNNER_CHECK(points.Remaining() == 509.74f && kits == 1);
     }
 
     /// A bad hit must leave the next genuine wound payable.
@@ -128,6 +164,7 @@ namespace
     const Suite Seats(BRUNNER_TEST_NAME, "occupants", Lifetime);          ///< Seat reuse.
     const Suite Falls(BRUNNER_TEST_NAME, "lethal", Knockdown);            ///< Lethal edge.
     const Suite Kits(BRUNNER_TEST_NAME, "kit-amounts", Pouch);            ///< Exact healing.
+    const Suite Measured(BRUNNER_TEST_NAME, "wounded", Wounded);          ///< Native fractional health.
     const Suite Invalid(BRUNNER_TEST_NAME, "invalid-hit", Inputs);        ///< Nonfinite damage.
     const Suite Packets(BRUNNER_TEST_NAME, "wire", Wire);                 ///< Packet framing.
 }

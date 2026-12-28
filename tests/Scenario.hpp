@@ -136,6 +136,7 @@ namespace multiplayer::tests
         std::uint32_t tracers = 0;                                             ///< Segments that acquired a tracer slot.
         std::uint32_t sounds = 0;                                              ///< Shots delivered to a bound voice.
         std::uint32_t noises = 0;                                              ///< AI hearing events originating from partners.
+        std::array<unsigned, 6> kitEffects = {};                               ///< First aid, kit sound, message, counter, refused and accepted pickups.
         std::string difficulty;                                                ///< ID most recently focused by the difficulty page, including mod rows.
         std::map<std::string, std::string> statistics;                         ///< Last personal totals shown on the Operator Profile page.
         foundry::events::EventBus::Subscription profile;                       ///< Observes the title's formatted career data.

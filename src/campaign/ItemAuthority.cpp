@@ -215,7 +215,7 @@ namespace multiplayer::campaign
             else
             {
                 const auto plan = armory.Plan(slot, item);
-                if (!plan)
+                if (!plan || (item.Kind == ItemKind::Kit && !injuries.CanCarryKit(slot)))
                     return reject();
                 if (plan->Replace)
                 {

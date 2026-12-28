@@ -34,7 +34,7 @@ namespace multiplayer::campaign
     bool Injuries::Install(foundry::HookGroup& hooks)
     {
         constexpr std::array Sites = { SquadTarget, ShooterType };
-        if (!Character::TakeDamage || !Character::UseHealthPack || !LookController::Message ||
+        if (!Character::TakeDamage || !LookController::Message || !treatment.Install(hooks) ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad live fire", Sites))
             return false;
         hooks.HookInstruction(SquadTarget.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -140,28 +140,44 @@ namespace multiplayer::campaign
                     network.SetHealth(slot, 0);
             }
             patient.Points.Observe(member.ID, local.Difficulty, peer->Down);
-            if (network.TakeAction(slot, protocol::Action::Treat) && patient.Points.Injured() &&
-                armory.Deposit(slot, { ItemKind::Kit, 0, 1 }, true))
-                patient.Points.Treat(false);
+            if (network.TakeAction(slot, protocol::Action::Treat))
+                treatment.Apply(slot, member.ID, patient.Points, armory, false);
             network.SetHealth(slot, patient.Points.Remaining());
         }
     }
 
+    const Injuries::Patient* Injuries::FindPatient(std::uint8_t slot) const noexcept
+    {
+        if (!server || !slot || slot >= Capacity || server != network.GetParticipant(0))
+            return nullptr;
+        const auto member = network.GetMember(slot);
+        if (!member.ID || member.Index >= patients.size())
+            return nullptr;
+        const auto& patient = patients[member.Index];
+        if (patient.Owner != member.ID || patient.Connection != network.GetParticipant(slot))
+            return nullptr;
+        return &patient;
+    }
+
     bool Injuries::Injured(std::uint8_t slot) const noexcept
     {
-        const auto member = network.GetMember(slot);
-        if (!server || !member.ID)
-            return false;
-        const auto& patient = patients[member.Index];
-        return patient.Owner == member.ID && patient.Connection == network.GetParticipant(slot) && patient.Points.Injured();
+        const auto* patient = FindPatient(slot);
+        return patient && patient->Points.Injured();
+    }
+
+    bool Injuries::CanCarryKit(std::uint8_t slot)
+    {
+        const auto* patient = FindPatient(slot);
+        return patient && treatment.CanCarry(slot, patient->Owner, patient->Points, armory);
     }
 
     bool Injuries::FirstAid(std::uint8_t slot)
     {
         if (!Injured(slot))
             return false;
-        auto& patient = patients[network.GetMember(slot).Index];
-        if (!patient.Points.Treat(true))
+        const auto member = network.GetMember(slot);
+        auto& patient = patients[member.Index];
+        if (!treatment.Apply(slot, member.ID, patient.Points, armory, true))
             return false;
         network.SetHealth(slot, patient.Points.Remaining());
         return true;

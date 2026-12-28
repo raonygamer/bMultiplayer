@@ -31,13 +31,4 @@ namespace multiplayer::campaign
         current = std::max(0.f, current - damage);
         return true;
     }
-
-    bool Health::Treat(bool small) noexcept
-    {
-        if (!Injured())
-            return false;
-        // Character::UseHealthPack applies the square root to the raised health fraction.
-        current = maximum * std::sqrt(std::min(1.f, current / maximum + (small ? .25f : .5f)));
-        return true;
-    }
 }

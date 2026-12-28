@@ -62,6 +62,8 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "kit-effects")
+            return { { "calls", kitEffects } };
         if (action == "chat")
         {
             const auto& scenes = foundry::GetRuntime().GetScenes();
@@ -317,6 +319,13 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "empty-pouch" && room.Mode == Role::Guest)
+        {
+            // A missing local kit must never create room in the server's inventory.
+            const auto held = body.HealthPacks;
+            body.HealthPacks = 0;
+            return { { "held", held } };
+        }
         if (action == "impact")
             return Impact(*world, request.Arguments.at("slot").get<unsigned>(), request.Arguments.at("prop").get<unsigned>(), request.Arguments.at("kind").get<std::string>());
         if (action == "swing")
@@ -944,6 +953,24 @@ namespace multiplayer::tests
                 ++blasts;
             original(score);
         });
+        // Count the actual local presentation calls, downstream of the server's remote treatment.
+        constexpr std::array<foundry::game::CodeSite, 6> KitEffects = { {
+            { { 0x001EA7A8 }, "E8 ? ? ? ? 5F 5E 83 C4 08 C2 04 00 8B CF E8" },
+            { { 0x001EA835 }, "E8 ? ? ? ? A1 ? ? ? ? 6A 00 6A 00 05 C9" },
+            { { 0x001EA84D }, "E8 ? ? ? ? 8A 97 E1 08 00 00 8B 35" },
+            { { 0x001EA882 }, "E8 ? ? ? ? 83 C4 1C 5F 5E 83 C4 08 C2 04 00" },
+            { { 0x001EA6C4 }, "E8 ? ? ? ? 32 C0 5E C3 8B 35" },
+            { { 0x001EA6E5 }, "E8 ? ? ? ? 50 6A 01 6A 00 68" },
+        } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "kit presentation", KitEffects))
+        {
+            for (std::size_t i = 0; i < KitEffects.size(); ++i)
+                hooks.HookInstruction(KitEffects[i].Address, [this, i](bjit::hook::InstructionContext&)
+                {
+                    ++kitEffects[i];
+                });
+        }
+
         // Lose one selection after native action dispatch, before the
         // sidestep indexes the target table. Leave acquisition to the AI.
         constexpr foundry::game::CodeSite Step[] = {

@@ -36,6 +36,8 @@ def regroup(host, guest):
         wounded = client.probe()
         assert wounded["health_packs"] > 0
         before = client.lines().count("multiplayer: regrouped ")
+        local = client.probe("kit-effects")["calls"]
+        remote = other.probe("kit-effects")["calls"]
         # H must still reach BLACK while a teammate is available for regroup.
         press(client, "h")
         remaining = wounded["health_packs"] - 1
@@ -44,7 +46,11 @@ def regroup(host, guest):
         if client is guest:
             host.wait(lambda: host.probe("balance", slot=slot)["packs"] == remaining,
                       "charge the guest for treatment", 4)
-        assert client.probe()["health"] > wounded["health"]
+        expected = min(full, math.sqrt(wounded["health"] ** 2 + .5 * full ** 2))
+        client.wait(lambda: abs(client.probe()["health"] - expected) < .001,
+                    "apply the same carried kit as BLACK", 4)
+        assert client.probe("kit-effects")["calls"] == [local[0], *(value + 1 for value in local[1:4]), *local[4:]]
+        assert other.probe("kit-effects")["calls"] == remote
         assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
         assert not facing(client, other)

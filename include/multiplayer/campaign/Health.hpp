@@ -19,9 +19,20 @@ namespace multiplayer::campaign
         /// @return Whether this hit changed the player's health.
         bool Hurt(float damage) noexcept;
 
-        /// @param small Whether the kit is consumed on contact.
-        /// @return Whether the patient benefited from the kit.
-        bool Treat(bool small) noexcept;
+        /// Commits a native treatment once, while its input and the server's balance still agree.
+        /// @tparam Spend Server-side operation which consumes the kit or commits a world pickup.
+        /// @param before Health supplied to BLACK.
+        /// @param after Result from the server's native kit handler, including its hooks.
+        /// @param spend Called only for an improvement within this player's health pool.
+        /// @return Whether both the payment and health change succeeded.
+        template <typename Spend>
+        bool ApplyTreatment(float before, float after, Spend spend)
+        {
+            if (!Injured() || before != current || !(after > before && after <= maximum) || !spend())
+                return false;
+            current = after;
+            return true;
+        }
 
         /// @return Whether a carried kit can benefit this living player.
         bool Injured() const noexcept

@@ -35,6 +35,56 @@ def drop_of(client, kind):
     return next((item for item in drops(client) if item["kind"] == kind), None)
 
 
+def approach_kit(host, client, point, variant=0):
+    """Approach one test pickup. Return predicates for its two pool entries, independent of other loot."""
+    def locate(observer):
+        return next((item for item in drops(observer) if not item["kind"] and item["variant"] == variant
+                     and math.dist(item["position"][:3], point) < .6), None)
+
+    def tracked(observer, kit):
+        return lambda: any(item["index"] == kit["index"] and item["spawn_frame"] == kit["spawn_frame"]
+                           for item in drops(observer))
+
+    assert not locate(host)
+    assert host.call("experiment", action="pickup", kind=0, variant=variant, position=point)["ok"]
+    source = host.wait(lambda: locate(host), "identify the server's kit", 5)
+    box = client.wait(lambda: locate(client), "receive the server's kit", 6)
+    client.move(box["position"][:3])
+    return tracked(host, source), tracked(client, box)
+
+
+def full_pouch(host, guest, limit):
+    """Losing the guest's local count cannot authorize another carried kit."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    slot = guest.probe("lobby")["slot"]
+    start = guest.probe()["position"][:3]
+    point = start.copy()
+    point[0] += 2
+
+    def balance():
+        return host.probe("balance", slot=slot)["packs"]
+
+    effects = host.probe("kit-effects")["calls"]
+    for count in range(balance() + 1, limit + 1):
+        available, offered = approach_kit(host, guest, point)
+        guest.wait(lambda: guest.probe()["health_packs"] == count and balance() == count,
+                   "credit the same pouch on both sides", 6)
+        guest.move(start)
+        host.wait(lambda: not available() and not offered(), "retire the collected kit", 4)
+    assert guest.probe("empty-pouch")["held"] == limit
+    available, offered = approach_kit(host, guest, point)
+    time.sleep(1)
+    print(f"After a local pouch reset the guest has {guest.probe()['health_packs']}, server has {balance()}/{limit}", flush=True)
+    assert balance() == limit and available() and offered()
+    assert host.probe("kit-effects")["calls"] == effects
+    guest.move(start)
+    before = host.probe()["health_packs"]
+    host.move(point)
+    host.wait(lambda: host.probe()["health_packs"] == before + 1, "collect the refused kit", 5)
+    assert host.probe("kit-effects")["calls"] == [*effects[:5], effects[5] + 1]
+    guest.wait(lambda: not offered() and not available(), "retire the host's pickup", 5)
+
+
 def landed(host, guest, kind):
     """Compare the host's physical result against the guest's rendered axes and contact point."""
     last = None
@@ -92,6 +142,7 @@ def throwing(host, guest, link):
     assert host.call("experiment", action="pickup", kind=0, variant=1, position=point)["ok"]
     guest.wait(lambda: drop_of(guest, 0), "receive the overlapping first aid", 6)
     full = guest.probe()["health"]
+    effects = host.probe("kit-effects")["calls"]
     guest.move(point)
     guest.wait(lambda: contents(guest).get("nearest") == drop_of(guest, 2)["index"],
                "offer the dropped weapon", 5)
@@ -123,7 +174,10 @@ def throwing(host, guest, link):
     guest.wait(lambda: len(collected(kit)) == len(collected(weapon)) == 1,
                "commit both pickups exactly once", 4)
     assert collected(kit).isdisjoint(pending)
-    assert guest.probe()["health"] > full * .35 and not contents(guest)["packs"]
+    expected = math.hypot(full * .65, full * .5)
+    guest.wait(lambda: abs(guest.probe()["health"] - expected) < .001, "credit native first aid once", 5)
+    assert not contents(guest)["packs"]
+    assert host.probe("kit-effects")["calls"] == effects
     assert link.filtered
     print("Full health left first aid free, Interact superseded an outstanding claim, both pickups committed once")
     assert link.dropped and link.duplicates
@@ -159,7 +213,8 @@ def throwing(host, guest, link):
     guest.wait(lambda: delayed <= tickets(cancel, kit), "cancel the downed player's claim", 6)
     host.wait(lambda: not drops(host), "release the kit to the survivor", 6)
     guest.wait(lambda: not drops(guest), "retire the survivor's pickup on the guest", 6)
-    assert host.probe()["health"] > wounded, (wounded, host.probe()["health"])
+    assert abs(host.probe()["health"] - math.hypot(wounded, full * .5)) < .001
+    assert host.probe("kit-effects")["calls"] == [effects[0] + 1, *effects[1:]]
     assert collected(kit).isdisjoint(delayed) and guest.probe()["state"] in (2, 3)
     print("Knockdown released first aid to the survivor despite a delayed grant")
 

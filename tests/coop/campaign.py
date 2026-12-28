@@ -14,7 +14,7 @@ from combat import body_contact, contact, crowded_focus, delayed_death, explosiv
 from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
-from inventory import busy_pool, enemy_loot, full_drops, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing
+from inventory import busy_pool, enemy_loot, full_drops, full_pouch, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, invitations, lobby, press, regroup, revision
 from party import Party
@@ -159,7 +159,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
-        "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
+        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
@@ -362,6 +362,9 @@ def main():
             elif args.scenario == "shared-pickups":
                 ready(host, guest)
                 shared_pickups(party, host, guest, ready)
+            elif args.scenario == "full-pouch":
+                ready(host, guest)
+                full_pouch(host, guest, 3)
             elif args.scenario == "inventory":
                 ready(host, guest)
                 inventory(party, host, guest, ready)

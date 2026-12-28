@@ -239,7 +239,7 @@ Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs i
 | `squad-story` | Finish Foundry with eight players. Vary the last player at each door. Verify all eight copies agree on the seven arrivals, clear the prompt after crossing and save. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
 | `continuation`, `retry-loss` | Choose Continue Mission after a three-player wipe. Withhold the retry message from a late joiner until the new attempt is playable. |
-| `regroup`, `focus` | Verify the landing heading, pause menu, health-pack key and remapped hold controls. Verify background play and the return of offline pause. |
+| `regroup`, `focus` | Verify the landing heading, pause menu, remapped hold controls and health-pack key. Confirm only the user of a kit hears the sound and sees the HUD prompts. Verify background play and the return of offline pause. |
 | `quit`, `abandon` | Leave play or the failure screen, reuse the room and let a guest leave independently. |
 | `results`, `wait` | Save in both orders, including a host starting the next mission before the guest finishes. |
 | `link` | Interrupt each direction separately. Verify input expiry, damage and health across reconnects, recover a downed player and deliver a missing completion message amid loss and duplication. |
@@ -280,6 +280,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. Withhold control datagrams during the first pickup and check the weapon changes hands once. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
+| `full-pouch` | Fill the guest’s pouch, clear only the guest’s count and try to take another kit. The server must leave it for the host. |
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
 | `slope-drop` | Drop a rifle through the Veblensk slope, collect its 60 rounds as a guest and check a second drop from three metres. |
@@ -323,7 +324,11 @@ Each guest has a dedicated character controller and collider on the server. The 
 
 Enemies use BLACK’s sight and hearing. The server offers visible humans to the soldier’s three target slots, including guests outside the original squad list. A player in a soldier body receives the same threat bonus as the host. When a second human is visible, an ordinary enemy keeps a small preference for its current target, equivalent to 1.5 metres of distance. Snipers keep their separate scoring table. If a soldier loses the target during a sidestep, the soldier finishes moving without trying to face the missing target.
 
-The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges each successful treatment against that player’s kits and marks a lethal hit before accepting another action. The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
+The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt and marks a lethal hit before accepting another action.
+
+For each guest, the server runs BLACK’s pickup and healing routines on a separate player record with that guest’s health and kit count. It checks pouch space before reserving a pickup and spends a carried kit only when healing succeeds. Only the player using the kit hears the sound and sees the HUD prompts.
+
+The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
 
 On Asylum and Gulag, the first player can trigger an ambush without sealing the route behind them. Co-op skips only the four script commands that place the two Asylum blockers and lower the two Gulag doors. Everyone must still reach the streaming boundary before the previous unit unloads.
 

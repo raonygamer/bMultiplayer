@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
+#include <multiplayer/campaign/Treatment.hpp>
+
 #include <foundry/Runner.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/game/CodeSearch.hpp>
@@ -27,8 +29,6 @@ namespace multiplayer::campaign
         constexpr foundry::game::CodeSite StoreKit = { { 0x001EA6D3 }, "FE C0 57 0F BE F8 88 81 E1 08 00 00" };
         /// @note Only the pickup iterator calls TakeHealthPack with the pickup in EDI.
         constexpr foundry::game::CodeSite KitReturn = { { 0x001EAE25 }, "84 C0 75 22 8B 8F 40 01 00 00" };
-        /// @note The false return from TakeHealthPack restores ESI without changing the pouch or playing a sound.
-        constexpr foundry::game::CodeSite RefuseKit = { { 0x001EA6C9 }, "32 C0 5E C3" };
         /// @note The collision iterator continues with AL set when the item was not collected.
         constexpr foundry::game::CodeSite Skip = { { 0x001EAF1D }, "5F 5E B0 01 5B 8B E5 5D C3" };
 
@@ -62,7 +62,7 @@ namespace multiplayer::campaign
 
     bool WorldItems::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array Sites = { Contact, FirstAid, StoreKit, KitReturn, RefuseKit, Skip };
+        constexpr std::array Sites = { Contact, FirstAid, StoreKit, KitReturn, Treatment::RefuseKit, Skip };
         if (!black::Inventory::BeginTake || !black::Inventory::Limits || !black::Inventory::AddAmmo || !PickupManager::DropWeapon ||
             !PickupManager::Remove || !PickupManager::Spawn || !PickupManager::Current ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", Sites))
@@ -89,7 +89,7 @@ namespace multiplayer::campaign
             const GPointer<const bjit::guest::Address> stack(cpu.GetRegister(bjit::guest::Register::ESP));
             const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
             if (Enabled() && stack[1] == KitReturn.Address && pickup && !Touch(*pickup, false))
-                cpu.ContinueAt(RefuseKit.Address);
+                cpu.ContinueAt(Treatment::RefuseKit.Address);
         });
         hooks.HookFunction(black::Inventory::BeginTake, [this](auto& original, GPointer<black::Inventory> inventory, std::uint32_t replace)
         {

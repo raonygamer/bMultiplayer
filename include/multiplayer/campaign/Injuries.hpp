@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Armory.hpp>
 #include <multiplayer/campaign/Health.hpp>
+#include <multiplayer/campaign/Treatment.hpp>
 
 #include <foundry/HookGroup.hpp>
 #include <foundry/black/Game.hpp>
@@ -32,6 +33,9 @@ namespace multiplayer::campaign
         /// @param slot Admitted guest asking for first aid.
         /// @return Whether this participant is alive and below full health.
         bool Injured(std::uint8_t slot) const noexcept;
+        /// @param slot Admitted guest reserving a carried kit.
+        /// @return Whether BLACK admits the kit into the server's pouch.
+        bool CanCarryKit(std::uint8_t slot);
         /// @param slot Recipient of an immediate-use kit committed by the pickup authority.
         /// @return Whether the pickup changed the player's health.
         bool FirstAid(std::uint8_t slot);
@@ -50,10 +54,15 @@ namespace multiplayer::campaign
             std::uint32_t Connection = 0; ///< Current route incarnation for private receipts.
         };
 
+        /// @param slot Current connection to the local server.
+        /// @return The participant on this connection, or null while changing seats.
+        const Patient* FindPatient(std::uint8_t slot) const noexcept;
+
         API& network;                                     ///< Current session.
         Armory& armory;                                   ///< Equipment consumed on treatment.
         Actors& actors;                                   ///< Player representations in the simulation.
         const Combat& combat;                             ///< Replay attribution.
+        Treatment treatment;                              ///< Runs the same player kit code used by the host.
         std::array<Patient, Member::Limit> patients = {}; ///< No entry for the server anchor.
         std::uint32_t server = 0;                         ///< Server identity at initialization.
         std::uint8_t load = 0;                            ///< Attempt discriminator.
