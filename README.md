@@ -62,7 +62,7 @@ Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can c
 
 A scripted attack keeps its reinforcements queued while soldiers in the same wave are fighting. If a player or another actor blocks an entrance for 2.5 seconds past the scheduled arrival, a bonus soldier can enter through a nearby cleared entrance from that same attack. The server checks for space again and keeps the soldier’s original equipment and orders. If no soldier from the wave is active and the entrance stays blocked for 20 seconds, the mission proceeds without that extra. Patrols wait up to five seconds.
 
-Press **I** or **Back + D-pad Up** to open the inventory during a mission. Select a weapon, ammo box, grenade, kit or detached suppressor and confirm to drop it. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
+Press **I** or **Back + D-pad Up** to open the inventory during a mission. Weapons show rounds loaded, magazine capacity and matching reserves. Suppressors name the weapon they fit. Select a stack to see how many units will drop and how many will stay. Confirm to drop the selected item. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 

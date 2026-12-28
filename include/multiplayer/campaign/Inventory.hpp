@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace black
@@ -43,13 +44,32 @@ namespace multiplayer::campaign
         int Variant(const black::PickupManager& manager) const noexcept;
     };
 
+    /// Snapshot of one stack or carried weapon. No pointer may survive the current frame.
+    struct MULTIPLAYER_API InventoryEntry
+    {
+        Item Held;                          ///< Current weapon or pool as shown on the inventory card.
+        std::optional<std::uint16_t> Offer; ///< Exact transferable quantity, including empty guns, or unavailable.
+        std::uint32_t Magazine = 0;         ///< Live magazine capacity for the equipped ruleset.
+        std::uint16_t Reserve = 0;          ///< Matching spare rounds across all slots.
+        bool Suppressed = false;            ///< The carried gun currently has the attachment fitted.
+
+        /// @param other Snapshot of the same card from a later frame.
+        /// @return Whether no redraw is required.
+        bool operator==(const InventoryEntry& other) const = default;
+    };
+
     /// Snapshot taken only while the backpack is visible or a drop is requested.
     struct MULTIPLAYER_API Inventory
     {
-        static constexpr unsigned WeaponCount = 17;                             ///< Standard weapon definitions.
-        static constexpr unsigned AmmoCount = 10;                               ///< Reserve pools including grenades.
-        std::array<Item, WeaponCount + AmmoCount + 1 + WeaponCount> Items = {}; ///< Weapons, packs, ammo and suppressors.
-        std::size_t Count = 0;                                                  ///< Occupied entries in presentation order.
+        static constexpr unsigned WeaponCount = 17;                                       ///< Standard weapon definitions.
+        static constexpr unsigned AmmoCount = 10;                                         ///< Reserve pools including grenades.
+        std::array<InventoryEntry, WeaponCount + AmmoCount + 1 + WeaponCount> Items = {}; ///< Weapons, packs, ammo and suppressors.
+        std::size_t Count = 0;                                                            ///< Occupied entries in presentation order.
+
+        /// @param previous Snapshot shown before the latest tick.
+        /// @param selection Focus in the previous snapshot.
+        /// @return The same item after reordering, or the closest occupied cell if it disappeared.
+        std::size_t Follow(const Inventory& previous, std::size_t selection) const noexcept;
 
         /// @param player Current live player.
         /// @return Equipment and supplies held by this player.

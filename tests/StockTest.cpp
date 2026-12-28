@@ -163,6 +163,32 @@ namespace
         RUNNER_CHECK(!held.Spend({ ItemKind::Ammo, 0, 0 }));
     }
 
+    /// Focus follows its item through a draw, partial transfer and removal, even on the third slot.
+    void Focus()
+    {
+        Inventory before;
+        before.Count = 6;
+        before.Items[0].Held = Rifle;
+        before.Items[1].Held = { ItemKind::Weapon, 14, 7 };
+        before.Items[2].Held = { ItemKind::Weapon, 10, 100 };
+        before.Items[3].Held = Round;
+        before.Items[4].Held = { ItemKind::Suppressor, 5, 1 };
+        before.Items[5].Held = { ItemKind::Suppressor, 14, 1 };
+        Inventory after = before;
+        std::swap(after.Items[0], after.Items[2]);
+        after.Items[2].Held.Amount = 0;
+        RUNNER_CHECK(after.Follow(before, 0) == 2);
+        RUNNER_CHECK(after.Follow(before, 2) == 0);
+        RUNNER_CHECK(after.Follow(before, 4) == 4);
+        after.Items[3] = after.Items[4];
+        after.Items[4] = after.Items[5];
+        after.Count = 5;
+        RUNNER_CHECK(after.Follow(before, 3) == 3 && after.Follow(before, 5) == 4);
+        RUNNER_CHECK(!after.Follow(before, before.Count));
+        RUNNER_CHECK(!Inventory{}.Follow(after, 2));
+    }
+
+    const Suite Selection(BRUNNER_TEST_NAME, "focus", Focus);         ///< Carried item selection.
     const Suite Dry(BRUNNER_TEST_NAME, "empty", Empty);               ///< No firing from reserves.
     const Suite Maximum(BRUNNER_TEST_NAME, "limits", Limits);         ///< No debt or overflow.
     const Suite Alternate(BRUNNER_TEST_NAME, "secondary", Secondary); ///< Independent launcher reserve.

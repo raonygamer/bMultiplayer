@@ -47,7 +47,7 @@ namespace multiplayer::campaign
         }
     }
 
-    std::optional<Item> Supplies::Select(black::Character& body, Item item)
+    std::optional<Item> Supplies::Select(const black::Character& body, Item item) noexcept
     {
         const auto manager = black::PickupManager::Current ? *black::PickupManager::Current : nullptr;
         if (!manager || !manager->Catalog)

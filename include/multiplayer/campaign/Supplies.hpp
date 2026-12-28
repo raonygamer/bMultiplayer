@@ -15,7 +15,7 @@ namespace multiplayer::campaign
         /// @param body Current local player.
         /// @param item Selection from a recent inventory snapshot.
         /// @return A fixed-size transferable stack, or no value if it cannot be dropped.
-        static std::optional<Item> Select(black::Character& body, Item item);
+        static std::optional<Item> Select(const black::Character& body, Item item) noexcept;
         /// @param player Current owner, after any pending animation finished.
         /// @param item Exact stack approved for the drop.
         /// @return Whether the stack was still present and has now been removed.
