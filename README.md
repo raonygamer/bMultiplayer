@@ -249,7 +249,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `busy-pool` | Fill the pool beside the players. Confirm that the host refuses both drops without debiting either player or replacing anything. |
 | `full-drops` | Fill every slot and drop both players’ weapons. Approach two groups of ammo boxes in turn to force six exchanges in the full pool. Admit a third player and recover both guns. Check mission objects and every displaced box. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
-| `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. |
+| `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. Withhold control datagrams during the first pickup and check the weapon changes hands once. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |

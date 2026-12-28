@@ -15,6 +15,7 @@ WORLD = packet_id("world")
 ITEM = packet_id("item")
 VALUE = packet_id("value")
 POPULATION = packet_id("population")
+CONTROLS = packet_id("controls")
 
 
 def observe(link, down, frame):

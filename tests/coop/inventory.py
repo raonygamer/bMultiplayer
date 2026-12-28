@@ -245,7 +245,24 @@ def seat_change(party, host, guest, link, ready):
     assert len(host.probe("balance", slot=2)["slots"]) == 1
     assert len(host.probe("balance", slot=1)["slots"]) == 2
     guest.wait(lambda: drop_of(guest, 2), "restore the released weapon", 8)
-    take(guest, weapon["position"])
+    guest.move(weapon["position"][:3])
+    time.sleep(.7)
+    # Keep the reliable pickup request flowing while the last control
+    # datagram expires. Movement must stop until a fresh sample arrives.
+    link.block = "controls"
+    try:
+        host.wait(lambda: host.probe("locomotion", slot=2)["age"] > 160, "expire the last control", 3)
+        assert not host.probe("locomotion", slot=2)["playing"]
+        assert not link.tickets(2, 2)
+        with guest.holding("f"):
+            guest.wait(lambda: link.tickets(2, 2), "deliver a claim without a control sample", 2)
+            time.sleep(.08)
+            assert drop_of(host, 2) and len(host.probe("balance", slot=2)["slots"]) == 1
+            link.block = None
+            time.sleep(.55)
+    finally:
+        link.block = None
+    assert len(link.tickets(2, 2)) == 1
     guest.wait(lambda: contents(guest)["slots"] == original and not drops(host) and not drops(other)
                and not drops(guest), "collect only once after seat reuse", 8)
     assert len(host.probe("balance", slot=2)["slots"]) == 2

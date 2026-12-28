@@ -8,7 +8,7 @@ import threading
 import time
 
 from party import room_sockets
-from stream import POPULATION, accept
+from stream import CONTROLS, POPULATION, accept
 
 
 class Link:
@@ -59,7 +59,8 @@ class Link:
                     _, target, data = heapq.heappop(pending)
                     down = target == self.guest
                     if self.block in ("both", "down" if down else "up") or (
-                            down and self.block == "npc" and data[8:16] == POPULATION):
+                            down and self.block == "npc" and data[8:16] == POPULATION) or (
+                            not down and self.block == "controls" and data[8:16] == CONTROLS):
                         self.filtered += 1
                         continue
                     self.socket.sendto(data, target)

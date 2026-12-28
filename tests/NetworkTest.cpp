@@ -1860,6 +1860,35 @@ namespace
         REQUIRE(server.TakeItem(1, input));
         REQUIRE(input.Ticket == 31 && !input.Key && input.Verb == ItemAction::Cancel);
         REQUIRE(!server.TakeItem(1, input));
+        // A reliable command may arrive one frame later than the last usable
+        // pad sample. Braking must not discard an otherwise live interaction.
+        for (const auto verb : { ItemAction::Recover, ItemAction::Take, ItemAction::Drop })
+        {
+            auto delayed = claim;
+            delayed.Verb = verb;
+            delayed.Ticket += 10 + static_cast<unsigned>(verb);
+            if (verb == ItemAction::Drop)
+                delayed.Key = 0;
+            REQUIRE(client.RequestItem(delayed));
+            advance(2);
+            now += 167;
+            Tick(*host, now, local);
+            REQUIRE(!server.GetControls(1));
+            REQUIRE(!server.TakeItem(1, input));
+            advance(3);
+            REQUIRE(server.GetControls(1));
+            REQUIRE(server.TakeItem(1, input) && input.Ticket == delayed.Ticket && input.Verb == verb);
+            REQUIRE(!server.TakeItem(1, input));
+        }
+        // A receipt releases an existing reservation even during a datagram gap.
+        REQUIRE(client.RequestItem({ .Ticket = 45, .Verb = ItemAction::Cancel }));
+        advance(2);
+        now += 167;
+        Tick(*host, now, local);
+        REQUIRE(!server.GetControls(1));
+        REQUIRE(server.TakeItem(1, input) && input.Verb == ItemAction::Cancel && input.Ticket == 45);
+        advance(3);
+
         REQUIRE(!client.CanPredictFire(0) && !server.CanPredictFire(0));
         Equipment issue;
         issue.Weapons = issue.Selected = 1;

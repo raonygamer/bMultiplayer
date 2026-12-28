@@ -42,11 +42,17 @@ namespace multiplayer::session
         while (queue.Count)
         {
             const auto& entry = queue.Entries[queue.First];
+            const auto& candidate = entry.Input;
+            const bool valid = now - entry.Time <= 500 && candidate.Attempt == attempt && (candidate.Receipt() || candidate.Placement == peer.Placement) &&
+                               candidate.Unit == peer.Pose.Unit && candidate.Unit == peers[0].Pose.Unit && !peer.Pose.Down && !peer.Pose.Joining;
+            // A reliable use or drop may arrive between two control datagrams.
+            // Keep its original expiry and recheck the body on every tick. A
+            // receipt settles an existing grant and needs no new movement.
+            if (valid && !candidate.Receipt() && !GetControls(slot))
+                return false;
             queue.First = (queue.First + 1) % queue.Entries.size();
             --queue.Count;
-            const auto& candidate = entry.Input;
-            if (now - entry.Time > 500 || candidate.Attempt != attempt || (!candidate.Receipt() && candidate.Placement != peer.Placement) ||
-                candidate.Unit != peer.Pose.Unit || candidate.Unit != peers[0].Pose.Unit || peer.Pose.Down || peer.Pose.Joining)
+            if (!valid)
                 continue;
             input = candidate;
             return true;
