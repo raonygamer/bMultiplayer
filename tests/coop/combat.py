@@ -502,8 +502,24 @@ def contact(host, guest):
                 and 36 <= foe["type"] <= 42 and foe["firing"] != "holding fire"]
 
     slots = host.wait(engaged, "choose the guest without a forced target", 15)
-    guest.wait(lambda: guest.probe()["health"] < before["health"], "take live fire", 12)
-    guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall to the patrol", 45)
+    # A patrol can see the guest over the railing while its rounds hit a post.
+    # Step out of cover with normal controls if a full burst fails to connect.
+    health, last_hit = before["health"], time.monotonic()
+
+    def under_fire():
+        nonlocal health, last_hit
+        player = guest.probe()
+        if player["health"] < health:
+            health, last_hit = player["health"], time.monotonic()
+        elif player["control"] and time.monotonic() - last_hit >= 4:
+            x, _, z = player["position"][:3]
+            guest.look(math.atan2(a[0] - x, a[2] - z))
+            guest.key("d", .3)
+            last_hit = time.monotonic()
+        return player
+
+    guest.wait(lambda: under_fire()["health"] < before["health"], "take live fire", 12)
+    guest.wait(lambda: under_fire()["state"] in (2, 3), "fall to the patrol", 45)
     guest.logged("multiplayer: downed by server fire", 2)
     assert host.probe()["control"]
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]

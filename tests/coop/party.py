@@ -192,6 +192,7 @@ class Client:
             "display": {"display_mode": "borderless", "vsync": False, "hdr_output": False,
                         "fps_cap": 30 if host else self.party.guest_fps, "color_depth": 8, "width": 800, "height": 600, "render_percent": 35},
             "interface": {"fps_counter": False, "pause_unfocused": True},
+            "runner_updates": {"automatic": False},
         }
         if bindings:
             config["input_bmultiplayer"] = bindings
