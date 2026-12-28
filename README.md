@@ -232,6 +232,8 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
 | `split-focus` | Keep the host and guest visible in the street, swap distances four times and check which target the soldier fires at. |
+| `equal-range` | Give each player the distance advantage, then place them on the same arc. Measure the current target bonus after subtracting the distance term at a real shot. |
+| `recycled-focus` | Disconnect the patrol’s target under fire. Reuse the seat, then down its new occupant and verify the same shooter retargets after both losses. |
 | `crowded-focus`, `squad-focus` | Fill the soldier's three target slots with visible players. Bring the fourth or eighth player closer and check that the soldier admits the newcomer and fires. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
