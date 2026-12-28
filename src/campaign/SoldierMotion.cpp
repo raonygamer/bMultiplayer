@@ -140,11 +140,7 @@ namespace multiplayer::campaign
         }
         // Remove the view model's resting bore offset about the trigger palm.
         // The AI already supplies an absolute aim direction.
-        const auto& base = rest.Gun;
-        Joint zero{ { base.Right[0], base.Up[0], base.Forward[0] }, { base.Right[1], base.Up[1], base.Forward[1] }, { base.Right[2], base.Up[2], base.Forward[2] } };
-        const auto pivot = zero.Rotate(base.Position);
-        for (unsigned i = 0; i < 3; ++i)
-            zero.Position[i] = base.Position[i] - pivot[i];
+        const auto zero = rest.Gun.Straighten();
         pose.Gun = zero.Transform(frame.Gun);
         pose.Support = zero.Transform(frame.Support);
         return pose;

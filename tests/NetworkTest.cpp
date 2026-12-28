@@ -271,6 +271,27 @@ namespace
         REQUIRE(frame.Speed == 0.f);
     }
 
+    /// Reordered, duplicate and batched arm packets must not yank the wrist forward.
+    void TestArmContinuity()
+    {
+        Player player{};
+        player.Weapon = 5;
+        campaign::ArmPose pose;
+        campaign::ArmSample sample;
+        campaign::ArmTrack track;
+        REQUIRE(sample.Encode(player, pose, 120) && track.Push(player, sample, 10));
+        pose.Gun.Position[0] = .16f;
+        REQUIRE(sample.Encode(player, pose, 152) && track.Push(player, sample, 42));
+        REQUIRE(!track.Push(player, sample, 43));
+        REQUIRE(sample.Encode(player, pose, 148) && !track.Push(player, sample, 44));
+        REQUIRE(sample.Encode(player, pose, 184) && track.Push(player, sample, 50));
+        REQUIRE(track.Read(50, pose) && std::abs(pose.Gun.Position[0] - .04f) < .001f);
+        REQUIRE(track.Read(82, pose) && std::abs(pose.Gun.Position[0] - .16f) < .001f);
+        REQUIRE(!track.Read(251, pose));
+        REQUIRE(sample.Encode(player, pose, 1) && track.Push(player, sample, 252));
+        REQUIRE(track.Read(252, pose) && std::abs(pose.Gun.Position[0] - .16f) < .001f);
+    }
+
     /// Exercise packet rejection, wrapping timestamps and expiry of the interpolated arms.
     void TestArmPose()
     {
@@ -2394,6 +2415,7 @@ static int Run()
     TestLoadouts();
     TestPlayerTrack();
     TestArmPose();
+    TestArmContinuity();
     TestFootwork();
     TestGrip();
     TestRescue();

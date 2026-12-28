@@ -8,7 +8,7 @@ import threading
 import time
 
 from party import room_sockets
-from stream import CONTROLS, POPULATION, accept
+from stream import ARMS, CONTROLS, POPULATION, accept
 
 
 class Link:
@@ -60,7 +60,8 @@ class Link:
                     down = target == self.guest
                     if self.block in ("both", "down" if down else "up") or (
                             down and self.block == "npc" and data[8:16] == POPULATION) or (
-                            not down and self.block == "controls" and data[8:16] == CONTROLS):
+                            not down and self.block == "controls" and data[8:16] == CONTROLS) or (
+                            not down and self.block == "arms" and data[8:16] == ARMS):
                         self.filtered += 1
                         continue
                     self.socket.sendto(data, target)

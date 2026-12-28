@@ -27,6 +27,9 @@ namespace multiplayer::campaign
         /// @return Child in parent space.
         Joint Transform(const Joint& child) const noexcept;
 
+        /// @return Rotation removing the view model's resting tilt about its trigger wrist.
+        Joint Straighten() const noexcept;
+
         /// @param yaw Heading in degrees, positive toward world X.
         /// @param pitch Elevation in degrees.
         /// @return Upright view looking along the indicated axis.

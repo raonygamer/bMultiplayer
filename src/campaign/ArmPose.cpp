@@ -139,6 +139,13 @@ namespace multiplayer::campaign
         return { Dot(Right, direction), Dot(Up, direction), Dot(Forward, direction) };
     }
 
+    Joint Joint::Straighten() const noexcept
+    {
+        Joint result{ { Right[0], Up[0], Forward[0] }, { Right[1], Up[1], Forward[1] }, { Right[2], Up[2], Forward[2] } };
+        result.Position = Add(Position, result.Rotate(Position), -1.f);
+        return result;
+    }
+
     Joint Joint::Transform(const Joint& child) const noexcept
     {
         return { Rotate(child.Right), Rotate(child.Up), Rotate(child.Forward), Add(Position, Rotate(child.Position)) };
@@ -197,9 +204,14 @@ namespace multiplayer::campaign
         if (!sample.Decode(player, next))
             return false;
         const auto step = static_cast<std::uint16_t>(sample.Time - sent);
-        duration = 0;
-        if (weapon == sample.Weapon && load == sample.Load && unit == sample.Unit && now - received < 150 && step && step < 150)
-            duration = std::clamp<std::uint16_t>(step, 8, 60);
+        const bool tracking = weapon == sample.Weapon && load == sample.Load && unit == sample.Unit && now - received <= 200;
+        if (tracking && (!step || step >= 0x8000))
+            return false;
+        // Packets may bunch up. Start from the displayed pose, rather than
+        // jumping to the previous target while it is still being approached.
+        ArmPose displayed;
+        const bool blend = tracking && step < 150 && Read(now, displayed);
+        duration = blend ? std::clamp<std::uint16_t>(step, 8, 60) : 0;
         // The animation has already moved the wrists. Fade the additional
         // shoulder lift and grip constraints over the same transition.
         if (duration)
@@ -212,7 +224,7 @@ namespace multiplayer::campaign
             next.Raised = follow(current.Raised, next.Raised, 155.f);
             next.Released = follow(current.Released, next.Released, 140.f);
         }
-        previous = duration ? current : next;
+        previous = blend ? displayed : next;
         current = next;
         weapon = sample.Weapon;
         load = sample.Load;

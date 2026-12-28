@@ -914,6 +914,49 @@ def paused_shots(host, guest):
         print(f"Host lock held, resume restored live fire, prior menu {nested}", flush=True)
 
 
+def grip_loss(host, guest, link):
+    """Drop only the live arms and leave authoritative actions and positions intact."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    bearing = math.atan2(gx - hx, gz - hz)
+    host.look(bearing, -.18)
+    guest.look(math.remainder(bearing + math.pi * .5, math.tau))
+    equip(guest, "BG1_AK1", 18)
+
+    def partner():
+        return next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1)
+
+    host.wait(lambda: partner().get("drawn") == "BG1_AK1" and partner()["posed"], "arm partner", 10)
+    guest.wait(lambda: not guest.call("mission")["player"].get("switching", True), "finish equip", 8)
+    before = partner()
+    link.block = "arms"
+    try:
+        time.sleep(.4)
+        ready = partner()
+        assert ready["posed"] and link.filtered
+        with guest.holding("Mouse1"):
+            guest.wait(lambda: guest.probe()["animation"] == 11, "fire with arm loss", 4)
+            time.sleep(.3)
+            shot = partner()
+            assert shot["posed"] and shot["requests"] == before["requests"]
+        guest.wait(lambda: guest.probe()["animation"] == 0, "release the trigger", 4)
+        time.sleep(.35)
+        guest.key("r")
+        guest.wait(lambda: guest.probe()["animation"] == 10, "reload with arm loss", 5)
+        time.sleep(.28)
+        load = partner()
+        assert load["posed"] and load["requests"] == before["requests"]
+    finally:
+        link.block = None
+    host.wait(lambda: partner()["posed"] and "magazine" in partner(), "resume the live reload", 4)
+    guest.wait(lambda: guest.probe()["animation"] == 0, "finish reloading", 8)
+    with guest.holding("Mouse3"):
+        guest.wait(lambda: guest.probe("weapon_pose")["aiming"], "aim after packet loss", 4)
+        host.wait(lambda: partner()["socket"][3][1] > ready["socket"][3][1] + .055, "raise stock", 4)
+    print("The partner kept the weapon through arm loss, resumed reload and aimed", flush=True)
+
+
 def gestures(host, guest):
     """Check what reaches BLACK's weapon rig, including return to idle and visual-only replay."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
@@ -1086,11 +1129,10 @@ def loadouts(host, guest):
             first = guest.probe("weapon_pose")
             if not first.get("world") or first["action"]:
                 return False
-            # Both skeletons must be attached to the same barrel axes. The
-            # remote hand can lag a sample of the local breathing movement.
-            for axis in (1, 2):
-                if math.dist(first["world"][axis][:3], draw["socket"][axis][:3]) > .055:
-                    return False
+            # The near-camera model points inward. The world weapon must aim
+            # along the actual camera even for the angled scope on the WA2000.
+            if math.dist(draw["basis"][2], draw["socket"][2][:3]) > .055:
+                return False
             bones = draw["joints"]
             for shoulder in (8, 12):
                 arm = [bones[joint][3][:3] for joint in range(shoulder, shoulder + 3)]

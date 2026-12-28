@@ -29,15 +29,10 @@ namespace multiplayer::campaign
             if (action == state.Action)
                 return 0;
             state.Action = static_cast<std::uint8_t>(action);
-            ArmPose hands;
-            if ((action == Player::Firing || action == Player::Reloading) && state.Arms.Read(lastUpdate, hands))
-                return 0;
+            // A missing datagram must never start the AI's shake or
+            // reload clip. The partner pose owns both actions throughout.
             switch (action)
             {
-            case Player::Firing:
-                return black::AnimationRequest::Fire;
-            case Player::Reloading:
-                return black::AnimationRequest::Reload;
             case Player::Throwing:
                 return black::AnimationRequest::Throw;
             case Player::Striking:

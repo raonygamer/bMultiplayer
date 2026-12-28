@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/SoldierMotion.hpp>
 #include <multiplayer/campaign/WeaponClips.hpp>
+#include <multiplayer/campaign/WeaponHold.hpp>
 #include <runner/tests/Suite.hpp>
 
 #include <foundry/black/FirstPersonFile.hpp>
@@ -227,6 +228,37 @@ namespace
         REQUIRE(!pose.Action && phase == 12.f);
     }
 
+    /// The view weapon's skew and depth must not move the world stock or support palm.
+    void Contacts()
+    {
+        ClipPose rest;
+        rest.Gun = Joint::View(47, -19);
+        rest.Gun.Position = { -.185f, -.169f, .196f };
+        const auto aligned = rest.Gun.Straighten().Transform(rest.Gun);
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            REQUIRE(std::abs(aligned.Position[i] - rest.Gun.Position[i]) < .0001f);
+            REQUIRE(std::abs(aligned.Forward[i] - Joint{}.Forward[i]) < .0001f);
+        }
+        ArmPose pose{ aligned, rest.Gun.Straighten().Transform(rest.Support), true };
+        pose.Raised = 1.f;
+        for (auto key : { "BG1_GK1", "BG1_M16", "BG1_AK1", "BG1_MP1", "BG1_P90", "BG1_SNR", "BG1_RM1", "BG1_SHG" })
+        {
+            const auto hold = WeaponHold::For(*black::ResourceKey::Encode(key));
+            auto trigger = hold.Place(pose, rest);
+            const auto palm = hold.Grip(trigger, pose, rest);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                REQUIRE(std::abs(trigger.Position[i] - hold.Sight[i] - WeaponHold::Trigger[i]) < .0001f);
+                REQUIRE(std::abs(palm.Position[i] - hold.Sight[i] - hold.Wrist[i]) < .0001f);
+            }
+        }
+        const auto pump = WeaponHold::For(*black::ResourceKey::Encode("BG1_RM1"));
+        pose.Gun = {};
+        pose.Support.Position[2] = -.09f;
+        REQUIRE(std::abs(pump.Grip({}, pose, {}).Position[2] - pump.Wrist[2] + WeaponHold::Trigger[2] + .09f) < .0001f);
+    }
+
     /// Malformed input must not leak a partial rig into the renderer.
     void Bundles()
     {
@@ -255,6 +287,7 @@ static int Run()
     Channels();
     Bundles();
     Playback();
+    Contacts();
     return 0;
 }
 

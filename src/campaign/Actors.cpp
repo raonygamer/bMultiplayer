@@ -16,6 +16,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace multiplayer::campaign
 {
@@ -215,6 +216,17 @@ namespace multiplayer::campaign
         {
             if (!active || !rig || !request)
                 return original(rig, request);
+            if ((request->Kind == black::AnimationRequest::Fire || request->Kind == black::AnimationRequest::Reload) && rig->Owner)
+            {
+                const auto slot = PartnerSlot(rig->Owner->Object.Key);
+                if (slot < partners.size() && partners[slot].Body == rig->Owner && rig->Owner->Rig == rig && partners[slot].Model)
+                {
+                    const auto saved = std::exchange(*request, black::AnimationRequest{});
+                    original(rig, request);
+                    *request = saved;
+                    return;
+                }
+            }
             if (request->Kind == black::AnimationRequest::Hit && network.GetRoom().Mode == Role::Host)
                 Record(*rig, *request);
             if (request->Kind == black::AnimationRequest::Reload && rig->Owner && rig->Owner->Type != Character::Player)
@@ -474,6 +486,8 @@ namespace multiplayer::campaign
             body->PreviousPosition = body->Position;
             state.Placement = network.GetPlacement(slot);
             state.Movement = {};
+            state.Reach = {};
+            state.Arms = {};
         }
         state.Participant = participant;
         if (host)

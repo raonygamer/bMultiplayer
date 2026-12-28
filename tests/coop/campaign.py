@@ -10,7 +10,7 @@ import time
 from career import career
 from chat import chat, chat_operator, chat_room, protected_chat
 from collection import collection, missed_intel
-from combat import body_contact, contact, crowded_focus, delayed_death, explosives, firefight, gestures, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
+from combat import body_contact, contact, crowded_focus, delayed_death, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
 from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
@@ -159,7 +159,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
-        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
+        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
@@ -308,14 +308,14 @@ def main():
                 level = 0
             elif args.scenario == "partner-crossings":
                 level = 5
-            elif args.scenario in ("grenades", "gestures"):
+            elif args.scenario in ("grenades", "gestures", "grip-loss"):
                 level = 4
             elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
+            if args.scenario in ("link", "silence", "grip-loss", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -324,6 +324,8 @@ def main():
                     ready(host, guest)
                     if args.scenario == "link":
                         reconnect(host, guest, link)
+                    elif args.scenario == "grip-loss":
+                        grip_loss(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
                     elif args.scenario == "busy-pool":

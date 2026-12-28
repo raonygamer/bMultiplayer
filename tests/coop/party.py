@@ -444,8 +444,9 @@ class Client:
             pressed = []
             try:
                 for part in names:
-                    event = xtest.XTestFakeButtonEvent if part == "Mouse1" else xtest.XTestFakeKeyEvent
-                    code = 1 if part == "Mouse1" else lib.XKeysymToKeycode(d, lib.XStringToKeysym(part.encode()))
+                    button = {"Mouse1": 1, "Mouse3": 3}.get(part)
+                    event = xtest.XTestFakeButtonEvent if button else xtest.XTestFakeKeyEvent
+                    code = button or lib.XKeysymToKeycode(d, lib.XStringToKeysym(part.encode()))
                     if not code:
                         raise ValueError(part)
                     event(d, code, 1, 0)
