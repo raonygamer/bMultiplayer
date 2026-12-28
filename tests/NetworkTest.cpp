@@ -53,6 +53,47 @@ namespace
 
 #define REQUIRE(test) Check((test), __LINE__)
 
+    /// Slot pressure must not silently shorten a scripted fight or block an unrelated wave.
+    void TestWavePressure()
+    {
+        campaign::WaveSchedule waves;
+        const auto scale = ServerRules::PopulationLimit;
+        auto* active = waves.Begin({ 1, 1 }, 1, 10.f, 0.f, scale, true);
+        auto* waiting = waves.Begin({ 2, 1 }, 1, 10.f, 0.f, scale, true);
+        auto* delayed = waves.Begin({ 3, 1 }, 1, 10.f, 15.f, scale, true);
+        auto* patrol = waves.Begin({ 4, 1 }, 1, 10.f, 0.f, scale, false);
+        auto* other = waves.Begin({ 5, 1 }, 2, 10.f, 0.f, scale, true);
+        REQUIRE(active && waiting && delayed && patrol && other);
+        active->Soldier = { 6, 1 };
+        waves.Advance(10.f);
+        for (unsigned tick = 11; tick <= 46; ++tick)
+        {
+            const auto now = static_cast<float>(tick);
+            for (auto* point : { waiting, delayed, patrol, other })
+                if (waves.Due(*point, now))
+                    waves.Retry(*point, now);
+            REQUIRE(waves.Due(*waiting, now));
+            REQUIRE(waves.Due(*delayed, now) == (tick >= 25));
+            if (tick <= 15)
+                REQUIRE(patrol->Cleared == (tick == 15));
+            if (tick <= 30)
+                REQUIRE(other->Cleared == (tick == 30));
+            waves.Advance(now);
+        }
+        active->Cleared = true;
+        waiting->Soldier = { 7, 1 };
+        waves.Advance(47.f);
+        waiting->Cleared = true;
+        waves.Advance(48.f);
+        waves.Retry(*delayed, 66.f);
+        REQUIRE(!delayed->Cleared);
+        waves.Retry(*delayed, 67.f);
+        REQUIRE(delayed->Cleared);
+        waves.Advance(67.f);
+        REQUIRE(!waves.Due(*active, 69.f) && waves.Due(*active, 69.5f));
+        REQUIRE(!waves.Due(*delayed, 84.f) && waves.Due(*delayed, 84.5f));
+    }
+
     /// Staggered arrivals share a wave, even when the opening group has already died.
     void TestWaves()
     {
@@ -2241,6 +2282,7 @@ static int Run()
     REQUIRE(!shots.Drive(1, false, rounds) && rounds == 60);
     TestCadence();
     TestWaves();
+    TestWavePressure();
     TestEntry();
     TestMarkers();
     TestLoadouts();

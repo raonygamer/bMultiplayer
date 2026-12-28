@@ -30,7 +30,7 @@ Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can c
 
 **FRIENDLY FIRE** starts off. Turning it on permits shots, melee and explosives between players. Campaign allies keep their existing protection. **ENEMY DAMAGE** scales attacks on players. **ENEMY HEALTH** applies when a soldier spawns. Both range from 0.25× to 4×.
 
-**ENEMY WAVES** ranges from 0.25× to 3×. At 2×, clear an extra wave, then face the original attack after a 2.5 second break. At 3× there are two extra waves. The host preserves the timing between arrivals. Only the original attack fires the mission's death triggers. Fractional settings apply across whole waves. Reducing the multiplier never skips a scripted objective. Unlimited spawns stay under campaign control. A blocked point or full AI pool can limit extra arrivals. Use the same build on every machine.
+**ENEMY WAVES** ranges from 0.25× to 3×. At 2×, clear an extra wave, then face the original attack after a 2.5 second break. At 3× there are two extra waves. The host preserves the timing between arrivals. Only the original attack fires the mission's death triggers. Fractional settings apply across whole waves. Reducing the multiplier never skips a scripted objective. Unlimited spawns stay under campaign control. Required reinforcements wait for a free controller while their wave is fighting. If none of that wave’s soldiers are active, a blocked point times out after 20 seconds. Patrols wait up to five seconds. Use the same build on every machine.
 
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Select a weapon, ammo box, grenade, kit or detached suppressor and confirm to drop it. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
@@ -165,7 +165,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `campaign` | Create a LAN room through MULTIPLAYER and finish all eight missions on Easy without restarting either copy. Use a profile with all missions open and allow about ten minutes. |
 | `campaign-link` | Host on a custom port. Route the guest through loopback with 9% packet loss, duplicates, reordering and 12–79 ms of one-way delay for all eight missions and saves. |
 | `story` | Finish one mission. Treneska runs its three defence waves. Spetriniv starts the final objective in the adjoining unit and goes through the ending movie and credits. |
-| `waves` | Defend Treneska with 2× waves and 0.25× incoming damage. Match all 40 live attackers by identity, interrupt a soldier’s target selection during movement and check guest kill credit against deaths on the server. |
+| `waves` | Defend Treneska with 2× waves and 0.25× incoming damage. Keep the last wave at capacity for 22 simulation seconds, match all 40 live attackers by identity, interrupt a soldier’s target selection during movement and check guest kill credit against deaths on the server. |
 | `travel` | Cross the native streaming doors with alternating leaders. Check both resident units at the finale. |
 | `street`, `finish` | Let the guest or host reach Veblensk’s exit through nine areas while the other stays at spawn. Check for duplicate credit during the fade. |
 | `black-ops` | Split all eight Veblensk secondary objectives and finish on Black Ops. |

@@ -209,6 +209,18 @@ def rescue_defender(host, guest):
     print("Host revived the fallen guest during the Treneska defence", flush=True)
 
 
+def hold_attack(host):
+    """Hold deployed soldiers past the old 20-second timeout without stopping the mission clock."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    try:
+        start = host.probe()["world_time"]
+        host.wait(lambda: host.probe()["world_time"] >= start + 22, "keep the final attack engaged", 38)
+        assert not host.probe("actors")["free"]
+        print("All mission controllers still in use after 22 simulation seconds", flush=True)
+    finally:
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+
+
 def defend(host, guest):
     """Defend the Treneska position through native spawn, damage and death callbacks."""
     initial = guest.probe()["kills"]
@@ -229,6 +241,7 @@ def defend(host, guest):
     seat = guest.probe("lobby")["slot"]
     seen = {key: set() for key in attackers}
     attempts = {}
+    held = False
     deadline = time.monotonic() + 90 * passes
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
@@ -236,6 +249,15 @@ def defend(host, guest):
                       if a.get("source", k) in attackers}
             raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills, HP and attempts {living}")
         roster = enemies(host)
+        # The final nine placements compete for fewer free controllers. Keep
+        # the front line alive long enough to exercise the waiting arrivals.
+        if passes > 1 and not held and any(a.get("source") == 0x72AE332601C7D1C1 for a in roster.values()):
+            if not host.probe("actors")["free"]:
+                before = time.monotonic()
+                hold_attack(host)
+                deadline += time.monotonic() - before
+                held = True
+                continue
         peers = enemies(guest)
         target = None
         for key, actor in roster.items():
@@ -286,6 +308,7 @@ def defend(host, guest):
     kills = guest.probe()["kills"] - initial
     assert kills == len(victims), (kills, list(map(hex, victims)))
     if passes > 1:
+        assert held, "the last wave did not fill the controller pool"
         # A native soldier can kill a new arrival between two swings.
         # Require the same live identities on both copies, even for those
         # short-lived actors, without assuming simultaneous debugger polls.

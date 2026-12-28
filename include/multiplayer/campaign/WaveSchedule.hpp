@@ -90,6 +90,7 @@ namespace multiplayer::campaign
             unsigned Passes;         ///< Remaining passes including the original.
             unsigned Members;        ///< Number of reserved spawns.
             bool Required;           ///< Do not skip script-linked cohorts.
+            float LastActive = -1.f; ///< Last tick with a deployed member of this pass.
         };
 
         static constexpr auto Limit = 4 * protocol::NPCCount; ///< Room for delayed spawns and both resident units.

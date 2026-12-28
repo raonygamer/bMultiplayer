@@ -78,7 +78,11 @@ namespace multiplayer::campaign
     {
         const auto& wave = waves[entry.Batch];
         const float budget = wave.Required ? 20.f : 5.f;
-        if (now >= wave.Start + entry.Delay + budget)
+        // Soldiers already fighting can occupy every mission controller.
+        // Count a stall only once their own attack stops making progress.
+        const auto due = wave.Start + entry.Delay;
+        const auto since = wave.Required ? std::max(due, wave.LastActive) : due;
+        if (now >= since + budget)
             entry.Cleared = true;
     }
 
@@ -98,12 +102,15 @@ namespace multiplayer::campaign
         for (const auto& entry : entries)
             if (entry.Cleared)
                 ++cleared[entry.Batch];
+            else if (entry.Soldier != Identity{})
+                waves[entry.Batch].LastActive = now;
         for (std::size_t i = 0; i < waves.size(); ++i)
         {
             auto& wave = waves[i];
             if (!wave.Members || wave.Passes <= 1 || cleared[i] != wave.Members)
                 continue;
             wave.Start = now + Intermission;
+            wave.LastActive = -1.f;
             --wave.Passes;
             for (auto& entry : entries)
                 if (entry.Source != Identity{} && entry.Batch == i)
