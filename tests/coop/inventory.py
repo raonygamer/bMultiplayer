@@ -393,12 +393,21 @@ def full_drops(party, host, guest, ready):
                 and matching_drops(host, *others))
 
     protected = scripts()
+    # Two landings on opposite sides of the Foundry stairs. A player on
+    # either landing can bring the two boxes into range without taking them.
+    stairs = ([start[0] - 16, 14.1, start[2] + 8], [start[0] - 12, 15.73, start[2] - 12])
+    pairs = [set(), set()]
     for i in range(original["capacity"] - original["occupied"]):
-        point = [start[0] - 15 - .40 * (i % 8), start[1] + .2, start[2] + 12 + .40 * (i // 8)]
+        if i < 4:
+            x, y, z = stairs[i // 2]
+            point = [x - 2.6 - .15 * (i % 2), y + .1, z]
+            pairs[i // 2].add(tuple(round(v, 2) for v in point))
+        else:
+            point = [start[0] - 4 - .38 * (i % 8), start[1], start[2] - 3 - .38 * (i // 8)]
         assert host.call("experiment", action="pickup", kind=1, variant=3, position=point)["ok"]
     guest.wait(lambda: full(guest), "fill all native slots on both sides", 10)
     supplies = boxes()
-    assert len(supplies) >= 2 and protected
+    assert all(pair.issubset(supplies) for pair in pairs) and protected
     carried = {c: contents(c)["slots"] for c in (host, guest)}
     for client in (guest, host):
         client.look(-math.pi * .5, 0)
@@ -410,6 +419,18 @@ def full_drops(party, host, guest, ready):
         assert scripts() == protected and len(boxes()) == len(supplies) - count
         assert all(i["rounds"] == original["slots"][0][1] for i in weapons())
         print(f"{client.name} dropped in a full pool without changing any of {len(protected)} mission items", flush=True)
+
+    # Keep both weapons on the ground. Every arrival must make room for
+    # the nearby pair by displacing the distant pair, without a free slot.
+    assert set(supplies) - set(boxes()) == pairs[0]
+    for visit in range(6):
+        guest.move(stairs[visit % 2])
+        parked = pairs[1 - visit % 2]
+        guest.wait(lambda: set(supplies) - set(boxes()) == parked and full(guest),
+                   "swap the two boxes near the guest for the two distant ones", 6)
+        assert scripts() == protected and len(weapons()) == 2
+    print("Six visits restored two nearby boxes each with all 64 slots occupied", flush=True)
+    guest.move(start)
 
     late = party.add("Late")
     late.join()

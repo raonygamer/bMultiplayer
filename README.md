@@ -240,7 +240,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `shared-pickups` | Collect mission and loose packs after the host has taken them, join late and verify a donation has one recipient. |
 | `inventory` | Exchange a partial ammo stack and a gun, race for a mission kit and let a late joiner pick up that kit after a drop. |
 | `busy-pool` | Fill the pool beside the players. Confirm that the host refuses both drops without debiting either player or replacing anything. |
-| `full-drops` | Fill every slot, drop both players’ weapons, admit a third player and recover both guns. Check mission objects and every displaced ammo box. |
+| `full-drops` | Fill every slot and drop both players’ weapons. Approach two groups of ammo boxes in turn to force six exchanges in the full pool. Admit a third player and recover both guns. Check mission objects and every displaced box. |
 | `retained` | Drop a gun at a streaming door, cross, join late and recover the original magazine. |
 | `seat-change` | Break a wounded guest’s connection and fill the vacant seat. Confirm the original guest recovers position, health and equipment on another seat. |
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
