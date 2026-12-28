@@ -303,12 +303,18 @@ namespace multiplayer::tests
             {
                 result["capacity"] = manager->Occupied.size();
                 result["occupied"] = manager->Occupied.size() - std::ranges::count(manager->Occupied, 0);
+                unsigned dormant = 0;
                 const bool motion = request.Arguments.value("motion", false);
                 for (std::size_t i = 0; i < manager->Items.size(); ++i)
                 {
                     const auto& item = manager->Items[i];
                     if (!item.Active || item.Removing)
+                    {
+                        // USA 0x1BED90 retains the slot of a script pickup with bit 3 set.
+                        if (manager->Occupied[i] && !item.Active && !item.Removing && (item.Flags & 8))
+                            ++dormant;
                         continue;
+                    }
                     if (manager->Nearest.Get() == &item)
                         result["nearest"] = i;
                     result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
@@ -321,6 +327,7 @@ namespace multiplayer::tests
                     if (rigid && rigid->World)
                         result["items"].back()["motion"] = { { "step", rigid->World->Step }, { "linear", rigid->Linear }, { "angular", rigid->Angular }, { "rest", rigid->RestCount }, { "limit", rigid->World->RestSteps } };
                 }
+                result["dormant"] = dormant;
             }
             return result;
         }

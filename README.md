@@ -242,6 +242,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `readmission` | Time out with a dropped weapon on the ground and recover a single copy on reconnect. |
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
+| `protected-drop` | Leave the mission pistol at spawn, fill the pool with one inactive script slot, then recover the original magazine after a distant kill and late join. |
 | `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |

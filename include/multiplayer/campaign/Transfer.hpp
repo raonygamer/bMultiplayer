@@ -6,6 +6,7 @@
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Inventory.hpp>
 
+#include <deque>
 #include <optional>
 
 namespace multiplayer::campaign
@@ -84,6 +85,10 @@ namespace multiplayer::campaign
         {
             return (Action == Exchange::Claim || Action == Exchange::Grant) && Item.Kind != ItemKind::Weapon;
         }
+
+        /// @param pending Ordered item messages that have yet to reach this peer.
+        /// @return Whether this pose replaced an earlier pose for the same placement.
+        bool Coalesce(std::deque<Transfer>& pending) const noexcept;
 
         /// @param source Assigned route within the current room.
         /// @return Whether the sender owns this step of the transaction.

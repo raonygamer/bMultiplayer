@@ -156,7 +156,7 @@ def main():
     scenarios = (
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
@@ -275,7 +275,7 @@ def main():
                 scenery(party, host, args.scenario == "compound")
                 return
             level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "split-focus", "crowded-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
+            if args.scenario in ("street", "split-focus", "crowded-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
             elif args.scenario == "partner-crossings":
                 level = 5
@@ -286,7 +286,7 @@ def main():
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
             if args.scenario in ("retarget", "split-focus", "crowded-focus", "partner-crossings"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
+            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -303,9 +303,9 @@ def main():
                         full_drops(party, host, guest, ready)
                     elif args.scenario == "interrupted-drop":
                         interrupted_drop(host, guest, link)
-                    elif args.scenario in ("enemy-loot", "host-loot"):
+                    elif args.scenario in ("enemy-loot", "host-loot", "protected-drop"):
                         shooter = host if args.scenario == "host-loot" else guest
-                        enemy_loot(party, host, guest, ready, shooter)
+                        enemy_loot(party, host, guest, ready, shooter, donate=args.scenario == "protected-drop")
                     elif args.scenario == "partner-crossings":
                         partner_crossings(host, guest)
                     elif args.scenario == "boundary-loss":

@@ -1,9 +1,10 @@
 """Run the campaign's actual primary objectives without forcing victory."""
 
 from concurrent.futures import ThreadPoolExecutor
+import math
 import time
 
-from combat import enemies
+from combat import aim_at_torso, enemies
 from lobby import discover, host_room, join_by_port, press
 from party import PlayerDown
 from progression import final_counts, finish, page, street
@@ -219,10 +220,13 @@ def defend(host, guest):
     initial = guest.probe()["kills"]
     passes = int(host.probe("rules")["enemy_count"])
     seen = {key: set() for key in attackers}
+    attempts = {}
     deadline = time.monotonic() + 90 * passes
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
-            raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills")
+            living = {hex(k): (a["health"], attempts.get(k, 0)) for k, a in enemies(host).items()
+                      if a.get("source", k) in attackers}
+            raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills, HP and attempts {living}")
         roster = enemies(host)
         peers = enemies(guest)
         target = None
@@ -238,13 +242,21 @@ def defend(host, guest):
             time.sleep(.4)
             continue
         x, y, z = roster[target]["position"][:3]
+        # The patrol can run past the player or crouch behind cover.
+        # Change approach after two swings from one side of the soldier.
+        count = attempts.get(target, 0)
+        attempts[target] = count + 1
+        heading = (count // 2 % 4) * math.pi / 2
         try:
-            guest.move([x, y, z - .9])
+            guest.move([x - math.sin(heading) * .9, y, z - math.cos(heading) * .9], heading)
         except PlayerDown:
             rescue_defender(host, guest)
             continue
-        time.sleep(.18)
-        if target in enemies(guest):
+        time.sleep(.08 if count >= 2 else .18)
+        opponent = enemies(guest).get(target)
+        if opponent:
+            if count >= 2:
+                aim_at_torso(guest, opponent)
             if not guest.probe("swing")["swing"]:
                 rescue_defender(host, guest)
                 continue

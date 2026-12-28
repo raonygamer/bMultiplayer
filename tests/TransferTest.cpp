@@ -180,11 +180,38 @@ namespace
         RUNNER_CHECK(weapon.Portion(PickupShare::Host)->Amount == Rifle.Amount);
     }
 
-    const Suite Personal(BRUNNER_TEST_NAME, "personal", Shares); ///< Per-member collection.
-    const Suite Contacts(BRUNNER_TEST_NAME, "reach", Reach);     ///< Contact boundaries.
-    const Suite Routes(BRUNNER_TEST_NAME, "routes", Direction);  ///< Operation authority.
-    const Suite Identity(BRUNNER_TEST_NAME, "deposits", Offers); ///< Voluntary drops.
-    const Suite Grants(BRUNNER_TEST_NAME, "commits", Receipts);  ///< Matching grants.
-    const Suite Boxes(BRUNNER_TEST_NAME, "remainders", Rounds);  ///< Partial ammunition collection.
-    const Suite Malformed(BRUNNER_TEST_NAME, "wire", Invalid);   ///< Corrupt item entries.
+    /// A pickup can leave BLACK's pool and return with the same server identity.
+    /// A slow peer must receive its final pose after the new placement.
+    void RestoredMotion()
+    {
+        const Transfer place{ Exchange::Place, 0, Rifle };
+        const Transfer removed{ Exchange::Remove, 0, Rifle };
+        const Transfer first{ Exchange::Move, 0, Rifle };
+        auto final = first;
+        final.Item.Point[0] = 8.f;
+        std::deque<Transfer> pending{ place, first, removed, place };
+        RUNNER_CHECK(!final.Coalesce(pending));
+        RUNNER_CHECK(pending[1].Item.Point[0] == 0.f);
+        pending.push_back(final);
+        auto other = removed;
+        ++other.Item.Key;
+        pending.push_back(other);
+        final.Item.Point[0] = 9.f;
+        RUNNER_CHECK(final.Coalesce(pending));
+        RUNNER_CHECK(pending.size() == 6 && pending[4].Item.Point[0] == 9.f && pending[1].Item.Point[0] == 0.f);
+        RUNNER_CHECK(!removed.Coalesce(pending) && !place.Coalesce(pending));
+        pending.push_back(removed);
+        RUNNER_CHECK(!final.Coalesce(pending));
+        pending = { first, { Exchange::Synced, 0, {} } };
+        RUNNER_CHECK(!final.Coalesce(pending));
+    }
+
+    const Suite Restored(BRUNNER_TEST_NAME, "restored-motion", RestoredMotion); ///< Poses across pool reuse.
+    const Suite Personal(BRUNNER_TEST_NAME, "personal", Shares);                ///< Per-member collection.
+    const Suite Contacts(BRUNNER_TEST_NAME, "reach", Reach);                    ///< Contact boundaries.
+    const Suite Routes(BRUNNER_TEST_NAME, "routes", Direction);                 ///< Operation authority.
+    const Suite Identity(BRUNNER_TEST_NAME, "deposits", Offers);                ///< Voluntary drops.
+    const Suite Grants(BRUNNER_TEST_NAME, "commits", Receipts);                 ///< Matching grants.
+    const Suite Boxes(BRUNNER_TEST_NAME, "remainders", Rounds);                 ///< Partial ammunition collection.
+    const Suite Malformed(BRUNNER_TEST_NAME, "wire", Invalid);                  ///< Corrupt item entries.
 }

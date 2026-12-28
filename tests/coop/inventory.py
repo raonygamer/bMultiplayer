@@ -373,7 +373,29 @@ def full_drops(party, host, guest, ready):
     print(f"All three matched after recovering both magazines and all {len(supplies)} original boxes", flush=True)
 
 
-def enemy_loot(party, host, guest, ready, shooter):
+def leave_weapon(host, start):
+    """Collect the pistol next to the script-reserved ammo and leave it at spawn."""
+    initial = contents(host)
+    assert sum(i[0] >= 0 for i in initial["slots"]) == 1
+    pistol = next(i for i in initial["items"] if i["key"] == 0x72AE2D2C5039B325)
+    take(host, pistol["position"])
+    host.wait(lambda: all(w[0] >= 0 for w in contents(host)["slots"]), "collect the mission pistol", 6)
+    carried = contents(host)["slots"]
+    host.wait(lambda: not contents(host)["busy"], "finish the draw", 6)
+    host.move(start)
+    host.look(-math.pi * .5, 0)
+    before = {i["index"]: i["spawn_frame"] for i in drops(host)}
+    host.key("b", .1)
+
+    def released():
+        return next((i for i in drops(host) if i["kind"] == 2 and i["spawn_frame"] != before.get(i["index"])), None)
+
+    item = host.wait(released, "leave the pistol for another player", 6)
+    assert item["variant"] == pistol["variant"] and item["rounds"] > 0
+    return item, carried
+
+
+def enemy_loot(party, host, guest, ready, shooter, *, donate=False):
     """Force a native enemy drop to reuse occupied slots while one player stays at spawn."""
     guest.wait(lambda: len(patrol := enemies(host)) >= 3 and patrol.keys() == enemies(guest).keys(),
                "synchronize the street patrol", 15)
@@ -394,14 +416,19 @@ def enemy_loot(party, host, guest, ready, shooter):
     crouch = shooter is guest
     assert host.probe("stance", target=target, crouch=crouch)["requested"] == target
     wait_for_target(host, guest, target, point, crouch=crouch)
+    donation = leave_weapon(host, start) if donate else None
     pool = contents(host)
     for index in range(pool["capacity"] - pool["occupied"]):
         position = [start[0] - .35 * index, start[1] + .1, start[2] + 4.8]
         assert host.call("experiment", action="pickup", kind=1, variant=3, position=position)["ok"]
     guest.wait(lambda: contents(guest)["occupied"] == pool["capacity"] and matching_drops(host, guest),
                "fill both pickup pools", 9)
-    frames = {item["index"]: item["spawn_frame"] for item in contents(host)["items"]}
-    assert len(frames) == pool["capacity"]
+    full = contents(host)
+    frames = {item["index"]: item["spawn_frame"] for item in full["items"]}
+    assert len(frames) + (full["dormant"] if donate else 0) == full["occupied"] == pool["capacity"]
+    if donate:
+        assert full["dormant"] == 1
+        print("One consumed script pickup retained its slot", flush=True)
 
     # Veblensk can reuse a dead soldier's script key across the street.
     def present():
@@ -432,7 +459,7 @@ def enemy_loot(party, host, guest, ready, shooter):
     shooter.move(origin)
 
     def replacements():
-        return [item for item in drops(host) if frames[item["index"]] != item["spawn_frame"]]
+        return [item for item in drops(host) if frames.get(item["index"]) != item["spawn_frame"]]
 
     host.wait(lambda: any(item["kind"] == 2 for item in replacements()), "recycle a slot for a rifle", 6)
     guest.wait(lambda: matching_drops(host, guest), "restore every replacement under packet loss", 9)
@@ -444,8 +471,16 @@ def enemy_loot(party, host, guest, ready, shooter):
     guest.wait(lambda: matching_drops(host, guest, late), "revisit the same drops after late join", 9)
     rifles = [item for item in replacements() if item["kind"] == 2 and math.dist(item["position"][:3], point) < 6]
     assert len(rifles) == 1, rifles
-    print(f"{shooter.name} killed a soldier with players {distance:.1f} m apart and all {len(frames)} slots occupied", flush=True)
+    print(f"{shooter.name} killed a soldier with players {distance:.1f} m apart and all {pool['capacity']} slots occupied", flush=True)
     print(f"All three players matched {len(drops(host))} drops, recycled slots {len(replacements())}", flush=True)
+    if donation:
+        original, carried = donation
+        pistol = next(i for i in drops(host) if i["index"] == original["index"])
+        assert all(pistol[k] == original[k] for k in ("spawn_frame", "kind", "variant", "rounds")), pistol
+        take(host, pistol["position"])
+        host.wait(lambda: contents(host)["slots"] == carried and matching_drops(host, guest, late),
+                  "recover the same pistol and retire it for both peers", 10)
+        print(f"Recovered the original {pistol['rounds']} rounds after enemy loot and a late join", flush=True)
     if shooter is host:
         # The original guest never saw the attack up close. Check that the replica
         # is a usable weapon, including its magazine, and retires on all three peers.

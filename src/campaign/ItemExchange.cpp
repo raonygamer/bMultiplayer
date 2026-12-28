@@ -18,20 +18,8 @@ namespace multiplayer::campaign
         auto& pending = peers[slot].Outbox;
         if (pending.empty() && events.SendTo(slot, message.Encode()))
             return;
-        if (message.Action == Exchange::Move)
-        {
-            // Keep one unsent pose per item. A slow peer must still receive
-            // ownership changes and the final resting position.
-            const auto prior = std::find_if(pending.rbegin(), pending.rend(), [&](const Transfer& queued)
-            {
-                return queued.Action == Exchange::Move && queued.Item.Key == message.Item.Key;
-            });
-            if (prior != pending.rend())
-            {
-                *prior = message;
-                return;
-            }
-        }
+        if (message.Coalesce(pending))
+            return;
         // Mission history, two pools of placements and poses, and pending decisions.
         if (pending.size() < 2048 + ground.size() * 4 + 64)
             pending.push_back(message);

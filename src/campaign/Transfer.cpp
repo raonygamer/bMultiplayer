@@ -40,6 +40,26 @@ namespace multiplayer::campaign
         };
     }
 
+    bool Transfer::Coalesce(std::deque<Transfer>& pending) const noexcept
+    {
+        if (Action != Exchange::Move)
+            return false;
+        // Restocking reuses the server key. A new pose must follow its own
+        // placement and cannot replace a pose from the join baseline.
+        for (auto prior = pending.rbegin(); prior != pending.rend(); ++prior)
+        {
+            if (prior->Action == Exchange::Synced)
+                break;
+            if (prior->Item.Key != Item.Key || !prior->Item.Dropped)
+                continue;
+            if (prior->Action != Exchange::Move)
+                break;
+            *prior = *this;
+            return true;
+        }
+        return false;
+    }
+
     bool Transfer::Allows(std::uint8_t source) const noexcept
     {
         if (source)
