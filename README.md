@@ -214,6 +214,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `partner-crossings`, `dedicated-crossings`, `squad-crossings` | Alternate leaders through five gates in Naszran Town. Check every partner’s identity, collider and weapon under packet loss on a player host and after four or eight overlapping arrivals on an encrypted dedicated server. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
+| `invite-chat`, `public-chat` | Exchange whispers between guests, kick one during a draft, verify the replacement inherits neither the whisper nor the mute, then ban the replacement. |
 | `chat-operator` | Try `/start` before receiving a console grant, after revocation during typing and after a fresh grant on a dedicated server. |
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |

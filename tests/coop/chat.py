@@ -3,7 +3,7 @@
 import math
 import time
 
-from lobby import host_room, join_by_port, press, start_mission
+from lobby import host_room, join_by_port, link_entry, press, protected_room, start_mission
 
 
 def history(player):
@@ -136,6 +136,76 @@ def chat(party, ready):
     assert not history(guest)
     assert not any(line["text"].lower() == "unsubmitted" for line in history(host))
     print("Disconnect discarded the editor and transcript.", flush=True)
+
+
+def protected_chat(party, public):
+    """Address a guest across a seat change using real keys, clipboard invites and separate installations."""
+    from clipboard import paste
+
+    host, link = protected_room(party, public)
+
+    def admit(name, slot):
+        """Fill the next empty seat. All lower seats are occupied."""
+        player = link_entry(party, name)
+        paste(player, link)
+        members = (1 << (slot + 1)) - 1
+        player.wait(lambda: host.probe()["members"] == player.probe()["members"] == members, "admit " + name, 12)
+        assert player.probe("lobby")["slot"] == slot
+        return player
+
+    first = admit("Bravo", 1)
+    second = admit("Delta", 2)
+    first.wait(lambda: first.probe()["members"] == 7, "learn the second player's identity", 6)
+    send(first, "squad present")
+    for player in (host, first, second):
+        assert received(player, "squad present")["style"] == 0
+    send(first, "/w 2 purple")
+    assert received(first, "purple")["name"].lower().startswith("to [2] ")
+    assert received(second, "purple")["name"].lower().startswith("from [1] ")
+    send(second, "/w 1 gold")
+    received(first, "gold")
+    received(second, "gold")
+    send(first, "copy")
+    for player in (host, first, second):
+        received(player, "copy")
+    assert [line["text"].lower() for line in history(host)] == ["copy", "squad present"]
+    print("Both guests received whispers. Only squad lines reached the host HUD.", flush=True)
+
+    send(first, "/mute 2", local=True)
+    first.key("Escape", .2)
+    editor(first, False)
+    send(second, "masked")
+    received(host, "masked")
+    send(host, "checkpoint")
+    received(first, "checkpoint")
+    assert not any(line["text"].lower() == "masked" for line in history(first))
+
+    compose(first, "/w 2 wrong seat")
+    send(host, "/kick 2", local=True)
+    second.wait(lambda: second.probe()["members"] == 0, "remove the addressed player", 8)
+    first.wait(lambda: first.probe()["members"] == 3, "release the seat", 8)
+    second.close()
+    host.key("Escape", .2)
+    editor(host, False)
+    replacement = admit("Echo", 2)
+    first.wait(lambda: first.probe()["members"] == 7, "admit the replacement", 6)
+    first.key("Return", .2)
+    received(first, "check the seat with /players")
+    editor(first, True)
+    first.key("Escape", .2)
+    editor(first, False)
+    send(replacement, "new arrival")
+    for player in (host, first, replacement):
+        received(player, "new arrival")
+        assert not any(line["text"].lower() == "wrong seat" for line in history(player))
+    print("The replacement inherited neither the stale whisper nor the mute.", flush=True)
+
+    send(host, "/ban 2", local=True)
+    replacement.wait(lambda: replacement.probe("lobby").get("admission") == "BANNED BY HOST", "ban the new key", 8)
+    first.wait(lambda: host.probe()["members"] == first.probe()["members"] == 3, "keep the first guest", 6)
+    bans = host.root / "mods/data/bmultiplayer/bans.txt"
+    assert len(bans.read_text().split("\t")[0]) == 64
+    print("The host banned the replacement and kept the other guest.", flush=True)
 
 
 def chat_operator(party):

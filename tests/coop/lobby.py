@@ -222,9 +222,9 @@ def idle(party):
     print("Room stayed open and the title demo resumed only after leaving", flush=True)
 
 
-def invitations(party, public=False):
-    """Use the real menu, clipboard and two installations without a session file."""
-    from clipboard import copied, paste
+def protected_room(party, public):
+    """Create a loopback room through the menus and copy its server link or private invite."""
+    from clipboard import copied
 
     host = party.add("Host", host=True, lobby=True)
     open_lobby(host)
@@ -240,9 +240,24 @@ def invitations(party, public=False):
     assert link.startswith(f"black://{kind}/127.0.0.1:{party.port}/")
     key, marker, secret = link.rsplit("/", 1)[1].partition("#")
     assert len(key) == 64 and bool(marker) == bool(secret) == (not public)
-    guest = party.add("Guest", lobby=True)
+    return host, link
+
+
+def link_entry(party, name):
+    """Open the paste action on an independent installation."""
+    guest = party.add(name, lobby=True)
     open_lobby(guest)
     press(guest, "Down", "Down", "Down")
+    return guest
+
+
+def invitations(party, public=False):
+    """Use the real menu, clipboard and two installations without a session file."""
+    from clipboard import paste
+
+    host, link = protected_room(party, public)
+    secret = link.partition("#")[2]
+    guest = link_entry(party, "Guest")
     for bad in (link[:-1], "x" * 161):
         paste(guest, bad)
         assert not guest.probe()["members"] and host.probe()["members"] == 1
