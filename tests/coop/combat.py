@@ -468,6 +468,68 @@ def delayed_death(host, guest, link, replace):
     print(f"Guest scored once after {link.filtered} blocked world packets", flush=True)
 
 
+def body_contact(host, guest):
+    """Compare native displacement of both players by one soldier on a level street."""
+    def opponent():
+        # One of the two street patrols can be gone before a slower guest joins.
+        replica = enemies(guest)
+        return next((a for key, a in enemies(host).items() if key in replica and a["type"] in (36, 37)), None)
+
+    soldier = guest.wait(opponent, "find a living soldier on both copies of Veblensk", 12)
+    seat = guest.probe("lobby")["slot"]
+    centre = [-68.3, -3.698, 34.15]
+    outside = [-71.22, centre[1], centre[2]]
+
+    def place(x):
+        assert host.call("enemy", action="move", slot=soldier["slot"],
+                         position=[x, centre[1], centre[2]], heading=0.)["ok"]
+
+    def feet(player):
+        if player is host:
+            return host.probe()["position"][:3]
+        sample = host.probe("locomotion", slot=seat)
+        assert sample["collider"] and not sample["kinematic"] and sample["speed"] == 0
+        return sample["position"]
+
+    for direction in (1, -1):
+        results = []
+        for player in (host, guest):
+            # Vacate both placements before changing sides. Overlapping a new
+            # landing would exercise the server's spawn separation instead.
+            place(-65.6)
+            host.move([-64.98, centre[1], 34.22])
+            guest.move(centre if player is guest else outside)
+            host.move(centre if player is host else outside)
+            guest.wait(lambda: math.dist(feet(guest), guest.probe()["position"][:3]) < .05,
+                       "settle the guest before contact", 4)
+            before = feet(player)
+            assert math.dist(before, centre) < .05, before
+
+            # Only the soldier moves by script. BLACK solves each contact.
+            place(centre[0] - 1.2 * direction)
+            time.sleep(.2)
+            assert math.dist(feet(player), before) < .02
+            for step in range(13):
+                place(centre[0] + direction * (-.9 + .12 * step))
+                time.sleep(.14)
+            # The last placement initially overlaps the player. Let the native
+            # contact solver reach separation before comparing the end points.
+            def separated():
+                position = feet(player)
+                other = enemies(host)[soldier["key"]]["position"][:3]
+                return position if math.dist(position, other) > .78 else None
+
+            settled = host.wait(separated, "resolve the final soldier contact", 2)
+            distance = direction * (settled[0] - before[0])
+            assert 1.2 < distance < 1.5 and abs(settled[2] - before[2]) < .05, (before, settled)
+            guest.wait(lambda: math.dist(feet(guest), guest.probe()["position"][:3]) < .08,
+                       "reconcile the guest after contact", 4)
+            results.append(distance)
+        assert abs(results[0] - results[1]) < .05, results
+        print(f"Direction {direction}, same soldier displaced host {results[0]:.3f} m and guest "
+              f"{results[1]:.3f} m, guest reconciled", flush=True)
+
+
 def contact(host, guest):
     """Let an unscripted patrol find, shoot and down a guest while the host stays inside."""
     partner = next(a["slot"] for a in host.probe("actors")["actors"] if a["partner"] == 1)

@@ -222,6 +222,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | Combat | What the test checks |
 | --- | --- |
 | `rules` | Clear two waves of six in Foundry. Verify the last kill gates the next wave, friendly fire in both directions and host rules across unit boundaries. |
+| `body-contact` | Move one soldier against the stationary host and guest in both directions. Compare displacement on the server and check that the guest settles at the corrected position. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `falling-objects` | Reject weak, retreating and client-only contacts. Check player damage and incapacitation from two server collisions. |
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
