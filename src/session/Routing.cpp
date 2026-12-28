@@ -98,7 +98,7 @@ namespace multiplayer::session
             peer.Serial = header.Sequence;
             peer.Sampled = now;
             peer.Pose = sample;
-            replication.Acknowledge(receipts);
+            replication.AcknowledgeRecords(receipts);
             break;
         }
         case Kind::Shots:
@@ -185,7 +185,7 @@ namespace multiplayer::session
         };
         sendRecords(Kind::Shots, replication.Outgoing.Shots, replication.Incoming.Shots);
         sendRecords(Kind::World, replication.Outgoing.World, replication.Incoming.World);
-        if (const auto size = replication.Mission.Pack(body, replication.Remote, local.Load, peers[slot].Pose.Load))
+        if (const auto size = replication.Mission.Pack(body, replication.BaselineReceipt, local.Load, peers[slot].Pose.Load))
             Transmit(slot, Kind::Mission, size);
         if (replication.ActorBytes)
         {

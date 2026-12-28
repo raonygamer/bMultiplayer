@@ -1010,7 +1010,7 @@ namespace
             REQUIRE(!batch.empty() && Validate(Kind::World, batch));
             receiver.Accept(Kind::World, batch);
             receiver.Accept(Kind::World, batch);
-            sender.Acknowledge(receiver.GetReceipts());
+            sender.AcknowledgeRecords(receiver.GetReceipts());
         };
         transfer();
         REQUIRE(sender.Send(Stream::World, event, 0));
@@ -1070,7 +1070,7 @@ namespace
             shot[4] = i;
             REQUIRE(sender.Send(Stream::Shots, shot, 0));
             receiver.Accept(Kind::Shots, Bytes(packet).first(sender.Outgoing.Shots.Pack(packet)), 500 + i);
-            sender.Acknowledge(receiver.GetReceipts());
+            sender.AcknowledgeRecords(receiver.GetReceipts());
         }
         REQUIRE(receiver.Receive(Stream::Shots, {}, 751) == shot.size());
         REQUIRE(receiver.Receive(Stream::Shots, shot, 751) == shot.size() && shot[4] == 1);
@@ -1146,10 +1146,10 @@ namespace
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
         receiver.Accept(Kind::Shots, Bytes(packet).first(count));
         REQUIRE(receiver.GetReceipts().Shots == 17);
-        sender.Acknowledge(receiver.GetReceipts());
+        sender.AcknowledgeRecords(receiver.GetReceipts());
         receiver.Accept(Kind::Shots, Bytes(packet).first(queue.Pack(packet)));
         REQUIRE(receiver.GetReceipts().Shots == 32);
-        sender.Acknowledge(receiver.GetReceipts());
+        sender.AcknowledgeRecords(receiver.GetReceipts());
         REQUIRE(queue.Pack(packet) == 0);
         for (unsigned i = 0; i < 32; ++i)
         {
@@ -1640,6 +1640,30 @@ namespace
         REQUIRE(!server.GetControls(1));
         REQUIRE(server.GetPlayer(1)->Feet == Vector{} && !server.GetPlayer(1)->Weapon);
         REQUIRE(client.GetFeedback() && client.GetFeedback()->Health == 1050.f && !client.GetFeedback()->Flags);
+
+        // The title can still own the camera while a guest is receiving the mission.
+        // Retire both streams during this interval without admitting a single input.
+        std::array<std::uint8_t, 42> item = {};
+        item[4] = static_cast<std::uint8_t>(Operation::Item);
+        item[7] = 1;
+        std::array<std::uint8_t, 60> gunshot = {};
+        gunshot[7] = 1;
+        for (unsigned batch = 0; batch < 3; ++batch)
+        {
+            for (unsigned i = 0; i < 20; ++i)
+            {
+                item[10] = gunshot[10] = batch * 20 + i;
+                REQUIRE(server.Send(1, Stream::World, item));
+                REQUIRE(server.Send(1, Stream::Shots, gunshot));
+            }
+            advance(5);
+            for (unsigned i = 0; i < 20; ++i)
+            {
+                REQUIRE(client.Receive(0, Stream::World, item) == item.size() && item[10] == batch * 20 + i);
+                REQUIRE(client.Receive(0, Stream::Shots, gunshot) == gunshot.size() && gunshot[10] == batch * 20 + i);
+            }
+            REQUIRE(!server.GetControls(1) && server.GetPlayer(1)->Feet == Vector{});
+        }
         const auto start = client.TakeCorrection();
         REQUIRE(start && start->Placement == 1 && start->Point == Vector{} && start->Yaw == 30);
         REQUIRE(!client.TakeCorrection() && !server.TakeCorrection());

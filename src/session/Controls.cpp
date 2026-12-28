@@ -141,6 +141,9 @@ namespace multiplayer::session
         peer.Serial = serial;
         peer.PoseChanged = true;
         peer.Command = {};
+        // Ordered streams belong to this connection. A guest can consume
+        // world changes while a scripted camera still owns its character.
+        channel.AcknowledgeRecords({ .Shots = input.Shots, .World = input.World });
         if (!host.Ready)
         {
             peer.Sampled = now;
@@ -178,7 +181,7 @@ namespace multiplayer::session
         }
         if (input.Load != pose.Load || input.Placement != peer.Placement)
             return;
-        channel.Acknowledge({ input.Token, input.Next, input.Shots, input.World });
+        channel.BaselineReceipt = { input.Token, input.Next };
         if (input.Unit != host.Unit || input.Phase != Readiness::Active)
             return;
         peer.Sampled = now;
@@ -195,7 +198,7 @@ namespace multiplayer::session
             if (peer.Count < peer.Look.size())
                 ++peer.Count;
         }
-        if (!peer.Placement && channel.Mission.Confirmed(channel.Remote))
+        if (!peer.Placement && channel.Mission.Confirmed(channel.BaselineReceipt))
             peer.ReadyToSpawn = true;
     }
 

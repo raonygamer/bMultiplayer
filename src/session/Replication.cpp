@@ -194,11 +194,10 @@ namespace multiplayer::session
             receive(Outgoing.World, Incoming.World);
     }
 
-    void Replication::Acknowledge(Receipts receipts) noexcept
+    void Replication::AcknowledgeRecords(Receipts receipts) noexcept
     {
         Outgoing.Shots.Acknowledge(receipts.Shots);
         Outgoing.World.Acknowledge(receipts.World);
-        Remote = receipts;
     }
 
     Receipts Replication::GetReceipts() const noexcept
@@ -217,7 +216,7 @@ namespace multiplayer::session
         Incoming.Shots.Reset();
         Incoming.World.Reset();
         NeedsResync = false;
-        Remote = {};
+        BaselineReceipt = {};
         Mission.Reset();
         SendArms = HaveArms = SeenArms = false;
         ArmSerial = 0;

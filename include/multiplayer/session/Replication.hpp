@@ -51,7 +51,7 @@ namespace multiplayer::session
         RecordStreams Outgoing;                                         ///< Shots and world events awaiting receipts.
         RecordStreams Incoming;                                         ///< Shots and world events for the consumer.
         bool NeedsResync = false;                                       ///< The peer must rejoin before more world changes can be delivered.
-        protocol::Receipts Remote = {};                                 ///< Most recent remote receipts.
+        protocol::Receipts BaselineReceipt = {};                        ///< Progress validated against the current attempt, load and placement.
         Baseline Mission;                                               ///< Host-to-guest transfer.
         using ArmSample = std::array<std::uint8_t, protocol::ArmsSize>; ///< Payload of a single unreliable arm update.
         ArmSample OutgoingArms{};                                       ///< Staged local animation for the next state update.
@@ -78,8 +78,8 @@ namespace multiplayer::session
         /// @param body Batch including receipts.
         /// @param now Monotonic time in milliseconds.
         void Accept(protocol::Kind type, Bytes body, std::uint64_t now = 0) noexcept;
-        /// @param receipts Peer state acknowledgements.
-        void Acknowledge(protocol::Receipts receipts) noexcept;
+        /// @param receipts Connection-wide record serials. Mission progress requires separate validation.
+        void AcknowledgeRecords(protocol::Receipts receipts) noexcept;
         /// @return Acknowledgements for an outgoing state packet.
         protocol::Receipts GetReceipts() const noexcept;
         /// Clears all peer traffic.
