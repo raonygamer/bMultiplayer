@@ -51,6 +51,10 @@ namespace multiplayer::ui
         bool IsPlayedOut() const override;
 
     private:
+        /// @param painter Native menu canvas.
+        /// @param time Frame timing.
+        void Draw(foundry::ui::scene::Painter& painter, const foundry::ui::scene::FrameTime& time) override;
+
         using Field = EndpointEntry::Field; ///< Editable part of the server endpoint.
 
         /// @param time Native frame time.

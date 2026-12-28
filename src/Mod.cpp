@@ -201,7 +201,7 @@ namespace multiplayer
                     local = sampler.Sample();
                 if (dedicated)
                     dedicated->Update(Network, local, now);
-                if (Pause.HasMenu() || Pause.IsLocked())
+                if (Pause.HasMenu() || Pause.IsLocked() || lobby.Chat.Visible())
                     local.Stance &= ~Player::Using;
                 Effects.Prepare(local);
                 if (mode == Role::Guest && !Missions.Attached(Network, local))
@@ -235,7 +235,7 @@ namespace multiplayer
                 Effects.Update(local, now);
                 if (mode == Role::Guest)
                 {
-                    auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked());
+                    auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked() || lobby.Chat.Visible());
                     Effects.GetLife().ApplyInput(pad);
                     Network.SetControls(pad);
                     const auto reload = (pad.Buttons & protocol::Controls::Reload) ? pad.Weapon : std::uint8_t{};
@@ -252,7 +252,8 @@ namespace multiplayer
                 if (hud && !scenes.Contains(hud))
                     hud = nullptr;
                 const auto* game = black::Game::Get();
-                if (const auto item = backpack.Update(room.Local < Capacity && local.Playing && !local.Down && game && !game->Next && !game->Paused && !Pause.HasMenu() && !Pause.IsLocked(), Effects.GetItems().Status()))
+                lobby.Chat.Update(room.Local < Capacity && local.Ready && game && game->IsInMission() && !game->Next && !game->Paused && !Pause.HasMenu() && !backpack.Visible());
+                if (const auto item = backpack.Update(!lobby.Chat.Visible() && room.Local < Capacity && local.Playing && !local.Down && game && !game->Next && !game->Paused && !Pause.HasMenu() && !Pause.IsLocked(), Effects.GetItems().Status()))
                     Effects.GetItems().Drop(*item);
                 const bool connected = room.Local < Capacity && (room.Members != (1u << room.Local) || local.Down);
                 const bool retrying = room.Mode == Role::Guest && room.Local == Unassigned;
@@ -260,7 +261,7 @@ namespace multiplayer
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
-                const bool visible = !Pause.HasMenu() && (Pause.IsLocked() || playing);
+                const bool visible = !Pause.HasMenu() && !lobby.Chat.Visible() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
                     hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause);
                 else if (hud && !visible)

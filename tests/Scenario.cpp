@@ -5,6 +5,7 @@
 #include <multiplayer/campaign/Player.hpp>
 #include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/protocol/Mission.hpp>
+#include <multiplayer/ui/ChatScene.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
@@ -61,6 +62,16 @@ namespace multiplayer::tests
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
         JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "chat")
+        {
+            const auto& scenes = foundry::GetRuntime().GetScenes();
+            result["editing"] = dynamic_cast<const ui::ChatScene*>(scenes.GetTop()) != nullptr;
+            result["captured"] = scenes.CapturesInput();
+            result["history"] = JSON::array();
+            for (std::size_t i = 0; const auto* line = service.GetChat().Get(i); ++i)
+                result["history"].push_back({ { "name", line->Name }, { "text", line->Text }, { "style", line->Kind } });
+            return result;
+        }
         if (action == "debug_menu")
         {
             auto& runtime = foundry::GetRuntime();

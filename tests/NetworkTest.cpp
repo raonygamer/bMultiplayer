@@ -2128,8 +2128,8 @@ namespace
         REQUIRE(first->Campaign.GetPlayer(2) && std::string_view(first->Campaign.GetPlayer(2)->Name.data()) == "Second");
         ui::Callsigns names;
         names.Update(first->Campaign);
-        REQUIRE(names.Get(0) == "HOST" && names.Get(1) == "SECOND [2]" && names.Get(2) == "SECOND [3]");
-        REQUIRE(names.Get(1, true) == "SECOND [2]  PAUSED" && names.Get(0, true) == "HOST  PAUSED");
+        REQUIRE(names.Get(0) == "HOST" && names.Get(1) == "SECOND [1]" && names.Get(2) == "SECOND [2]");
+        REQUIRE(names.Get(1, true) == "SECOND [1]  PAUSED" && names.Get(0, true) == "HOST  PAUSED");
         REQUIRE(ui::Caption(" [] ") == "PLAYER" && ui::Caption("alpha") == "ALPHA");
         REQUIRE(!host->Campaign.GetPath(0) && !first->Campaign.GetPath(1) && !host->Campaign.GetPath(3));
         const std::array<std::uint8_t, 1> baseline = { 1 };

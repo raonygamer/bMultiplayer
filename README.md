@@ -26,6 +26,24 @@ Hosting from the menu listens on all IPv4 interfaces using port 45410 by default
 
 The lobby starts with your operator name. Edit **CALLSIGN** to change it for this session. The title demo stays off while this menu is open. If players share a callsign, both the roster and mission markers add their seat numbers. Guests appear beside the host or on a clear part of the host’s trail, facing their teammate. Use **REGROUP** on the pause menu to rejoin a teammate in the same unit. In play, hold **J** or both stick clicks for one second. Rebind **REGROUP (HOLD)** in the keyboard or controller options. If someone falls, stand within 2.4 metres and hold **Interact** for 2.5 seconds. One hold can revive several teammates in reach. Each helper has independent progress, so stepping away only cancels your own hold. Downed players can watch their teammates and switch views using the weapon controls. Reaching the next checkpoint can also bring a teammate back. If the squad falls, the host chooses how to retry. Quitting as a guest leaves the party. When the host quits a mission, everyone returns to the room. After a win the host sends the final objective totals before each player finishes the normal results and save screens. Personal statistics stay local. The host can choose the next mission while the guests finish saving.
 
+### Squad chat
+
+Press **T** to type or **/** to start a command. You can also select **SQUAD CHAT** in a room. During a mission, double-tap the touchpad to open the keypad or bind **SQUAD CHAT** to a controller button in the input menu. Move with the D-pad, select characters with A, send with Start and cancel with B. On a keyboard, use Enter to send and Escape to cancel. Chat leaves the mission running. Page Up, Page Down and the mouse wheel scroll the last 32 lines.
+
+| Input | Effect |
+| --- | --- |
+| `/help`, `/players` | Show available commands or list the current players and their seat numbers. |
+| `/w 1 ready` | Send “ready” to the player in seat 1. The server relays the whisper only to that player and the sender. |
+| `/mute 1`, `/unmute 1` | Hide or restore that player's chat locally. A replacement in the same seat starts unmuted. |
+| `/clear` | Clear your own history. |
+| `//text` | Send a line beginning with a literal slash. |
+| `/kick 1`, `/ban 1` | Host only. A persistent ban requires an authenticated player key. |
+| `/start [level] [difficulty]`, `/retry`, `/restart`, `/lobby` | Dedicated server operators can request mission changes. The server checks operator status before applying the request. |
+
+The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated server. If the roster changes while you type, check `/players` before addressing a replacement. Messages are limited to 120 printable characters and 192 UTF-8 bytes in BLACK’s Western alphabet. Each player can send four lines in a burst, then one per second. Chat history ends when you leave. The server can read whispers, and LAN traffic is unencrypted.
+
+### Playing together
+
 The host's pause stops the mission for the entire squad. Guests can still open the pause menu and change options. Closing it returns to **PAUSED BY HOST** until the host resumes. If the host resumes while you’re in a menu, the mission continues behind it. Opening a guest menu on its own always leaves the mission running.
 
 Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
@@ -196,6 +214,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `partner-crossings`, `dedicated-crossings`, `squad-crossings` | Alternate leaders through five gates in Naszran Town. Check every partner’s identity, collider and weapon under packet loss on a player host and after four or eight overlapping arrivals on an encrypted dedicated server. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
+| `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
+| `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |

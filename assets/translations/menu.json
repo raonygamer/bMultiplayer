@@ -2,12 +2,14 @@
   "keys": {
     "bmultiplayer/regroup": "REGROUP (HOLD)",
     "bmultiplayer/inventory": "INVENTORY",
-    "bmultiplayer/drop_weapon": "DROP WEAPON"
+    "bmultiplayer/drop_weapon": "DROP WEAPON",
+    "bmultiplayer/chat": "SQUAD CHAT",
+    "bmultiplayer/command": "CHAT COMMAND"
   },
   "translations": {
-    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)", "bmultiplayer/inventory": "INVENTAIRE", "bmultiplayer/drop_weapon": "LÂCHER L'ARME" },
-    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)", "bmultiplayer/inventory": "INVENTAR", "bmultiplayer/drop_weapon": "WAFFE ABLEGEN" },
-    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "LASCIA ARMA" },
-    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "SOLTAR ARMA" }
+    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)", "bmultiplayer/inventory": "INVENTAIRE", "bmultiplayer/drop_weapon": "LÂCHER L'ARME", "bmultiplayer/chat": "DISCUSSION", "bmultiplayer/command": "COMMANDE" },
+    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)", "bmultiplayer/inventory": "INVENTAR", "bmultiplayer/drop_weapon": "WAFFE ABLEGEN", "bmultiplayer/chat": "TRUPPENCHAT", "bmultiplayer/command": "CHATBEFEHL" },
+    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "LASCIA ARMA", "bmultiplayer/chat": "CHAT DI SQUADRA", "bmultiplayer/command": "COMANDO CHAT" },
+    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "SOLTAR ARMA", "bmultiplayer/chat": "CHAT DE EQUIPO", "bmultiplayer/command": "COMANDO DE CHAT" }
   }
 }

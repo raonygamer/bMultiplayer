@@ -1,5 +1,6 @@
 #include <multiplayer/ui/HUD.hpp>
 
+#include <multiplayer/ui/ChatScene.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 #include <multiplayer/ui/Marker.hpp>
 
@@ -107,7 +108,7 @@ namespace multiplayer::ui
         }
     }
 
-    HUD::HUD(const API& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock) :
+    HUD::HUD(const session::Session& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock) :
         pause(clock),
         network(service),
         actors(characters),
@@ -120,6 +121,7 @@ namespace multiplayer::ui
 
     void HUD::Draw(Painter& painter, const FrameTime& time)
     {
+        ChatScene::Recent(painter, network.GetChat());
         if (pause.IsLocked())
         {
             helping = {};

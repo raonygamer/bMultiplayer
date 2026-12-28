@@ -5,6 +5,7 @@
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/session/Session.hpp>
+#include <multiplayer/ui/ChatControl.hpp>
 
 #include <foundry/events/EventBus.hpp>
 #include <foundry/ui/screens/TitleMenuScene.hpp>
@@ -30,6 +31,7 @@ namespace multiplayer::ui
 
         campaign::RoomSettings& Settings;                ///< Rules for this room.
         session::Session& Network;                       ///< Borrowed until shutdown.
+        ChatControl Chat;                                ///< Chat input for the menu and the mission.
         foundry::events::EventBus::Subscription Title;   ///< Title button edits.
         foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.
         foundry::events::EventBus::Subscription Failure; ///< Host owns the team's retry.

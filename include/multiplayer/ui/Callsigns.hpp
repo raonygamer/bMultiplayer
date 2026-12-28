@@ -48,7 +48,7 @@ namespace multiplayer::ui
                 for (std::size_t j = 0; j < Capacity; ++j)
                     if (i != j && names[i] == names[j])
                     {
-                        labels[i] = std::format("{:.14} [{}]", names[i], i + 1);
+                        labels[i] = std::format("{:.14} [{}]", names[i], i);
                         break;
                     }
                 paused[i] = labels[i] + "  PAUSED";

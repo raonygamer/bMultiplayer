@@ -51,7 +51,10 @@ namespace multiplayer::session
         const bool outgoingMessage = direct && source == room.Local;
         const auto style = outgoingMessage ? ChatLine::Style::Outgoing : direct ? ChatLine::Style::Incoming
                                                                                 : ChatLine::Style::Squad;
-        chat.Append(now, message.Text, style, Label(outgoingMessage ? message.Target.Slot : source));
+        auto label = Label(outgoingMessage ? message.Target.Slot : source);
+        if (direct)
+            label.insert(0, outgoingMessage ? "TO " : "FROM ");
+        chat.Append(now, message.Text, style, label);
     }
 
     bool Session::Relay(const Chat& message)

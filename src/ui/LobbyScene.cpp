@@ -1,5 +1,6 @@
 #include <multiplayer/ui/LobbyScene.hpp>
 
+#include <multiplayer/ui/ChatScene.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Runner.hpp>
@@ -171,6 +172,12 @@ namespace multiplayer::ui
                 Refresh();
                 return;
             }
+            if (live.Local < Capacity && selected == Count() - 1)
+            {
+                if (lobby.Chat.Open(false, true))
+                    Play(Sound::Proceed);
+                return;
+            }
             if ((hostingRoom && selected > PlayersRow()) || (!hostingRoom && selected != 1 && (selected || !live.Control.Operator)))
                 return GoBack(frontEnd);
         }
@@ -278,10 +285,10 @@ namespace multiplayer::ui
             return ManagementCount();
         case LobbyPage::Room:
             if (room.Mode == Role::Host)
-                return PlayersRow() + 2;
+                return PlayersRow() + 3;
             if (room.Control.Operator)
-                return 3;
-            return room.Local < Capacity ? 2 : 1;
+                return 4;
+            return room.Local < Capacity ? 3 : 1;
         case LobbyPage::Operator:
             return room.Control.Operator ? 3 : 1;
         case LobbyPage::Rules:
@@ -415,6 +422,13 @@ namespace multiplayer::ui
                 panel.Rows[2].Label = "LEAVE SERVER";
                 panel.Hint = "SELECT A MISSION OR WAIT FOR THE SERVER";
             }
+        }
+        if (room.Local < Capacity)
+        {
+            const auto chat = Count() - 1;
+            panel.Rows[chat].Label = "SQUAD CHAT";
+            if (selected == chat)
+                panel.Hint = "T   CHAT       /   COMMANDS";
         }
         names.Update(lobby.Network);
         for (std::uint8_t i = room.FirstPlayer(); i < room.RouteLimit(); ++i)
@@ -653,7 +667,7 @@ namespace multiplayer::ui
         // The original movie is still a title menu. It normally enables the
         // attract film again as soon as the operator profile changes.
         frontEnd.AllowAttractMode = 0;
-        if (entry || WantsText() || !frontEnd.GetRequested().empty() || frontEnd.PageState != FrontEnd::RunningPage)
+        if (entry || WantsText() || lobby.Chat.Visible() || !frontEnd.GetRequested().empty() || frontEnd.PageState != FrontEnd::RunningPage)
             return;
         // BLACK resolves menu input before the scene receives keyboard events.
         // Let the scene handle Ctrl+V, even when V also maps to the B button.
@@ -706,6 +720,12 @@ namespace multiplayer::ui
             Confirm(frontEnd);
     }
 
+    void LobbyScene::Draw(foundry::ui::scene::Painter& painter, const foundry::ui::scene::FrameTime&)
+    {
+        if (page == LobbyPage::Room && !leaving && !entry && !lobby.Chat.Visible())
+            ChatScene::Recent(painter, lobby.Network.GetChat(), true);
+    }
+
     void LobbyScene::Update(const foundry::ui::scene::FrameTime& time, foundry::ui::scene::SceneInput& input)
     {
         const float step = MenuTiming::HasAnimations() ? MovieMilliseconds(time.Delta) / FadeMilliseconds : 1.f;
@@ -730,6 +750,13 @@ namespace multiplayer::ui
         else
         {
             using namespace foundry::input::keys;
+            if (page == LobbyPage::Room && !lobby.Chat.Visible())
+            {
+                using foundry::input::DesktopKeys;
+                const bool command = input.IsKeyPressed(DesktopKeys::Code("Slash"));
+                if ((command || input.IsKeyPressed(DesktopKeys::Code("T"))) && lobby.Chat.Open(command, false))
+                    input.ConsumeAll();
+            }
             if (!input.IsKeyHeld(PasteKey))
                 pasteHeld = false;
             if (CanPaste() && (input.IsKeyHeld(LeftControl) || input.IsKeyHeld(RightControl)) && input.IsKeyPressed(PasteKey))

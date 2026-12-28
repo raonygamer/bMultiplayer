@@ -48,7 +48,8 @@ namespace multiplayer::ui
 
     Lobby::Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings) :
         Settings(settings),
-        Network(service)
+        Network(service),
+        Chat(service)
     {
         const auto control = [this](black::FrontEnd& front)
         {

@@ -1,6 +1,7 @@
 #include "network/Nodes.hpp"
 
 #include <multiplayer/protocol/Chat.hpp>
+#include <multiplayer/ui/ChatDraft.hpp>
 
 #include <memory>
 
@@ -20,6 +21,55 @@ namespace
         if (const auto* line = service.GetChat().Get(0))
             return *line;
         throw runner::tests::Failure{};
+    }
+
+    /// Moving, replacing and deleting must preserve the UTF-8 boundaries of the draft.
+    void Editing()
+    {
+        ui::ChatDraft line;
+        line.Move(false);
+        line.Erase(true);
+        RUNNER_CHECK(line.Insert(U'ç') && line.Insert(U'ã') && line.Insert(U'o'));
+        RUNNER_CHECK(line.GetText() == "ção" && line.GetCursor() == 5);
+        line.Move(false);
+        line.Erase(false);
+        RUNNER_CHECK(line.GetText() == "ço" && line.GetCursor() == 2);
+        line.Place(false);
+        line.Erase(true);
+        RUNNER_CHECK(line.GetText() == "o" && !line.GetCursor());
+        RUNNER_CHECK(line.Insert(U'ã'));
+        line.Place(false);
+        line.Move(true);
+        RUNNER_CHECK(line.GetCursor() == 2);
+        line.SelectAll();
+        RUNNER_CHECK(!line.Insert(U'\n') && line.Selected() && line.GetText() == "ão");
+        line.Move(false);
+        RUNNER_CHECK(!line.GetCursor() && !line.Selected());
+        line.SelectAll();
+        RUNNER_CHECK(line.Insert(U'/') && line.GetText() == "/" && line.GetCursor() == 1);
+        line.SelectAll();
+        line.Erase(false);
+        RUNNER_CHECK(!line.Selected() && !line.GetCursor() && line.GetText().empty());
+    }
+
+    /// Enforce both limits during editing, including a failed two-byte insertion with one byte left.
+    void Bounds()
+    {
+        ui::ChatDraft line;
+        for (std::size_t i = 0; i < Chat::Length; ++i)
+            RUNNER_CHECK(line.Insert(U'g'));
+        RUNNER_CHECK(!line.Insert(U'g') && Chat::Valid(line.GetText()));
+        line.Clear();
+        for (std::size_t i = 1; i < Chat::Limit / 2; ++i)
+            RUNNER_CHECK(line.Insert(U'á'));
+        line.Place(false);
+        RUNNER_CHECK(line.Insert(U'q') && !line.Insert(U'á') && line.GetCursor() == 1);
+        RUNNER_CHECK(line.Insert(U'z') && !line.Insert(U' '));
+        RUNNER_CHECK(line.GetText().size() == Chat::Limit && Chat::Valid(line.GetText()));
+        line.Erase(true);
+        RUNNER_CHECK(line.Insert(U'á') && Chat::Valid(line.GetText()));
+        line.SelectAll();
+        RUNNER_CHECK(line.Insert(U'ç') && line.GetText() == "ç");
     }
 
     /// Accumulate credit by elapsed time, including after long pauses.
@@ -144,7 +194,7 @@ namespace
         room.Step();
         RUNNER_CHECK(!server.GetChat().Get(1));
         RUNNER_CHECK(Latest(a).Kind == ChatLine::Style::Outgoing);
-        RUNNER_CHECK(Latest(a).Name == "[2] Charlie");
+        RUNNER_CHECK(Latest(a).Name == "TO [2] Charlie");
         RUNNER_CHECK(Latest(b).Kind == ChatLine::Style::Incoming && Latest(b).Text == "sala à esquerda");
         RUNNER_CHECK(b.Submit("/MUTE 1", audience) == ChatResult::Local);
         RUNNER_CHECK(a.Submit("Muted", audience) == ChatResult::Sent);
@@ -256,6 +306,8 @@ namespace
         RUNNER_CHECK(!server.TakeOrder());
     }
 
+    const Suite Editor(BRUNNER_TEST_NAME, "editing", Editing);      ///< Draft editing.
+    const Suite Size(BRUNNER_TEST_NAME, "bounds", Bounds);          ///< Wire and font limits.
     const Suite Limit(BRUNNER_TEST_NAME, "budget", Budget);         ///< Bounded flood control.
     const Suite Message(BRUNNER_TEST_NAME, "format", Format);       ///< Bounds and encoding.
     const Suite Admission(BRUNNER_TEST_NAME, "early", Early);       ///< Entry between updates.
