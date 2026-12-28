@@ -4,6 +4,7 @@
 
 #include <foundry/Network.hpp>
 #include <multiplayer/platform/Endpoint.hpp>
+#include <multiplayer/session/ChatLog.hpp>
 #include <multiplayer/session/Invitation.hpp>
 #include <multiplayer/session/Prediction.hpp>
 #include <multiplayer/session/Replication.hpp>
@@ -73,6 +74,19 @@ namespace multiplayer::session
         void Stop() noexcept override;
         /// @copydoc API::GetRoom
         Room GetRoom() const noexcept override;
+        /// @return Current occupants to pin direct messages and commands to a draft.
+        Audience GetAudience() const noexcept;
+
+        /// @return History for this connection only.
+        const ChatLog& GetChat() const noexcept
+        {
+            return chat;
+        }
+
+        /// @param text Typed message or local slash command.
+        /// @param audience Occupants captured when the draft was opened.
+        /// @return How the entry should be completed.
+        ChatResult Submit(std::string_view text, const Audience& audience);
         /// @copydoc API::Request
         bool Request(const Order& request) override;
         /// @param slot Occupied remote seat.
@@ -226,6 +240,8 @@ namespace multiplayer::session
         /// One occupied room slot.
         struct Participant
         {
+            ChatBudget Budget;                                                             ///< Per-sender chat limit, reset on a new connection.
+            std::optional<std::uint32_t> LastLine;                                         ///< Last accepted reliable chat sequence.
             Member Record;                                                                 ///< Server-selected gameplay identity, separate from connection privileges.
             std::optional<net::Connection> Link;                                           ///< Only for a direct connection.
             std::uint64_t Window = 0;                                                      ///< Packet accounting interval.
@@ -385,6 +401,9 @@ namespace multiplayer::session
         /// @param header Validated host control header.
         /// @param body Validated roster or host channel.
         void Control(const protocol::Header& header, Bytes body);
+        /// @param slot Reliable recipient.
+        /// @return Whether this recipient has been sent the latest occupant IDs.
+        bool FlushRoster(std::uint8_t slot);
         /// @param slot Confirmed logical destination.
         void Flush(std::uint8_t slot);
         /// @param channel Application identifier.
@@ -421,6 +440,27 @@ namespace multiplayer::session
         /// @param body Validated authority or order payload.
         void Manage(const protocol::Header& header, Bytes body) noexcept;
 
+        /// @param header Authenticated sender and serial.
+        /// @param body Reliable submission or server relay.
+        void ReceiveChat(const protocol::Header& header, Bytes body);
+        /// @param message Authored message with a verified source participant.
+        /// @return Whether the intended delivery was accepted.
+        bool Relay(const protocol::Chat& message);
+        /// @param message Verified line intended for the local player.
+        void Display(const protocol::Chat& message);
+        /// @param slot Current participant to identify in a transcript.
+        /// @return Local, bounded display label including the command seat.
+        std::string Label(std::uint8_t slot) const;
+        /// @param input Slash command line without the leading slash.
+        /// @param audience Occupants captured at the start of editing.
+        /// @return Local outcome. No received chat line ever enters the command parser.
+        ChatResult Command(std::string_view input, const Audience& audience);
+        /// @param text Validated user text.
+        /// @param target Intended destination, empty for the whole room.
+        /// @return Delivery status for the editor.
+        ChatResult Say(std::string_view text, protocol::Addressee target);
+
+        ChatLog chat;                                 ///< Messages visible on this machine.
         Room room;                                    ///< Local role and presence mask.
         std::uint8_t adminLoad = 0;                   ///< Invalidate orders on every retry, even on the same level.
         std::uint32_t incarnation = 0;                ///< Local session ID.

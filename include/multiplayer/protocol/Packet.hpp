@@ -81,6 +81,8 @@ namespace multiplayer::protocol
         Press,      ///< Guest button edge on the reliable connection.
         Equipment,  ///< Owner's server-confirmed inventory, never relayed.
         Item,       ///< Inventory command for the current body.
+        Say,        ///< Reliable guest submission to the server.
+        Chat,       ///< Reliable attributed delivery from the server.
         Count,      ///< Number of registered types.
     };
 
@@ -195,6 +197,8 @@ namespace multiplayer::protocol
         "multiplayer:press",
         "multiplayer:equipment",
         "multiplayer:item",
+        "multiplayer:say",
+        "multiplayer:chat",
     };
 
     /// Namespaced packet with a bounded payload. Outgoing frames borrow the session's scratch buffer.

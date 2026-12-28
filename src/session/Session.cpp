@@ -62,6 +62,7 @@ namespace multiplayer::session
     {
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
+        chat = {};
         pending = {};
         feedback.reset();
         prediction = {};

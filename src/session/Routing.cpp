@@ -27,6 +27,10 @@ namespace multiplayer::session
         case Kind::Order:
             Manage(header, body);
             break;
+        case Kind::Say:
+        case Kind::Chat:
+            ReceiveChat(header, body);
+            break;
         case Kind::Name:
             if (peer.Pose.Name[0])
                 return;
@@ -129,6 +133,19 @@ namespace multiplayer::session
         peer.Heard = now;
     }
 
+    bool Session::FlushRoster(std::uint8_t slot)
+    {
+        const auto recipient = 1 << slot;
+        if (!(rosterPending & recipient))
+            return true;
+        for (unsigned i = 0; i < Capacity; ++i)
+            Write(outgoing, i * 4, peers[i].ID);
+        if (!Transmit(slot, Kind::Roster, RosterSize))
+            return false;
+        rosterPending &= ~recipient;
+        return true;
+    }
+
     void Session::Flush(std::uint8_t slot)
     {
         auto body = Output(outgoing);
@@ -139,14 +156,8 @@ namespace multiplayer::session
             const auto recipient = 1 << slot;
             if (peers[slot].Notify)
                 SendAdministration(slot);
-            if (rosterPending & recipient)
-            {
-                for (unsigned i = 0; i < Capacity; ++i)
-                    Write(body, i * 4, peers[i].ID);
-                if (!Transmit(slot, Kind::Roster, RosterSize))
-                    return;
-                rosterPending &= ~recipient;
-            }
+            if (!FlushRoster(slot))
+                return;
             for (auto& value : values)
             {
                 if (!value.ID || !(value.Pending & recipient))

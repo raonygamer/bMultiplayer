@@ -1,6 +1,7 @@
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <multiplayer/campaign/Stage.hpp>
+#include <multiplayer/protocol/Chat.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,9 @@ namespace multiplayer::protocol
                 return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
             case Kind::Arms:
                 return body.size() == ArmsSize;
+            case Kind::Say:
+            case Kind::Chat:
+                return Chat::Decode(body, type == Kind::Chat).has_value();
             case Kind::Name:
                 return !body.empty() && body.size() < 64 && std::ranges::all_of(body, [](std::uint8_t c)
                 {
