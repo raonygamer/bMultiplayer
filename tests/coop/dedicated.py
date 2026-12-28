@@ -373,12 +373,20 @@ def correction(party):
     print("Rejected an unauthorized jump onto intel, reconciled the prediction and accepted the server placement", flush=True)
 
 
-def locomotion(party):
+def locomotion(party, access="lan"):
     """Exercise native character physics with loss and silence on a guest's input stream."""
-    server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3})
-    server.logged("multiplayer: dedicated 127.")
-    with Link(party.port) as link:
-        guest = party.add("Walker", port=link.port)
+    with Link(party.port, protected=access != "lan") as link:
+        options = {"role": "dedicated", "start_mode": "automatic", "level": 3}
+        if link.protected:
+            options.update(access=access, advertise="127.0.0.1", advertise_port=link.port)
+        server = party.add("Server", host=True, rules=options)
+        server.logged("multiplayer: dedicated 127.")
+        if link.protected:
+            invitation = server.invitation(private=access == "invite")
+            assert f"/127.0.0.1:{link.port}/" in invitation
+            guest = party.add("Walker", rules={"invite": invitation})
+        else:
+            guest = party.add("Walker", port=link.port)
         guest.join()
         guest.logged("multiplayer: regrouped by server placement", 25)
 
@@ -425,6 +433,16 @@ def locomotion(party):
             diagonal = observed()
             assert abs(math.hypot(*diagonal["move"][:3]) - 1) < .001
         assert link.filtered and link.dropped and link.duplicates
+        if link.protected:
+            assert invitation not in guest.lines()
+            if access == "invite":
+                assert invitation.split("#")[1] not in guest.lines()
+            server.command("op 1")
+            guest.wait(lambda: guest.probe("lobby")["operator"], "grant operator after the outage", 6)
+            server.command("deop 1")
+            guest.wait(lambda: not guest.probe("lobby")["operator"], "revoke operator after the outage", 6)
+            assert guest.lines().count("multiplayer: restored ") == 1
+            print(f"{access} room retained the original mission and delivered both operator changes", flush=True)
         print(f"Native wall, crouch, diagonal and stale-input brake passed. "
               f"{link.filtered} filtered, {link.dropped} dropped and {link.duplicates} duplicate packets.", flush=True)
 

@@ -160,6 +160,7 @@ def main():
         "compound", "travel", "campaign", "campaign-link", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
+        "invite-link", "public-link",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
     parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
@@ -178,8 +179,9 @@ def main():
             if args.scenario in ("regroup-delay", "regroup-off"):
                 regroup_policy(party, args.scenario == "regroup-delay")
                 return
-            if args.scenario == "locomotion":
-                locomotion(party)
+            movement = {"locomotion": "lan", "invite-link": "invite", "public-link": "public"}
+            if args.scenario in movement:
+                locomotion(party, movement[args.scenario])
                 return
             if args.scenario == "correction":
                 correction(party)

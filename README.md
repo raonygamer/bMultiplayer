@@ -173,6 +173,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `dedicated-capacity`, `public-capacity` | Admit eight humans over LAN or encrypted loopback, verify eight independent server colliders and replace the last player without transferring privileges. |
 | `invitations` | Host from the menu, copy a private invite between isolated displays, reject invalid links, ban the guest and rejoin via Ctrl+V after unbanning. |
+| `invite-link`, `public-link` | Join through a different advertised port with encrypted traffic, loss and reordering. Interrupt input, verify server collision and recovery, then grant and revoke operator access in the same mission. |
 | `moderation` | Join a private server, start a mission and ban a playing operator. Check the return to the room and clear the ban. |
 | `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
 | `dedicated-op` | Grant an operator, use the native lobby to select and start a mission, then revoke access. |
@@ -209,7 +210,7 @@ Use `--level` with `story` or `travel`. The mission IDs in campaign order are 0,
 | `missed-intel` | Collect two items on the host while guest input is stale. Check that the guest receives each once without a new baseline. |
 | `crossing` | Leave an exit during an outage. The host must wait for an observed return before both profiles save. |
 
-Run only one of `campaign`, `release`, `lobby`, `idle` and `revision` at a time. These tests use LAN discovery on UDP port 45410. The `first-run`, `campaign-link` and `full-room` tests host through the menu on an available port and connect over loopback.
+Each room gets an available port for TCP and UDP. The menu tests select that port on both sides before discovery. The impaired connections run over loopback and affect only the participating test copies.
 
 | Combat | What the test checks |
 | --- | --- |

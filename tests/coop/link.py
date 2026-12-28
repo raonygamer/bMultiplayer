@@ -14,8 +14,9 @@ from stream import POPULATION, accept
 class Link:
     """A bounded, one-guest loopback link with jitter, loss, reordering and duplication."""
 
-    def __init__(self, port):
+    def __init__(self, port, *, protected=False):
         self.host = ("127.0.0.1", port)
+        self.protected = protected
         self.guest = None
         self.listener, self.socket = room_sockets(port)
         self.port = self.socket.getsockname()[1]
@@ -87,14 +88,15 @@ class Link:
                     pipes.clear()
                 if self.socket not in readable:
                     continue
-                data, address = self.socket.recvfrom(2048)
-                if address[0] != "127.0.0.1" or len(data) < 18:
+                data, address = self.socket.recvfrom(65535 if self.protected else 2048)
+                if address[0] != "127.0.0.1" or (not self.protected and len(data) < 18):
                     continue
                 if self.guest is None and address != self.host:
                     self.guest = address
                 if address not in (self.host, self.guest) or not self.guest:
                     continue
-                control = data[:8] == bytes(8)
+                # DTLS records are opaque. Apply the same loss to the handshake as to play.
+                control = not self.protected and data[:8] == bytes(8)
                 if len(pending) >= 512 or (not control and rng.random() < .09):
                     self.dropped += 1
                     continue

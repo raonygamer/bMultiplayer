@@ -68,6 +68,13 @@ class Pipe:
         data = self.source.recv(65536)
         if not data:
             raise ConnectionAbortedError
+        if link.protected:
+            # TLS has no visible campaign frame boundaries. Preserve the exact byte stream.
+            if link.block in ("both", "down" if self.down else "up"):
+                self.blocked = link.block
+                link.filtered += 1
+            self.outgoing.extend(data)
+            return
         self.buffer.extend(data)
         while len(self.buffer) >= 4:
             length = int.from_bytes(self.buffer[:4], "little")
