@@ -5,6 +5,7 @@ import time
 
 from combat import enemies
 from lobby import discover, host_room, join_by_port, press
+from party import PlayerDown
 from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
 
@@ -184,6 +185,24 @@ def destroy(source, observer, unit, key, hits):
     assert not current, (key, current)
 
 
+def rescue_defender(host, guest):
+    """Use the host's interact action when live fire downs the guest between attacks."""
+    slot = guest.probe("lobby")["slot"]
+    assert host.probe("locomotion", slot=slot)["down"]
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host at the defence", 8)
+    origin = host.probe()["position"][:3]
+    x, y, z = guest.probe()["position"][:3]
+    host.move([x + 1.25, y, z])
+    time.sleep(.5)
+    host.key("f", 3.2)
+    guest.wait(lambda: guest.probe()["control"], "rejoin the defence after rescue", 6)
+    assert not host.probe("locomotion", slot=slot)["down"]
+    host.move(origin)
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    print("Host revived the fallen guest during the Treneska defence", flush=True)
+
+
 def defend(host, guest):
     """Defend the Treneska position through native spawn, damage and death callbacks."""
     for key in (0x72AE332601C7CBA8, 0x72AE332601C7D0A5, 0x72AE332601C7D0A6,
@@ -219,10 +238,16 @@ def defend(host, guest):
             time.sleep(.4)
             continue
         x, y, z = roster[target]["position"][:3]
-        guest.move([x, y, z - .9])
+        try:
+            guest.move([x, y, z - .9])
+        except PlayerDown:
+            rescue_defender(host, guest)
+            continue
         time.sleep(.18)
         if target in enemies(guest):
-            assert guest.probe("swing")["swing"]
+            if not guest.probe("swing")["swing"]:
+                rescue_defender(host, guest)
+                continue
             time.sleep(.24)
     kills = guest.probe()["kills"] - initial
     assert 0 < kills <= len(attackers) * passes, kills

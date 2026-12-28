@@ -593,6 +593,17 @@ def firefight(host, guest):
     print("Guest killed the host enemy with live fire and received sole credit", flush=True)
 
 
+def isolate_shooter(host, roster, key, cover):
+    """Keep one soldier on its native route and clear the allies from its field of fire."""
+    for body in roster["actors"]:
+        if body["key"] == key or body["partner"] != 15 or body["state"] or body["health"] <= 0:
+            continue
+        assert host.call("enemy", action="freeze", slot=body["slot"], enabled=True)["ok"]
+        if 29 <= body["type"] <= 31:
+            home = [cover[0] - .85 * (body["target_id"] + 1), cover[1], cover[2]]
+            assert host.call("enemy", action="move", slot=body["slot"], position=home, heading=0.)["ok"]
+
+
 def retarget(host, guest):
     """Replace a soldier's visible squad target without overriding its senses, aim or orders."""
     def firefight_in_progress():
@@ -618,15 +629,7 @@ def retarget(host, guest):
     h = host.probe()["position"][:3]
     g = guest.probe()["position"][:3]
 
-    # Leave the shooter on its own route. Move the allies to cover, then
-    # alternate the players at the spot the enemy was already firing on.
-    for body in roster["actors"]:
-        if body["key"] == key or body["partner"] != 15 or body["state"] or body["health"] <= 0:
-            continue
-        assert host.call("enemy", action="freeze", slot=body["slot"], enabled=True)["ok"]
-        if 29 <= body["type"] <= 31:
-            home = [h[0] - .85 * (body["target_id"] + 1), h[1], h[2]]
-            assert host.call("enemy", action="move", slot=body["slot"], position=home, heading=0.)["ok"]
+    isolate_shooter(host, roster, key, h)
 
     def target():
         current = host.probe("actors", targets=True)

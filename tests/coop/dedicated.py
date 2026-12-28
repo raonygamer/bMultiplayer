@@ -4,6 +4,7 @@ import math
 import re
 import time
 
+from combat import isolate_shooter
 from link import Link, body
 from lobby import press
 from progression import final_counts, save, skip_ending
@@ -308,12 +309,14 @@ def patrol(party):
         for actor, target, human, distance, roster in candidates():
             if actor["fire"] and 3 < distance < 38:
                 if target == human:
-                    return actor, None
+                    return actor, None, roster
                 for ally in roster["actors"]:
                     if ally["target_id"] == target and 29 <= ally["type"] <= 31:
-                        return actor, ally["position"][:3]
+                        return actor, ally["position"][:3], roster
 
-    attacker, post = server.wait(battle, "observe the opening battle", 25)
+    attacker, post, roster = server.wait(battle, "observe the opening battle", 25)
+    assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
+    isolate_shooter(server, roster, attacker["key"], guest.probe()["position"][:3])
     if post:
         guest.move(post)
     else:
@@ -321,20 +324,25 @@ def patrol(party):
     time.sleep(.4)
     roster = server.probe("actors", targets=True)["actors"]
     remote = next(row for row in roster if row["partner"] == 1)
-    soldier = attacker
-    # Use the same native target routine with the anchor and the real guest.
-    assert not server.call("enemy", action="target", slot=soldier["slot"], target=-2)["ok"]
-    assert server.call("enemy", action="target", slot=soldier["slot"], target=remote["slot"])["ok"]
+    # Check both identities while the brain is live. Clear the override so
+    # the soldier has to select and fire at the guest on its own.
+    assert not server.call("enemy", action="target", slot=attacker["slot"], target=-2)["ok"]
+    assert server.call("enemy", action="target", slot=attacker["slot"], target=remote["slot"])["ok"]
+    assert server.call("enemy", action="target", slot=attacker["slot"], target=-1)["ok"]
+    assert server.call("enemy", action="freeze_all", enabled=False)["ok"]
     first = time.monotonic()
-    observed = set()
+    fired = False
+    previous = None
     while time.monotonic() - first < 8:
         for actor, target, human, distance, _ in candidates():
-            if target == human and actor["fire"]:
-                observed.add(actor["key"])
+            if actor["key"] != attacker["key"]:
+                continue
+            if target == human and previous is not None and actor["rounds"] < previous:
+                fired = True
+            previous = actor["rounds"] if target == human else None
         time.sleep(.075)
-    assert observed, ("no enemy fired at the guest", attacker["key"], post)
-    assert server.call("enemy", action="target", slot=soldier["slot"], target=-1)["ok"]
-    print(f"Enemy shooters targeting the guest {len(observed)}, targeting the server anchor 0", flush=True)
+    assert fired, ("soldier never fired at the guest", attacker["key"], post)
+    print(f"Soldier {attacker['key']:x} fired at the guest with automatic targeting and ignored the server anchor", flush=True)
 
 
 def correction(party):

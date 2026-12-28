@@ -156,6 +156,10 @@ class Party:
         return client
 
 
+class PlayerDown(RuntimeError):
+    """The server requires a rescue before the guest can move again."""
+
+
 class Client:
     """Wrap the native debugger and XTest input, including the child process group."""
 
@@ -369,10 +373,19 @@ class Client:
             if server and 0 < slot <= 8:
                 yaw = math.remainder(math.degrees(heading), 360)
                 before = self.lines().count("multiplayer: regrouped by server placement")
-                assert server.probe("placement", slot=slot, point=position[:3], yaw=yaw)["ok"]
+                if not server.probe("placement", slot=slot, point=position[:3], yaw=yaw)["ok"]:
+                    state = server.probe("locomotion", slot=slot)
+                    if state.get("down"):
+                        raise PlayerDown(f"{self.name} fell before placement in slot {slot}")
+                    raise AssertionError(("server refused placement", slot, position, state))
+
                 def arrived():
                     if self.lines().count("multiplayer: regrouped by server placement") > before:
                         return True
+                    # A lethal round can supersede an accepted placement before
+                    # the first correction reaches the guest.
+                    if server.probe("locomotion", slot=slot).get("down"):
+                        raise PlayerDown(f"{self.name} fell during placement in slot {slot}")
                     if script is None:
                         return False
                     # The last objective can launch the results sequence before
