@@ -83,6 +83,7 @@ namespace multiplayer::protocol
         Item,       ///< Inventory command for the current body.
         Say,        ///< Reliable guest submission to the server.
         Chat,       ///< Reliable attributed delivery from the server.
+        Radio,      ///< One attributed voice fragment or end of transmission.
         Count,      ///< Number of registered types.
     };
 
@@ -176,7 +177,7 @@ namespace multiplayer::protocol
     constexpr foundry::network::Transport PathFor(Kind kind)
     {
         using foundry::network::Transport;
-        return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms ? Transport::UDP : Transport::TCP;
+        return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms || kind == Kind::Radio ? Transport::UDP : Transport::TCP;
     }
 
     /// Qualified identities shared by the frame specializations in Kind order.
@@ -199,6 +200,7 @@ namespace multiplayer::protocol
         "multiplayer:item",
         "multiplayer:say",
         "multiplayer:chat",
+        "multiplayer:radio",
     };
 
     /// Namespaced packet with a bounded payload. Outgoing frames borrow the session's scratch buffer.

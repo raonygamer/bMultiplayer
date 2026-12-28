@@ -89,6 +89,8 @@ namespace multiplayer::session
                 return reject("/MUTE SEAT   /UNMUTE SEAT");
             const bool mute = verb == "mute";
             chat.muted[slot] = mute ? audience[slot] : 0;
+            if (mute)
+                peers[slot].Voice.Discard();
             chat.Append(now, std::format("{} {}", mute ? "MUTED" : "UNMUTED", Label(slot)));
             return ChatResult::Local;
         }

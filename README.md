@@ -34,13 +34,19 @@ Press **T** to type or **/** to start a command. You can also select **SQUAD CHA
 | --- | --- |
 | `/help`, `/players` | Show available commands or list the current players and their seat numbers. |
 | `/w 1 ready` | Send “ready” to the player in seat 1. The server relays the whisper only to that player and the sender. |
-| `/mute 1`, `/unmute 1` | Hide or restore that player's chat locally. A replacement in the same seat starts unmuted. |
+| `/mute 1`, `/unmute 1` | Mute or restore that player's voice and chat locally. A replacement in the same seat starts unmuted. |
 | `/clear` | Clear your own history. |
 | `//text` | Send a line beginning with a literal slash. |
 | `/kick 1`, `/ban 1` | Host only. A persistent ban requires an authenticated player key. |
 | `/start [level] [difficulty]`, `/retry`, `/restart`, `/lobby` | Dedicated server operators can request mission changes. The server checks operator status before applying the request. |
 
 The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated server. If the roster changes while you type, check `/players` before addressing a replacement. Messages are limited to 120 printable characters and 192 UTF-8 bytes in BLACK’s Western alphabet. Each player can send four lines in a burst, then one per second. Chat history ends when you leave. The server can read whispers, and LAN traffic is unencrypted.
+
+### Squad radio
+
+Hold **K** or press and hold the controller touchpad during a mission to talk. Rebind **PUSH TO TALK** in the input menu. The gold **RADIO** strip shows who you hear and when your microphone is live. Release the control to stop. Opening a menu, typing, losing focus or leaving the room also stops capture. On Android, grant microphone access on the first press and press again after returning to the game.
+
+Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.
 
 ### Playing together
 
@@ -146,9 +152,10 @@ Hand grenades, launcher rounds and rockets use each game’s native projectile p
 
 ## Building from source
 
-Build with a recursive bRunner checkout adjacent to this repository. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
+Build with a recursive bRunner checkout adjacent to this repository. Initialize the pinned Opus submodule in bMultiplayer as well. The codec is linked into the mod, so players need no separate installation. Install Jinja2 and jsonschema in your build Python environment for bFoundry’s Mbed TLS build. Set `BRUNNER_SOURCE_DIR` at configure time for a different checkout.
 
 ```sh
+git submodule update --init vendor/opus
 cmake --preset linux-release
 cmake --build --preset linux-release --parallel "$(( $(nproc) * 4 / 5 ))"
 out/build/linux-release/tests/brunner-tests --filter campaign
@@ -217,6 +224,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `invite-chat`, `public-chat` | Exchange whispers between guests, kick one during a draft, verify the replacement inherits neither the whisper nor the mute, then ban the replacement. |
 | `chat-operator` | Try `/start` before receiving a console grant, after revocation during typing and after a fresh grant on a dedicated server. |
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
+| `radio`, `dedicated-radio` | Send different synthetic signals in both directions through real push-to-talk, measure gaps and echo in the SDL file mix, then check that inventory input cannot key the radio. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
@@ -315,7 +323,7 @@ Read the properties inside the packet callback. A saved snapshot can outlive a k
 
 ### Simulation and replication
 
-The [protocol](include/multiplayer/protocol) carries movement, arm poses and population snapshots over UDP. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guests send controls and cosmetic arm samples. The server distributes resolved poses and sends private corrections to their owners. A trigger press carries the current mission, unit, placement and weapon. The server rejects guest shot records. It uses the simulation clock for weapon cadence and discards expired button presses without replaying a backlog. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
+The [protocol](include/multiplayer/protocol) carries movement, arm poses, radio and population snapshots over UDP. Radio uses 20 ms mono Opus frames, a separate rate limit per speaker and a short playout window for reordering and loss repair. Admission, rosters, campaign values, mission baselines, shots and world transactions use TCP. Guests send controls and cosmetic arm samples. The server distributes resolved poses and sends private corrections to their owners. A trigger press carries the current mission, unit, placement and weapon. The server rejects guest shot records. It uses the simulation clock for weapon cadence and discards expired button presses without replaying a backlog. The server ties each admitted connection to a slot and incarnation. A reused slot rejects old records. The mission baseline and transactions also track application progress.
 
 A guest acknowledges shots and world events as soon as the corresponding queue accepts them. A scripted camera can keep control of the player during mission entry. The server still waits for the guest to confirm its assigned placement before accepting movement or weapon input.
 

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.3.48 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.49 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -10,7 +10,26 @@ endif()
 foundry_mods_dir(mods)
 set(package "${mods}/bmultiplayer")
 
+# Only the mod implements the codec. Keep the C library and its include path private.
+block()
+    set(BUILD_SHARED_LIBS OFF)
+    set(BUILD_TESTING OFF)
+    set(OPUS_BUILD_TESTING OFF)
+    set(OPUS_BUILD_PROGRAMS OFF)
+    set(OPUS_BUILD_SHARED_LIBRARY OFF)
+    set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+    set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+    add_subdirectory(vendor/opus EXCLUDE_FROM_ALL)
+    set_target_properties(opus PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
+endblock()
+
 add_library(CampaignNetwork OBJECT
+    src/protocol/Voice.cpp
+    src/radio/AudioBridge.cpp
+    src/radio/Radio.cpp
+    src/radio/Encoder.cpp
+    src/radio/Receiver.cpp
+    src/session/VoiceInbox.cpp
     src/campaign/ArmPose.cpp
     src/campaign/Event.cpp
     src/campaign/Health.cpp
@@ -65,7 +84,7 @@ if(WIN32)
 else()
     target_sources(CampaignNetwork PRIVATE src/platform/posix/Console.cpp)
 endif()
-target_link_libraries(CampaignNetwork PRIVATE bFoundry::SDK)
+target_link_libraries(CampaignNetwork PRIVATE bFoundry::SDK Opus::opus)
 target_include_directories(CampaignNetwork PUBLIC include)
 target_compile_features(CampaignNetwork PUBLIC cxx_std_23)
 
@@ -132,6 +151,7 @@ add_library(bMultiplayer SHARED
     src/campaign/WorldEvents.cpp
     src/ui/EndpointEntry.cpp
     src/ui/Backpack.cpp
+    src/ui/RadioControl.cpp
     src/ui/ChatControl.cpp
     src/ui/ChatDraft.cpp
     src/ui/ChatScene.cpp
@@ -148,7 +168,7 @@ add_library(bMultiplayer SHARED
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
 target_compile_features(bMultiplayer PUBLIC cxx_std_23)
-target_link_libraries(bMultiplayer PRIVATE CampaignNetwork PUBLIC bFoundry::SDK)
+target_link_libraries(bMultiplayer PRIVATE CampaignNetwork Opus::opus PUBLIC bFoundry::SDK)
 foreach(target CampaignNetwork bMultiplayer)
     target_compile_definitions(${target} PRIVATE MULTIPLAYER_BUILD)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON SKIP_BUILD_RPATH ON)
@@ -167,7 +187,8 @@ foreach(file LICENSE licenses/BLACK-XBEMultiplayer.txt licenses/black-seamless-c
     configure_file("${file}" "${package}/${file}" COPYONLY)
     set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/${file}")
 endforeach()
-set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/mod.json")
+configure_file("vendor/opus/COPYING" "${package}/licenses/opus.txt" COPYONLY)
+set_property(TARGET bMultiplayer APPEND PROPERTY LINK_DEPENDS "${package}/mod.json" "${package}/licenses/opus.txt")
 add_custom_command(TARGET bMultiplayer POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E tar cf "${CMAKE_BINARY_DIR}/bmultiplayer@${PROJECT_VERSION}.bmod"
         --format=zip mod.json lib LICENSE licenses assets
@@ -183,6 +204,7 @@ endif()
 brunner_test_option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests")
 if(BMULTIPLAYER_BUILD_TESTS)
     enable_testing()
+    brunner_add_test(campaign-radio tests/RadioTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-chat tests/ChatTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-access tests/AccessTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp LIBRARIES bMultiplayer::SDK)

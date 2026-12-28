@@ -4,12 +4,13 @@
     "bmultiplayer/inventory": "INVENTORY",
     "bmultiplayer/drop_weapon": "DROP WEAPON",
     "bmultiplayer/chat": "SQUAD CHAT",
-    "bmultiplayer/command": "CHAT COMMAND"
+    "bmultiplayer/command": "CHAT COMMAND",
+    "bmultiplayer/radio": "PUSH TO TALK"
   },
   "translations": {
-    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)", "bmultiplayer/inventory": "INVENTAIRE", "bmultiplayer/drop_weapon": "LÂCHER L'ARME", "bmultiplayer/chat": "DISCUSSION", "bmultiplayer/command": "COMMANDE" },
-    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)", "bmultiplayer/inventory": "INVENTAR", "bmultiplayer/drop_weapon": "WAFFE ABLEGEN", "bmultiplayer/chat": "TRUPPENCHAT", "bmultiplayer/command": "CHATBEFEHL" },
-    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "LASCIA ARMA", "bmultiplayer/chat": "CHAT DI SQUADRA", "bmultiplayer/command": "COMANDO CHAT" },
-    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "SOLTAR ARMA", "bmultiplayer/chat": "CHAT DE EQUIPO", "bmultiplayer/command": "COMANDO DE CHAT" }
+    "fr": { "bmultiplayer/regroup": "REGROUPER (MAINTENIR)", "bmultiplayer/inventory": "INVENTAIRE", "bmultiplayer/drop_weapon": "LÂCHER L'ARME", "bmultiplayer/chat": "DISCUSSION", "bmultiplayer/command": "COMMANDE", "bmultiplayer/radio": "RADIO (MAINTENIR)" },
+    "de": { "bmultiplayer/regroup": "SAMMELN (HALTEN)", "bmultiplayer/inventory": "INVENTAR", "bmultiplayer/drop_weapon": "WAFFE ABLEGEN", "bmultiplayer/chat": "TRUPPENCHAT", "bmultiplayer/command": "CHATBEFEHL", "bmultiplayer/radio": "FUNK (HALTEN)" },
+    "it": { "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "LASCIA ARMA", "bmultiplayer/chat": "CHAT DI SQUADRA", "bmultiplayer/command": "COMANDO CHAT", "bmultiplayer/radio": "RADIO (TIENI PREMUTO)" },
+    "es": { "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)", "bmultiplayer/inventory": "INVENTARIO", "bmultiplayer/drop_weapon": "SOLTAR ARMA", "bmultiplayer/chat": "CHAT DE EQUIPO", "bmultiplayer/command": "COMANDO DE CHAT", "bmultiplayer/radio": "RADIO (MANTENER)" }
   }
 }

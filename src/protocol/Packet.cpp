@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/protocol/Chat.hpp>
+#include <multiplayer/protocol/Voice.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -64,6 +65,8 @@ namespace multiplayer::protocol
                 if (body[4] == static_cast<std::uint8_t>(Decision::Start))
                     return campaign::ValidStage(body[5], 1) && body[6] <= 3;
                 return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
+            case Kind::Radio:
+                return Voice::Valid(body);
             case Kind::Arms:
                 return body.size() == ArmsSize;
             case Kind::Say:

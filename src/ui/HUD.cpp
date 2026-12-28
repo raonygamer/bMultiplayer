@@ -26,6 +26,34 @@ namespace multiplayer::ui
         constexpr auto Red = ShadedFromARGB(0xFFFF8061);   ///< Wounded teammate.
         constexpr auto Back = ShadedFromARGB(0xC00B0D0D);  ///< Dark backing over bright levels.
 
+        /// @param painter Native game canvas.
+        /// @param status Active microphones on this playback tick.
+        /// @param labels Local sanitized names.
+        void DrawRadio(Painter& painter, const radio::Status& status, const Callsigns& labels)
+        {
+            using radio::Microphone;
+            float y = 103;
+            const auto line = [&](std::string_view text, bool error)
+            {
+                const auto colour = error ? Red : Brass;
+                painter.Rectangle({ 34, y - 3, painter.Measure(text, 12) + 18, 18 }, Back);
+                painter.Rectangle({ 34, y - 3, 3, 18 }, colour);
+                painter.Text(text, { 42, y }, 12, Ivory, TextAlign::Left, true);
+                y += 20;
+            };
+            if (status.Input == Microphone::Live)
+                line("RADIO   TRANSMITTING", false);
+            else if (status.Input == Microphone::Opening)
+                line("RADIO   OPENING MIC", false);
+            else if (status.Input == Microphone::Unavailable)
+                line("RADIO   CHECK MIC ACCESS", true);
+            if (status.Silent)
+                line("RADIO   NO AUDIO OUTPUT", true);
+            for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+                if (status.Speakers & (1u << slot))
+                    line(std::format("RADIO   {}", labels.Get(slot)), false);
+        }
+
         /// @param painter Game canvas.
         /// @param message Instruction for the player.
         /// @param progress Optional completion fraction.
@@ -108,7 +136,8 @@ namespace multiplayer::ui
         }
     }
 
-    HUD::HUD(const session::Session& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock) :
+    HUD::HUD(const session::Session& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock, const radio::Status& voice) :
+        radio(voice),
         pause(clock),
         network(service),
         actors(characters),
@@ -147,6 +176,7 @@ namespace multiplayer::ui
         }
 
         names.Update(network);
+        DrawRadio(painter, radio, names);
         std::array<Marker, Capacity - 1> markers = {};
         std::array<std::string_view, Capacity> captions = {};
         std::size_t count = 0;

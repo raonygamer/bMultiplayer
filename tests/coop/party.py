@@ -80,6 +80,7 @@ class Party:
         self.profiles = profiles
         self.guest_fps = guest_fps
         self.release = release
+        self.audio = None
         sources = [mods] if isinstance(mods, Path) else mods
         self.folder = sources[0] if len(sources) == 1 and sources[0].is_dir() else None
         self.archives = []
@@ -228,6 +229,8 @@ class Client:
         dedicated = host and (rules or {}).get("role") == "dedicated"
         command = [str(exe), f"--game={disc}", f"--mods={self.root / 'mods'}",
                    f"--hdd={self.root / 'storage'}", f"--debug-http={self.port}"]
+        if self.party.audio and not dedicated:
+            self.env.update(self.party.audio(self))
         if dedicated:
             command.append("--headless")
         else:

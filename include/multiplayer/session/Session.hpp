@@ -8,6 +8,7 @@
 #include <multiplayer/session/Invitation.hpp>
 #include <multiplayer/session/Prediction.hpp>
 #include <multiplayer/session/Replication.hpp>
+#include <multiplayer/session/VoiceInbox.hpp>
 
 namespace multiplayer::session
 {
@@ -76,6 +77,16 @@ namespace multiplayer::session
         Room GetRoom() const noexcept override;
         /// @return Current occupants to pin direct messages and commands to a draft.
         Audience GetAudience() const noexcept;
+
+        /// @return Audible occupants, omitting the local player, dedicated seat and local mutes.
+        Audience GetSpeakers() const noexcept;
+
+        /// @param frame Local microphone data, with the encoder's playout serial.
+        /// @return Whether at least one current peer was sent the packet.
+        bool Speak(const protocol::Voice& frame);
+        /// @param slot Non-local speaker.
+        /// @return Next unread fragment from the current occupant only.
+        std::optional<protocol::Voice> Listen(std::uint8_t slot) noexcept;
 
         /// @return History for this connection only.
         const ChatLog& GetChat() const noexcept
@@ -240,6 +251,7 @@ namespace multiplayer::session
         /// One occupied room slot.
         struct Participant
         {
+            VoiceInbox Voice;                                                              ///< Unread packets and relay budget for this speaker.
             ChatBudget Budget;                                                             ///< Per-sender chat limit, reset on a new connection.
             std::optional<std::uint32_t> LastLine;                                         ///< Last accepted reliable chat sequence.
             Member Record;                                                                 ///< Server-selected gameplay identity, separate from connection privileges.
@@ -395,6 +407,11 @@ namespace multiplayer::session
         /// @param header Validated campaign route.
         /// @param body Typed packet contents.
         void Dispatch(const net::Connection& from, const protocol::Header& header, Bytes body);
+        /// @param source Server-validated sender.
+        /// @param serial Voice playout counter, unaffected by other frame types.
+        /// @param body Validated mono frame or release marker.
+        /// @return Whether the packet was queued to any other player.
+        bool ForwardVoice(std::uint8_t source, std::uint32_t serial, Bytes body);
         /// @param header Route authorized for this recipient.
         /// @param body Packet body validated by its decoder.
         void Apply(const protocol::Header& header, Bytes body);

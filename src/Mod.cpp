@@ -14,6 +14,7 @@
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/HUD.hpp>
 #include <multiplayer/ui/Lobby.hpp>
+#include <multiplayer/ui/RadioControl.hpp>
 
 #include <foundry/Features.hpp>
 #include <foundry/I18n.hpp>
@@ -55,6 +56,7 @@ namespace multiplayer
                 validation(image),
                 configuration(context.DataDirectory / "session.json"),
                 Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt"),
+                radio(context.Host.AudioOutput),
                 debugMenu(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::debug::DebugMenuAccess>([this](auto& access)
             {
                 if (Network.GetRoom().Mode == Role::Guest)
@@ -254,7 +256,10 @@ namespace multiplayer
                 Supplies.Synchronize(Network, local, Effects.GetItems().Transferring());
                 Network.EndFrame();
                 if (dedicated)
+                {
+                    radio.Update(Network, false);
                     return;
+                }
                 const auto room = Network.GetRoom();
                 auto& scenes = foundry::GetRuntime().GetScenes();
                 if (hud && !scenes.Contains(hud))
@@ -269,9 +274,10 @@ namespace multiplayer
                                      game && game->IsInMission() && !game->Next && !game->Paused && (!game->Stalled || local.Waiting) &&
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
+                radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible());
                 const bool visible = !Pause.HasMenu() && !lobby.Chat.Visible() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
-                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause);
+                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause, radio.GetStatus());
                 else if (hud && !visible)
                 {
                     scenes.Remove(*hud);
@@ -296,6 +302,7 @@ namespace multiplayer
             campaign::Ammunition Reserves;                                                      ///< Shared reserve and HUD decisions.
             campaign::Progression Missions;                                                     ///< Guest mission transitions.
             session::Session Network;                                                           ///< Shared service.
+            ui::RadioControl radio;                                                             ///< Mission voice never owns the game mix.
             foundry::events::EventBus::Subscription debugMenu;                                  ///< Block offline debug tools throughout guest admission and play.
             campaign::Actors Characters = { Network, Settings };                                ///< Native partner and AI controllers.
             campaign::Armory Supplies = { Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.

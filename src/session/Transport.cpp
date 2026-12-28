@@ -98,6 +98,51 @@ namespace multiplayer::session
         return SendFrame(*link, { type, route, incarnation, peers[index].ID, ++sequence }, Bytes(outgoing).first(size));
     }
 
+    Audience Session::GetSpeakers() const noexcept
+    {
+        Audience result{};
+        if (room.GetLocalPlayer() < Capacity)
+        {
+            for (auto slot = room.FirstPlayer(); slot < Capacity; ++slot)
+                if (slot != room.Local && peers[slot].ID != chat.muted[slot] && (room.Members & (1u << slot)))
+                    result[slot] = peers[slot].ID;
+        }
+        return result;
+    }
+
+    bool Session::Speak(const Voice& frame)
+    {
+        const auto payload = frame.Payload();
+        if (room.Local >= Capacity || room.IsDedicatedServer() || !incarnation || !Voice::Valid(payload))
+            return false;
+        if (room.Mode == Role::Host)
+            return ForwardVoice(0, frame.Serial, payload);
+        const auto& hostPeer = peers[0];
+        return room.Mode == Role::Guest && hostPeer.Link &&
+               SendFrame(*hostPeer.Link, { Kind::Radio, room.Local, incarnation, hostPeer.ID, frame.Serial }, payload);
+    }
+
+    std::optional<Voice> Session::Listen(std::uint8_t slot) noexcept
+    {
+        if (slot >= Capacity || slot == room.Local || !peers[slot].ID || chat.muted[slot] == peers[slot].ID)
+            return {};
+        return peers[slot].Voice.Take();
+    }
+
+    bool Session::ForwardVoice(std::uint8_t source, std::uint32_t serial, Bytes body)
+    {
+        bool sent = false;
+        for (std::uint8_t target = 1; target < Capacity; ++target)
+        {
+            const auto& recipient = peers[target];
+            if (source == target || !recipient.Link || !recipient.ID)
+                continue;
+            const auto route = static_cast<std::uint8_t>((target << 4) | source);
+            sent |= SendFrame(*recipient.Link, { Kind::Radio, route, peers[source].ID, recipient.ID, serial }, body);
+        }
+        return sent;
+    }
+
     void Session::ReplicatePeers()
     {
         for (std::uint8_t source = 1; source < Capacity; ++source)
@@ -139,6 +184,16 @@ namespace multiplayer::session
         const auto& link = peers[room.Mode == Role::Host ? source : 0].Link;
         if (!link || from.GetID() != link->GetID())
             return;
+        if (type == Kind::Radio)
+        {
+            // The connection and both incarnations above must match before voice enters
+            // its own budget. Voice never spends the gameplay allowance or keeps a seat alive.
+            if (target != room.Local || !header.Session || !header.Recipient || (room.Dedicated && !source))
+                return;
+            if (peers[source].Voice.Accept(header.Sequence, body, now, !room.IsDedicatedServer() && chat.muted[source] != header.Session) && room.Mode == Role::Host)
+                ForwardVoice(source, header.Sequence, body);
+            return;
+        }
         if (room.Mode == Role::Host)
         {
             if (type != Kind::Controls && type != Kind::Name && type != Kind::Arms && type != Kind::Press &&
