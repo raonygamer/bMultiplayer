@@ -164,8 +164,7 @@ namespace multiplayer::campaign
 
     bool Travel::AtGate(std::uint8_t slot, const Player& peer) const noexcept
     {
-        return slot && slot < Capacity && network.GetSampleAge(slot) <= 250 &&
-               (Reached(slot).Target == peer.Unit + 1 || Accompanied(slot, peer));
+        return slot && slot < Capacity && (Reached(slot).Target == peer.Unit + 1 || Accompanied(slot, peer));
     }
 
     void Travel::Confirm(std::uint8_t unit) noexcept
@@ -187,15 +186,15 @@ namespace multiplayer::campaign
             if (!(room.Members & (1 << slot)))
                 continue;
             const auto* peer = network.GetSample(slot);
-            // A position expires long before the session removes a silent peer.
-            // Unloading the old buffer on that gap cannot be undone on reconnect.
             if (!peer || !peer->Ready || peer->Level != world.Level)
                 return true;
             if (peer->Down)
                 continue;
             if (peer->Joining || peer->Unit != world.Unit)
                 return true;
-            if (!AtGate(slot, *peer))
+            // The body stays at the door while a connection stalls. Preserve
+            // that fact in corrections, but keep both buffers until contact resumes.
+            if (network.GetSampleAge(slot) > 250 || !AtGate(slot, *peer))
                 return true;
         }
         return false;

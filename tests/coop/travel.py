@@ -81,25 +81,29 @@ def squad_fall(host, guest):
     guest.move(start)
     for client in (host, guest):
         client.wait(lambda: settled(client, 2), "advance after falling through the gate", 15)
+    # The streaming transition can finish while both characters are still
+    # airborne. Compare live heights until the host and both guest poses land.
+    def landed():
+        heights = [host.probe()["position"][1], partner()["position"][1], guest.probe()["position"][1]]
+        return max(heights) < start[1] - 5 and max(heights) - min(heights) < .2
+
+    host.wait(landed, "reach the lower floor on both machines", 4)
     floor = host.probe()["position"][1]
-    assert start[1] > floor + 2
-    host.wait(lambda: abs(partner()["position"][1] - floor) < .35, "reach the lower floor", 4)
     time.sleep(.35)
     after = partner()
-    assert abs(after["position"][1] - floor) < .35
+    assert landed() and abs(after["position"][1] - floor) < .35
     assert after["state"] == 0 and before["slot"] == after["slot"]
     assert host.lines().count("multiplayer: partner 1 actor ") == spawn
     print(f"Partner fell {start[1] - after['position'][1]:.1f} metres and kept controller {after['slot']}", flush=True)
 
 
-def approach(host, guest):
+def approach(host, player, offset=0.):
     """Start close enough to walk through the first Foundry gate."""
-    activate(guest, host, 1)
     # The first Foundry gate runs north-south. Approach it from the east
     # under player control so the sweep has a real entry direction.
     door = next(area for area in triggers(host).values() if area["operation"] == 2 and area["unit"] == 2)
     x, y, z = centre(door)
-    guest.move([x + door["half"][0] + .8, y - door["half"][1] + .1, z], -math.pi / 2)
+    player.move([x + door["half"][0] + .8, y - door["half"][1] + .1, z + offset], -math.pi / 2)
     time.sleep(.8)
 
 
@@ -115,6 +119,7 @@ def waiting(clients, *targets):
 def door_assist(host, guest, last):
     """Back out after the server lands directly alongside a waiting player."""
     clients = (host, guest, last)
+    activate(guest, host, 1)
     approach(host, guest)
     with guest.holding("w"):
         guest.wait(lambda: pose(guest)["waiting"] == 2, "approach from the east", 3)
@@ -143,6 +148,7 @@ def door_assist(host, guest, last):
 
 def door_regroup(host, guest):
     """A physical retreat and a regroup must each cancel the earlier crossing."""
+    activate(guest, host, 1)
     approach(host, guest)
     clients = (host, guest)
     assert waiting(clients, 0, 0)
@@ -177,10 +183,19 @@ def boundary_loss(host, guest, link):
     activate(guest, host, 1)
     wait_at_door(guest, host, 1)
     crossing = guest.probe()["position"][:3]
+    approach(host, host, 1.15)
     loads = [pose(c)["load"] for c in (host, guest)]
     link.block = "both"
     guest.wait(lambda: len(guest.probe()["players"]) == 1, "expire only the host position", 5)
-    time.sleep(3.5)
+    assert waiting((host,), 0, 2)
+    # The body stayed inside the gate, but its last input is too old for
+    # the host to release the previous unit even when both players arrive.
+    with host.holding("w"):
+        host.wait(lambda: waiting((host,), 2, 2), "hold both players at the silent gate", 3)
+    time.sleep(.5)
+    assert waiting((host,), 2, 2)
+    host.key("s", .8)
+    host.wait(lambda: waiting((host,), 0, 2), "back away before restoring the link", 3)
     assert guest.probe()["members"] == 3 and pose(guest)["waiting"] == 2
     assert host.probe()["unit"] == guest.probe()["unit"] == 1
     link.block = None

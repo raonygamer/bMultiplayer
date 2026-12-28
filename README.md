@@ -164,7 +164,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
 | `dedicated-finale` | Finish Spetriniv on an invite server. Verify automatic rotation stops, the guest saves and retains operator control, and a console start works. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
-| `boundary-loss` | Lose contact while a guest waits at a door, restore the patrol and verify that leaving the session releases the host. |
+| `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |
@@ -253,7 +253,7 @@ Each guest has a dedicated character controller and collider on the server. The 
 
 The server resolves bullet hits, melee strikes and shock waves on guest characters. BLACK normally gives enemies a 100% blank chance against the squad. When the target represents a player the server keeps the native range and difficulty roll. A second hit on the guest's copy can play a reaction without taking health again. The server tracks health by participant and mission attempt, charges each successful treatment against that player’s kits and marks a lethal hit before accepting another action. The server runs falling objects through the same volume, speed and direction checks as BLACK’s player. Ordinary impacts cost up to 50 HP. A lethal crush downs the player immediately.
 
-The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests. The **WAIT FOR YOUR TEAM** prompt uses the same arrival check as the server’s decision to release the old unit. A player placed beside a teammate at the gate can count even when the landing is outside the narrow trigger.
+The server tests each player's swept path against the resident script volumes using that character's stance height. Guests follow the host's ordered list of fired areas. The server accepts no coordinates or script keys for crossing requests. The **WAIT FOR YOUR TEAM** prompt shows the server’s confirmed arrivals. After 250 ms without contact from a living guest, the server keeps the old unit loaded until contact resumes or the guest leaves. A player placed beside a teammate at the gate can count even when the landing is outside the narrow trigger.
 
 Only the server advances shared secondary objectives. It checks remote players against its own pickup pool and lets BLACK run the collection script. Each player resumes from the last action covered by their mission baseline or accepted into their reliable stream. A player who passes an item entirely offline needs to approach it again.
 

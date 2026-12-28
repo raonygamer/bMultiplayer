@@ -39,7 +39,7 @@ namespace multiplayer::campaign
         void Arrived(std::uint8_t slot, std::uint8_t leader) noexcept;
         /// @param slot Guest route on the server.
         /// @param peer Character in the current unit.
-        /// @return Whether this character counts toward releasing the streaming gate.
+        /// @return Whether the server has observed this character at the streaming gate.
         bool AtGate(std::uint8_t slot, const Player& peer) const noexcept;
         /// @param unit Gate the server acknowledged for this guest, or zero after leaving it.
         void Confirm(std::uint8_t unit) noexcept;
