@@ -57,10 +57,10 @@ namespace multiplayer::tests
             if (campaign::IsReinforcement(actor.Object.Key))
             {
                 if (const auto source = campaign::Actors::FindSpawn(*objects, actor.Object.Key))
-                    observed.emplace(key, source->Object.ID());
+                    observed.emplace(key, Arrival{ source->Object.ID(), actor.Position });
             }
             else
-                observed.emplace(key, key);
+                observed.emplace(key, Arrival{ key, actor.Position });
         }
     }
 

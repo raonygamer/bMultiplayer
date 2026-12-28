@@ -74,6 +74,14 @@ namespace multiplayer::campaign
         return wave.Passes > 1 && !entry.Cleared && entry.Soldier == Identity{} && now >= wave.Start + entry.Delay;
     }
 
+    bool WaveSchedule::CanReuse(const Entry& waiting, const Entry& other, float now) const noexcept
+    {
+        if (!other.Cleared || other.Soldier == Identity{} || waiting.Batch != other.Batch || waiting.Source == Identity{})
+            return false;
+        const auto& wave = waves[waiting.Batch];
+        return wave.Required && Due(waiting, now) && now >= wave.Start + waiting.Delay + Intermission;
+    }
+
     void WaveSchedule::Retry(Entry& entry, float now) const noexcept
     {
         const auto& wave = waves[entry.Batch];
@@ -97,7 +105,6 @@ namespace multiplayer::campaign
 
     void WaveSchedule::Advance(float now) noexcept
     {
-        constexpr float Intermission = 2.5f;
         std::array<unsigned, Limit> cleared{};
         for (const auto& entry : entries)
             if (entry.Cleared)

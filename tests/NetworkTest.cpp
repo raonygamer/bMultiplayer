@@ -96,6 +96,43 @@ namespace
         REQUIRE(!waves.Due(*delayed, 84.f) && waves.Due(*delayed, 84.5f));
     }
 
+    /// A blocked soldier can only borrow a completed entrance within this pass of its own scripted attack.
+    void TestWaveEntrances()
+    {
+        campaign::WaveSchedule waves;
+        constexpr auto Triple = ServerRules::PopulationLimit;
+        auto* opening = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, Triple, true);
+        auto* waiting = waves.Begin({ 2, 1 }, 5, 0.f, 5.f, Triple, true);
+        auto* other = waves.Begin({ 3, 1 }, 5, .05f, 0.f, Triple, true);
+        auto* far = waves.Begin({ 4, 1 }, 6, 0.f, 0.f, Triple, true);
+        auto* patrol = waves.Begin({ 5, 1 }, 5, 0.f, 0.f, Triple, false);
+        auto* guard = waves.Begin({ 6, 1 }, 5, 0.f, 0.f, Triple, false);
+        REQUIRE(opening && waiting && other && far && patrol && guard);
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
+        opening->Cleared = true;
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
+        opening->Cleared = false;
+        opening->Soldier = { 9, 3 };
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
+        opening->Cleared = true;
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 7.49f));
+        REQUIRE(waves.CanReuse(*waiting, *opening, 7.5f));
+        for (auto* unrelated : { other, far, patrol })
+        {
+            unrelated->Soldier = { 9, 4 };
+            unrelated->Cleared = true;
+            REQUIRE(!waves.CanReuse(*waiting, *unrelated, 8.f));
+        }
+        REQUIRE(!waves.CanReuse(*guard, *patrol, 8.f));
+        waiting->Soldier = { 9, 5 };
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
+        waiting->Cleared = true;
+        waves.Advance(8.f);
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 20.f));
+        waves.Release(*waiting);
+        REQUIRE(!waves.CanReuse(*waiting, *opening, 21.f));
+    }
+
     /// Staggered arrivals share a wave, even when the opening group has already died.
     void TestWaves()
     {
@@ -2293,6 +2330,7 @@ static int Run()
     TestCadence();
     TestWaves();
     TestWavePressure();
+    TestWaveEntrances();
     TestEntry();
     TestMarkers();
     TestLoadouts();

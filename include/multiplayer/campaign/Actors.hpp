@@ -165,10 +165,20 @@ namespace multiplayer::campaign
         void RememberPlayers(black::AIBrain& brain, std::uint32_t seen, const Room& room) const;
         /// @param world Resident mission.
         void Reinforce(black::World& world);
+        /// Choose a clear authored position for a scheduled extra.
+        /// @param world Resident mission.
+        /// @param pool Native actors that can occupy an entrance.
+        /// @param objects Script objects from the loaded units.
+        /// @param entry Reservation being filled.
+        /// @param point Original mission entrance.
+        /// @return The original or a cleared neighbouring entrance in this attack, or null to wait.
+        const black::CharacterSpawn* Entrance(const black::World& world, const black::CharacterPool& pool, const black::MissionObjects& objects, const WaveSchedule::Entry& entry, const black::CharacterSpawn& point);
+
         /// @param point Verified, resident enemy template.
         /// @param key Unique network identity for this extra actor.
+        /// @param placement Initial feet and heading, or null at the original entrance.
         /// @return Whether a new, independent enemy was created.
-        bool Recruit(const black::CharacterSpawn& point, Identity key);
+        bool Recruit(const black::CharacterSpawn& point, Identity key, const black::Vector4* placement);
         /// @param world Resident mission.
         /// @param pool Character allocator.
         /// @param point Source recovered from the current mission object lists.

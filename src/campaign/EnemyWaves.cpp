@@ -4,6 +4,7 @@
 #include <foundry/black/Sound.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace multiplayer::campaign
 {
@@ -19,6 +20,27 @@ namespace multiplayer::campaign
         {
             const float x = feet[0] - point[0], y = feet[1] - point[1], z = feet[2] - point[2];
             return x * x + y * y + z * z < radius * radius;
+        }
+
+        /// Test a spawn against the player and every active controller.
+        /// @param world Active mission.
+        /// @param pool Live characters, including remote partners.
+        /// @param position Authored entrance.
+        /// @return Whether any living body is too close to admit a reinforcement.
+        bool Blocked(const World& world, const CharacterPool& pool, const Vector4& position)
+        {
+            return Occupied(world.Local.Position, position, 2.f) ||
+                   std::ranges::any_of(pool.Active(), [&](const auto& actor)
+            {
+                return actor && actor->LifeState == Character::Alive && Occupied(actor->Position, position, IsPartner(actor->Object.Key) ? 2.f : .95f);
+            });
+        }
+
+        /// @param point Current script object, if resident.
+        /// @return Whether the script still permits an arrival at this entrance.
+        bool Armed(const CharacterSpawn* point)
+        {
+            return point && point->Enabled && point->Allowed && point->Open && point->Remaining && point->Record;
         }
     }
 
@@ -95,10 +117,39 @@ namespace multiplayer::campaign
         });
     }
 
-    bool Actors::Recruit(const CharacterSpawn& point, Identity key)
+    const CharacterSpawn* Actors::Entrance(const World& world, const CharacterPool& pool, const MissionObjects& objects, const WaveSchedule::Entry& entry, const CharacterSpawn& point)
+    {
+        const auto& origin = point.Record->Placement;
+        if (!Blocked(world, pool, origin))
+            return &point;
+
+        // Only reuse an entrance from a fallen member of this pass. A single
+        // activation can cover both sides of the map or different storeys.
+        const CharacterSpawn* best = nullptr;
+        float nearest = 5.f * 5.f;
+        for (const auto& other : waves.Entries())
+        {
+            if (!waves.CanReuse(entry, other, world.Timer.Time))
+                continue;
+            const auto candidate = FindSpawn(objects, other.Source);
+            if (!Armed(candidate.Get()) || candidate->Group != point.Group)
+                continue;
+            const auto& position = candidate->Record->Placement;
+            const float x = position[0] - origin[0], z = position[2] - origin[2];
+            const float distance = x * x + z * z;
+            if (distance < nearest && std::abs(position[1] - origin[1]) <= 1.25f && !Blocked(world, pool, position))
+            {
+                nearest = distance;
+                best = candidate.Get();
+            }
+        }
+        return best;
+    }
+
+    bool Actors::Recruit(const CharacterSpawn& point, Identity key, const Vector4* placement)
     {
         auto* manager = AIManager::Get();
-        if (!manager || point.Definition->Kind < CharacterDefinition::FirstEnemy)
+        if (!manager || point.Definition->Kind < CharacterDefinition::FirstEnemy || (placement && !PrepareTarget()))
             return false;
         // A reinforcement inherits the point's loadout and orders, never its
         // links, tracked actor or death triggers.
@@ -106,6 +157,13 @@ namespace multiplayer::campaign
         if (!actor || !actor->Brain || actor->Brain->Body != actor)
             return false;
         actor->Object.Key = key;
+        if (placement)
+        {
+            // The brain retains its source record. Never edit the record or
+            // borrow another point's loadout, orders or script links.
+            *target = *placement;
+            Character::Place(actor, target);
+        }
         if (network.GetRoom().Mode == Role::Host && settings.Get())
             actor->Health *= ServerRules::Scale(settings.Get()->EnemyHealth);
         return true;
@@ -125,7 +183,7 @@ namespace multiplayer::campaign
             if (entry.Source == Identity{})
                 continue;
             const auto point = FindSpawn(*objects, entry.Source);
-            if (!point || !point->Enabled || !point->Allowed || !point->Open || !point->Remaining || !point->Record)
+            if (!Armed(point.Get()))
             {
                 waves.Release(entry);
                 continue;
@@ -145,19 +203,20 @@ namespace multiplayer::campaign
             // The attacks themselves can use both reserved controllers.
             const bool objective = point->Mode || point->Object.LinkCount;
             const auto reserveSlots = objective ? 0u : 2u;
-            const auto& position = point->Record->Placement;
             if (!ai->Free || (!objective && (!ai->Free->NextFree || !ai->Free->NextFree->NextFree)) || pool->Count + reserveSlots >= pool->Capacity ||
-                FreeBehaviours(*ai) <= reserveSlots || !Resident(world, *pool, *point) || Occupied(world.Local.Position, position, 2.f) ||
-                std::ranges::any_of(pool->Active(), [&](const auto& actor)
+                FreeBehaviours(*ai) <= reserveSlots || !Resident(world, *pool, *point))
             {
-                return actor && actor->LifeState == Character::Alive && Occupied(actor->Position, position, IsPartner(actor->Object.Key) ? 2.f : .95f);
-            }))
+                waves.Retry(entry, now);
+                continue;
+            }
+            const auto* entrance = Entrance(world, *pool, *objects, entry, *point);
+            if (!entrance)
             {
                 waves.Retry(entry, now);
                 continue;
             }
             const auto key = ReinforcementKey(entry.Source, ++waveSerial);
-            if (!Find(key) && Recruit(*point, key))
+            if (!Find(key) && Recruit(*point, key, entrance == point.Get() ? nullptr : &entrance->Record->Placement))
                 entry.Soldier = key;
             else
                 waves.Retry(entry, now);

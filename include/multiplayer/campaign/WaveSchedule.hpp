@@ -58,6 +58,13 @@ namespace multiplayer::campaign
         /// @return Whether an unlinked soldier is due.
         bool Due(const Entry& entry, float now) const noexcept;
 
+        /// Check whether another entrance belongs to this pass and has already served its soldier.
+        /// @param waiting Blocked extra that has reached its scheduled time.
+        /// @param other Candidate reservation from this schedule.
+        /// @param now Simulation time.
+        /// @return Whether the host may check this entrance for proximity and clearance.
+        bool CanReuse(const Entry& waiting, const Entry& other, float now) const noexcept;
+
         /// @param entry An extra soldier denied space by the level, pool or players.
         /// @param now Simulation time. Never hold up mission logic indefinitely.
         void Retry(Entry& entry, float now) const noexcept;
@@ -93,6 +100,7 @@ namespace multiplayer::campaign
             float LastActive = -1.f; ///< Last tick with a deployed member of this pass.
         };
 
+        static constexpr float Intermission = 2.5f;           ///< Pause between attacks and grace period to clear an entrance.
         static constexpr auto Limit = 4 * protocol::NPCCount; ///< Room for delayed spawns and both resident units.
         std::array<Entry, Limit> entries{};                   ///< One per armed point, independent of actor slot recycling.
         std::array<Wave, Limit> waves{};                      ///< Index shared across the point's successive passes.

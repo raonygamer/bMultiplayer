@@ -111,7 +111,14 @@ namespace multiplayer::tests
             std::uint8_t Seat = Unassigned; ///< Actual attacker in the native death call.
         };
 
-        std::map<std::uint64_t, std::uint64_t> observed;                       ///< Live placement or reinforcement key to its mission source.
+        /// First live frame of one member of a scripted attack.
+        struct Arrival
+        {
+            std::uint64_t Source; ///< Mission entrance that owns the arrival.
+            black::Vector4 Feet;  ///< First position observed on this machine.
+        };
+
+        std::map<std::uint64_t, Arrival> observed;                             ///< Each original or bonus attacker's first live frame.
         bool watching = false;                                                 ///< Collect attackers each simulation frame during one defence.
         bool reacquired = false;                                               ///< The interrupted attacker selected another valid target.
         bool interrupt = false;                                                ///< Arm a single native target loss on the server.

@@ -232,7 +232,12 @@ namespace multiplayer::campaign
                     return;
             }
             if (extra)
-                Recruit(*point, pose.Key);
+            {
+                // Begin at the first authoritative sample. The original
+                // entrance may be blocked or far behind a late joiner.
+                const black::Vector4 placement{ pose.Feet[0], pose.Feet[1], pose.Feet[2], pose.Angles[0] };
+                Recruit(*point, pose.Key, &placement);
+            }
             else
                 black::CharacterSpawn::Spawn(point);
         }

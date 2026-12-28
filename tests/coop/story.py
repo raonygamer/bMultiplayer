@@ -221,6 +221,19 @@ def hold_attack(host):
         assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
 
 
+def check_entrances(server, client, blocked, alternate):
+    """Compare first live frames, including the untouched scripted attack."""
+    for name, records in (("Host", server), ("Guest", client)):
+        positions = {key: feet[:3] for key, feet in records["arrivals"]}
+        entrants = [key for key, source in records["actors"] if source in blocked and key != source]
+        assert len(entrants) == len(blocked), (name, entrants)
+        for key in entrants:
+            assert math.dist(positions[key], alternate) < .65, (name, hex(key), positions[key])
+        for key, point in blocked.items():
+            assert math.dist(positions[key], point) < .65, (name, hex(key), positions[key])
+        print(f"{name} saw both extra soldiers at the cleared entrance and both originals at their own", flush=True)
+
+
 def defend(host, guest):
     """Defend the Treneska position through native spawn, damage and death callbacks."""
     initial = guest.probe()["kills"]
@@ -242,6 +255,14 @@ def defend(host, guest):
     seen = {key: set() for key in attackers}
     attempts = {}
     held = False
+    # Stand on one entrance in the second attack. Two delayed placements
+    # are inside the clearance radius. Only the third entrance is free.
+    blocked = {0x72AE332601C7D16F: [-827.138, -.738, 503.051],
+               0x72AE332601C7D170: [-825.988, -1.289, 501.814]}
+    entrance = blocked[0x72AE332601C7D170]
+    alternate = [-825.669, -.72, 504.833]
+    waiting = guest.probe()["position"][:3] if passes > 1 else None
+    prior = None
     deadline = time.monotonic() + 90 * passes
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
@@ -258,6 +279,9 @@ def defend(host, guest):
                 deadline += time.monotonic() - before
                 held = True
                 continue
+        if passes > 1 and prior is None and any(a.get("source") == 0x72AE332601C7D171 for a in roster.values()):
+            prior = host.probe()["position"][:3]
+            host.move(entrance)
         peers = enemies(guest)
         target = None
         for key, actor in roster.items():
@@ -269,7 +293,17 @@ def defend(host, guest):
             # Avoid pursuing one moving target while ignoring everyone else.
             if target is None or attempts.get(key, 0) < attempts.get(target, 0):
                 target = key
+        if prior and all(seen[source] for source in blocked):
+            host.move(prior)
+            prior = []
         if not target:
+            # A melee kill can otherwise leave the guest occupying the last
+            # free entrance while both players wait for the next arrival.
+            if prior and math.dist(guest.probe()["position"][:3], entrance) < 7:
+                try:
+                    guest.move(waiting)
+                except PlayerDown:
+                    rescue_defender(host, guest)
             if all(len(ids) == passes for ids in seen.values()) and not any(
                     a.get("source", k) in attackers for k, a in roster.items()):
                 # The final script runs several seconds after combat has ended.
@@ -309,6 +343,7 @@ def defend(host, guest):
     assert kills == len(victims), (kills, list(map(hex, victims)))
     if passes > 1:
         assert held, "the last wave did not fill the controller pool"
+        check_entrances(log, peer, blocked, alternate)
         # A native soldier can kill a new arrival between two swings.
         # Require the same live identities on both copies, even for those
         # short-lived actors, without assuming simultaneous debugger polls.

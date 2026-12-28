@@ -66,8 +66,12 @@ namespace multiplayer::tests
                 return { { "watching", true } };
             }
             result["actors"] = JSON::array();
-            for (const auto& [key, source] : observed)
-                result["actors"].push_back({ key, source });
+            result["arrivals"] = JSON::array();
+            for (const auto& [key, arrival] : observed)
+            {
+                result["actors"].push_back({ key, arrival.Source });
+                result["arrivals"].push_back({ key, arrival.Feet });
+            }
             result["interrupted"] = interrupted;
             result["continued"] = continued;
             result["reacquired"] = reacquired;
