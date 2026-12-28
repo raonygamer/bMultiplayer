@@ -686,12 +686,14 @@ def split_focus(host, guest):
 
 
 def crowded_focus(host, guests):
-    """Admit a visible fourth player to a soldier's full three-entry threat table."""
+    """Admit the last human seat to a soldier's full three-entry threat table."""
     target, _, _, local, _, _, _ = watch_shooter(host, guests[0])
     roster = host.probe("actors", targets=True)
     partners = {a["partner"]: a["target_id"] for a in roster["actors"] if a["partner"] != 15}
     original = {local, partners[1], partners[2]}
-    newcomer = partners[3]
+    seat = guests[-1].probe("lobby")["slot"]
+    assert seat == len(guests)
+    newcomer = partners[seat]
     assert len(original) == 3 and newcomer not in original
     # Keep the last guest at spawn while three humans fill the candidate table.
     for player, point in zip((host, *guests[:2]), ((-69.34, 35.15), (-70.45, 35.23), (-71.45, 35.61))):
@@ -708,7 +710,7 @@ def crowded_focus(host, guests):
     try:
         host.wait(full, "see the three original players", 8)
         assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
-        guests[2].move([-72.40, -3.698, 33.92])
+        guests[-1].move([-72.40, -3.698, 33.92])
         time.sleep(.42)
         assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
         previous = None
@@ -725,11 +727,11 @@ def crowded_focus(host, guests):
             identity, visible, _, distance = last[selected]
             return identity == newcomer and visible and distance < 6.5
 
-        host.wait(acquired, "fire at the fourth human despite a full target list", 8)
+        host.wait(acquired, f"fire at guest {seat} despite a full target list", 8)
     except TimeoutError:
         print(f"Expected {original} then {newcomer}, final candidates {last}", flush=True)
         raise
-    print(f"Soldier tracked {sorted(original)} then admitted and fired at {newcomer}", flush=True)
+    print(f"Soldier tracked {sorted(original)} then admitted and fired at {newcomer} in seat {seat}", flush=True)
 
 
 def retarget(host, guest):

@@ -222,21 +222,24 @@ def idle(party):
     print("Room stayed open and the title demo resumed only after leaving", flush=True)
 
 
-def invitations(party):
+def invitations(party, public=False):
     """Use the real menu, clipboard and two installations without a session file."""
     from clipboard import copied, paste
 
     host = party.add("Host", host=True, lobby=True)
     open_lobby(host)
-    press(host, "Return", "Down", "Right")
+    press(host, "Return", "Down", "Left" if public else "Right")
     press(host, "Down", "Return", *str(party.port), "Return", "Down")
     press(host, "Return", *"127", "period", "0", "period", "0", "period", "1", "Return")
     press(host, "Down", "Return")
-    host.wait(lambda: host.probe()["members"] == 1, "open a private room", 6)
+    host.wait(lambda: host.probe()["members"] == 1, "open a protected room", 6)
     press(host, "Down", "Down", "Return")
     time.sleep(.35)
     link = copied(host)
-    assert link.startswith(f"black://invite/127.0.0.1:{party.port}/")
+    kind = "server" if public else "invite"
+    assert link.startswith(f"black://{kind}/127.0.0.1:{party.port}/")
+    key, marker, secret = link.rsplit("/", 1)[1].partition("#")
+    assert len(key) == 64 and bool(marker) == bool(secret) == (not public)
     guest = party.add("Guest", lobby=True)
     open_lobby(guest)
     press(guest, "Down", "Down", "Down")
@@ -249,7 +252,8 @@ def invitations(party):
         return guest.probe()["members"] == host.probe()["members"] == 3
 
     guest.wait(together, "join by clipboard", 8)
-    print("Copied an invite, rejected two invalid pastes and admitted the guest", flush=True)
+    label = "a public server link" if public else "a private invite"
+    print(f"Copied {label}, rejected two invalid pastes and admitted the guest", flush=True)
 
     press(host, "Down", "Return", "Return", "Down", "Down", "Return")
     guest.wait(lambda: guest.probe("lobby").get("admission") == "BANNED BY HOST", "display a ban", 7)
@@ -260,7 +264,10 @@ def invitations(party):
     press(guest, "Return")
     paste(guest, link, ("Control_L", "v"))
     guest.wait(together, "rejoin after the ban was lifted", 8)
-    assert all(link.split("#")[1] not in c.lines() for c in (guest, host))
+    for client in (host, guest):
+        assert link not in client.lines()
+        if secret:
+            assert secret not in client.lines()
     print("Banned the guest, lifted the ban and rejoined with Ctrl+V", flush=True)
 
 

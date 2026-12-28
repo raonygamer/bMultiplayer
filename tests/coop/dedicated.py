@@ -91,13 +91,13 @@ def capacity(party, public=False):
     print("The replacement in seat eight has a new body and no operator rights", flush=True)
 
 
-def dedicated_crossings(party):
+def dedicated_crossings(party, count):
     """Let a lower seat arrive on top of a waiting higher seat in Naszran Town."""
     server = party.add("Server", host=True, rules={"role": "dedicated", "level": 5, "access": "public"})
     server.logged("multiplayer: dedicated 127.")
     rules = {"invite": server.invitation(private=False)}
     humans = []
-    for slot in range(1, 5):
+    for slot in range(1, count + 1):
         player = party.add(f"Player{slot}", rules=rules)
         player.boot()
         player.wait(lambda: player.probe("lobby")["slot"] == slot, f"admit seat {slot}")
@@ -109,8 +109,8 @@ def dedicated_crossings(party):
         player.wait(lambda: player.probe().get("control"), "take control")
     assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
     for player in humans:
-        player.wait(lambda: settled(player, 1), "all four players ready in the first unit")
-    partner_crossings(humans[0], humans[3], server=server, others=(humans[2], humans[1]))
+        player.wait(lambda: settled(player, 1), f"all {count} players ready in the first unit")
+    partner_crossings(humans[0], humans[-1], server=server, others=tuple(reversed(humans[1:-1])))
 
 
 def dedicated(party):

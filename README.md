@@ -178,7 +178,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `checkpoint`, `checkpoint-guest` | Regroup a downed player at a streaming boundary. Repeat with the other player leading. |
 | `dedicated-patrol` | Boot with empty server storage. Check the AI refuses the server anchor as a target and fires on a human player. |
 | `dedicated-capacity`, `public-capacity` | Admit eight humans over LAN or encrypted loopback, verify eight independent server colliders and replace the last player without transferring privileges. |
-| `invitations` | Host from the menu, copy a private invite between isolated displays, reject invalid links, ban the guest and rejoin via Ctrl+V after unbanning. |
+| `invitations`, `public-lobby` | Host from the menu and copy an invite or public server link between isolated displays. Check that only private invites carry a secret. Reject malformed links, ban the guest and rejoin via Ctrl+V after unbanning. |
 | `invite-link`, `public-link` | Join through a different advertised port with encrypted traffic, loss and reordering. Interrupt input, verify server collision and recovery, then grant and revoke operator access in the same mission. |
 | `moderation` | Join a private server, start a mission and ban a playing operator. Check the return to the room and clear the ban. |
 | `dedicated-console` | Check manual start, frozen simulation while empty, reconnection and seat reuse. |
@@ -186,7 +186,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `dedicated` | Cross two unit gates with two guests. Let a late joiner participate in a wipe and retry the latest checkpoint. |
 | `dedicated-rotation` | Finish Veblensk, save the guest's result and join Treneska. |
 | `dedicated-finale` | Finish Spetriniv on an invite server. Verify automatic rotation stops, the guest saves and retains operator control, and a console start works. |
-| `partner-crossings`, `dedicated-crossings` | Alternate leaders through five gates in Naszran Town. Check every partner’s identity, collider and weapon under packet loss on a player host and after four overlapping arrivals on an encrypted dedicated server. |
+| `partner-crossings`, `dedicated-crossings`, `squad-crossings` | Alternate leaders through five gates in Naszran Town. Check every partner’s identity, collider and weapon under packet loss on a player host and after four or eight overlapping arrivals on an encrypted dedicated server. |
 | `squad-fall` | Drop a partner using an enemy model through Treneska’s first gate under packet loss. Check the original controller and collider after landing. |
 | `boundary-loss` | Lose contact while a guest waits at a door. Cross with the host during the outage, verify the door stays closed, restore the patrol and check that leaving the session releases the host. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
@@ -227,7 +227,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
 | `split-focus` | Keep the host and guest visible in the street, swap distances four times and check which target the soldier fires at. |
-| `crowded-focus` | Fill the soldier's three target slots with visible players. Bring a fourth closer and check that the soldier admits the newcomer and fires. |
+| `crowded-focus`, `squad-focus` | Fill the soldier's three target slots with visible players. Bring the fourth or eighth player closer and check that the soldier admits the newcomer and fires. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
