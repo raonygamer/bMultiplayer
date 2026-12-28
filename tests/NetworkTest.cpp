@@ -580,6 +580,35 @@ namespace
         hold.Cancel();
         REQUIRE(!hold.Step(false, false, 21000, 500, 5));
 
+        campaign::RegroupHold remote;
+        const auto sample = [&](std::uint64_t now, bool pressed = true, std::uint8_t serial = 0)
+        {
+            return remote.Receive(pressed, now, session::Session::InputLifetime, 1000, serial);
+        };
+        // A low rate guest sends updates 200 ms apart. The six
+        // missing 50 ms intervals do not count towards the one-second hold.
+        REQUIRE(!sample(0));
+        for (unsigned i = 1; i <= 6; ++i)
+            REQUIRE(!sample(i * 200));
+        REQUIRE(!sample(1299));
+        REQUIRE(sample(1300));
+        REQUIRE(!sample(1600));
+        REQUIRE(!sample(2300));
+        REQUIRE(!sample(2310, false));
+        REQUIRE(!sample(2400));
+        REQUIRE(!sample(2600));
+        REQUIRE(!sample(2700, false) && !remote.Progress());
+        REQUIRE(!sample(2800));
+        REQUIRE(!sample(3301) && !remote.Progress());
+        REQUIRE(!sample(3401, false, 1));
+        for (unsigned i = 1; i <= 6; ++i)
+            REQUIRE(!sample(3401 + i * 200, false, 1));
+        REQUIRE(sample(4701, false, 1));
+        REQUIRE(!sample(6000, false, 1));
+        REQUIRE(!sample(6100, false, 2));
+        REQUIRE(!sample(6700, false, 2));
+        REQUIRE(!sample(6800, false, 2) && !remote.Progress());
+
         Player body = {};
         body.Ready = body.Down = body.Unit = 1;
         Player helper = body;

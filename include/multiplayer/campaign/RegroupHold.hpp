@@ -15,6 +15,29 @@ namespace multiplayer::campaign
             progress = 0;
         }
 
+        /// Confirm a guest's hold on each newly received control sample.
+        ///
+        /// @param held Guest submitted a shortcut on this sample.
+        /// @param now Server receipt time in milliseconds.
+        /// @param lifetime Maximum time covered by one control sample.
+        /// @param duration Configured server delay.
+        /// @param request Current menu request sequence.
+        /// @return Whether a fresh sample completed the server's timer.
+        bool Receive(bool held, std::uint64_t now, std::uint64_t lifetime, std::uint16_t duration, std::uint8_t request) noexcept
+        {
+            if (key || menu)
+            {
+                // A dropped datagram on a slow guest can leave a short gap.
+                // Do not credit time after the previous controls expired.
+                if (now < received || now - received > MaxSilence)
+                    Cancel();
+                else if (now - received > lifetime)
+                    start += now - received - lifetime;
+            }
+            received = now;
+            return Step(held, false, now, duration, request);
+        }
+
         /// @param desktop Assigned desktop combination, or aggregate shortcut on the server.
         /// @param controller Assigned controller combination or gesture.
         /// @param now Monotonic milliseconds in the authority's clock.
@@ -72,12 +95,14 @@ namespace multiplayer::campaign
         }
 
     private:
-        std::uint64_t start = 0; ///< Start of this request.
-        float progress = 0;      ///< Fraction of the current delay.
-        std::uint8_t serial = 0; ///< Last accepted menu input, independent of transport retries.
-        bool menu = false;       ///< The menu action needs no sustained hold.
-        bool key = false;        ///< Desktop assignment is still down.
-        bool chord = false;      ///< Controller assignment is still down.
-        bool blocked = false;    ///< Require release before accepting another shortcut.
+        static constexpr std::uint64_t MaxSilence = 500; ///< Abandon a partial request after half a second without input.
+        std::uint64_t received = 0;                      ///< Last confirmation on the server clock.
+        std::uint64_t start = 0;                         ///< Start of this request.
+        float progress = 0;                              ///< Fraction of the current delay.
+        std::uint8_t serial = 0;                         ///< Last accepted menu input, independent of transport retries.
+        bool menu = false;                               ///< The menu action needs no sustained hold.
+        bool key = false;                                ///< Desktop assignment is still down.
+        bool chord = false;                              ///< Controller assignment is still down.
+        bool blocked = false;                            ///< Require release before accepting another shortcut.
     };
 }

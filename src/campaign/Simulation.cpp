@@ -210,10 +210,15 @@ namespace multiplayer::campaign
                 else
                     timer.Cancel();
             }
-            const auto* pad = local.Playing ? network.GetControls(slot) : nullptr;
-            if (!pad || (pad->Buttons & Controls::Menu))
+            const auto* pad = network.GetControls(slot);
+            const auto age = network.GetSampleAge(slot);
+            constexpr auto Lifetime = session::Session::InputLifetime;
+            if (!local.Playing || player->Down || player->Joining || state.Placement != network.GetPlacement(slot) || state.Unit != player->Unit ||
+                (pad ? (pad->Buttons & Controls::Menu) != 0 : age <= Lifetime))
                 timer.Cancel();
-            else if (timer.Step(pad->Buttons & Controls::Regroup, false, now, life.Delay(), pad->Rally))
+            // Count receipt time only. Dispatch precedes BeginFrame, so even
+            // the newest controls can already be one frame old.
+            else if (pad && timer.Receive(pad->Buttons & Controls::Regroup, now - age, Lifetime, life.Delay(), pad->Rally))
                 Spawn(*world, slot, Unassigned);
             if (local.Playing)
                 Settle(*world, slot, *player, now);

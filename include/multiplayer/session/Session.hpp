@@ -132,6 +132,8 @@ namespace multiplayer::session
         /// @param pad Current local input, sent only by guests.
         void SetControls(const protocol::Controls& pad) noexcept;
 
+        static constexpr std::uint64_t InputLifetime = 150; ///< Milliseconds before held input or an unresolved button expires.
+
         /// @param slot Admitted guest.
         /// @return Current accepted input on the server, null for stale or inhibited controls.
         const protocol::Controls* GetControls(std::uint8_t slot) const noexcept override;
@@ -186,8 +188,6 @@ namespace multiplayer::session
         void Corrected(const Correction& step) noexcept;
 
     private:
-        static constexpr std::uint64_t InputLifetime = 150; ///< Milliseconds before held input or an unresolved button expires.
-
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
         /// Six commands cover the accepted 150 ms input window at 30 Hz.
