@@ -50,6 +50,8 @@ def chat_room(party):
     guest = party.add("Delta", lobby=True)
     join_by_port(guest, party.port)
     for player in (host, guest):
+        if player is host:
+            press(player, "Up")  # Close Server stays last.
         press(player, "Up", "Return")
         editor(player, True)
         time.sleep(.35)
@@ -58,6 +60,8 @@ def chat_room(party):
         editor(player, False)
         assert received(player, "ready")["style"] == 0
         press(player, "Down")
+        if player is host:
+            press(player, "Down")
     host.wait(lambda: len(history(host)) == len(history(guest)) == 2, "share both lines", 4)
     assert history(host) == history(guest) and history(host)[0]["name"] != history(host)[1]["name"]
     compose(guest, "never sent")
@@ -78,7 +82,12 @@ def chat(party, ready):
     start = guest.probe()["position"][:3]
     compose(guest, "wasd")
     assert guest.probe("chat")["captured"]
+    before = host.probe("gunfire")
     guest.key("Mouse1", .25)
+    peer = next(row for row in host.probe()["players"] if row["slot"] == 1)
+    assert peer["playing"], ("chat must leave the guest in play", peer)
+    after = host.probe("gunfire")
+    assert all(after[key] == before[key] for key in ("sounds", "flashes")), (before, after)
     guest.key("Escape", .24)
     editor(guest, False)
     guest.wait(lambda: not guest.probe("chat")["captured"], "release the keyboard", 4)
@@ -127,3 +136,38 @@ def chat(party, ready):
     assert not history(guest)
     assert not any(line["text"].lower() == "unsubmitted" for line in history(host))
     print("Disconnect discarded the editor and transcript.", flush=True)
+
+
+def chat_operator(party):
+    """A console grant applies only to the current player. Revoke it with a draft on screen."""
+    server = party.add("Server", host=True, rules={"role": "dedicated"})
+    server.logged("multiplayer: dedicated 127.")
+    guest = party.add("Delta")
+    guest.boot()
+    guest.wait(lambda: guest.probe("lobby")["slot"] == 1, "admit a new player")
+    time.sleep(2)
+    send(guest, "/start 3 1", local=True)
+    received(guest, "dedicated server operator only")
+    guest.key("Escape", .24)
+    editor(guest, False)
+    server.command("op 1")
+    guest.wait(lambda: guest.probe("lobby")["operator"], "grant the player control")
+    compose(guest, "/start 3 1")
+    server.command("deop 1")
+    guest.wait(lambda: not guest.probe("lobby")["operator"], "revoke before submission")
+    guest.key("Return", .22)
+    editor(guest, True)
+    guest.wait(lambda: len(history(guest)) == 2, "reject the stale draft", 4)
+    received(guest, "dedicated server operator only")
+    assert "operator mission action" not in server.lines()
+    guest.key("Escape", .2)
+    editor(guest, False)
+    server.command("op 1")
+    guest.wait(lambda: guest.probe("lobby")["operator"], "restore the grant")
+    send(guest, "/start 3 1")
+    server.logged("operator mission action 1", 10)
+    server.logged("dedicated mission 3 difficulty 1", 30)
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "run the approved mission")
+    assert guest.probe()["level"] == 3 and guest.call("mission")["difficulty"] == 1
+    print("Manual start denied, stale grant rejected and a fresh /start admitted in the dedicated room.", flush=True)

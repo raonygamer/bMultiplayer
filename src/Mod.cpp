@@ -235,8 +235,16 @@ namespace multiplayer
                 Effects.Update(local, now);
                 if (mode == Role::Guest)
                 {
-                    auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked() || lobby.Chat.Visible());
+                    auto pad = campaign::PlayerSampler::Input(local, Pause.HasMenu() || Pause.IsLocked());
                     Effects.GetLife().ApplyInput(pad);
+                    if (lobby.Chat.Visible())
+                    {
+                        // A player typing is still in the world. Keep their
+                        // facing and stance without forwarding actions or stick input.
+                        using protocol::Controls;
+                        pad.Strafe = pad.Forward = 0;
+                        pad.Buttons &= Controls::Crouch | Controls::Suppressor | Controls::Menu;
+                    }
                     Network.SetControls(pad);
                     const auto reload = (pad.Buttons & protocol::Controls::Reload) ? pad.Weapon : std::uint8_t{};
                     if (reload && reload != reloading)

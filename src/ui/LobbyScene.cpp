@@ -172,7 +172,7 @@ namespace multiplayer::ui
                 Refresh();
                 return;
             }
-            if (live.Local < Capacity && selected == Count() - 1)
+            if (live.Local < Capacity && selected == ChatRow())
             {
                 if (lobby.Chat.Open(false, true))
                     Play(Sound::Proceed);
@@ -266,6 +266,12 @@ namespace multiplayer::ui
         }
     }
 
+    std::size_t LobbyScene::ChatRow() const
+    {
+        return room.Mode == Role::Host ? PlayersRow() + 1 : room.Control.Operator ? 3
+                                                                                  : 2;
+    }
+
     std::size_t LobbyScene::Count() const
     {
         switch (page)
@@ -285,10 +291,8 @@ namespace multiplayer::ui
             return ManagementCount();
         case LobbyPage::Room:
             if (room.Mode == Role::Host)
-                return PlayersRow() + 3;
-            if (room.Control.Operator)
-                return 4;
-            return room.Local < Capacity ? 3 : 1;
+                return ChatRow() + 2;
+            return room.Local < Capacity ? ChatRow() + 1 : 1;
         case LobbyPage::Operator:
             return room.Control.Operator ? 3 : 1;
         case LobbyPage::Rules:
@@ -391,7 +395,7 @@ namespace multiplayer::ui
             panel.Rows[1].Label = "SERVER RULES";
             const auto players = PlayersRow();
             panel.Rows[players].Label = "MANAGE PLAYERS";
-            panel.Rows[players + 1].Label = "CLOSE SERVER";
+            panel.Rows[ChatRow() + 1].Label = "CLOSE SERVER";
             panel.Hint = "GUESTS WILL FOLLOW YOU INTO THE MISSION";
             if (const auto& link = lobby.Network.GetInvitation())
             {
@@ -401,7 +405,7 @@ namespace multiplayer::ui
             }
             if (selected == players)
                 panel.Hint = "MANAGE GUEST ACCESS";
-            if (selected == players + 1)
+            if (selected == ChatRow() + 1)
                 panel.Hint = "DISCONNECT EVERY PLAYER";
         }
         else
@@ -425,7 +429,7 @@ namespace multiplayer::ui
         }
         if (room.Local < Capacity)
         {
-            const auto chat = Count() - 1;
+            const auto chat = ChatRow();
             panel.Rows[chat].Label = "SQUAD CHAT";
             if (selected == chat)
                 panel.Hint = "T   CHAT       /   COMMANDS";

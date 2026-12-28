@@ -24,6 +24,10 @@ namespace multiplayer::ui
         constexpr float Font = 13.f;                       ///< Message size on the 480-line canvas.
         constexpr float Line = 17.f;                       ///< Pitch of the transcript.
 
+        // The crouch icon fades after the player stands. Reserve its column
+        // throughout play so the chat position stays fixed as the stance changes.
+        constexpr float StanceWidth = 61.f; ///< Reserved HUD width beyond the safe margin.
+
         /// @param painter Native font metrics.
         /// @param text Remaining UTF-8 message.
         /// @param width Available width after any sender label.
@@ -136,7 +140,7 @@ namespace multiplayer::ui
             Transcript(painter, log, (width - content) * .5f + 32.f, painter.GetHeight() - 86.f, content * .5f - 40.f, 1, 0, false);
         }
         else
-            Transcript(painter, log, width * .05f, painter.GetHeight() - 26.f, std::min(364.f, width * .54f), 4, 0, false);
+            Transcript(painter, log, width * .05f + StanceWidth, painter.GetHeight() - 26.f, std::min(364.f, width * .54f), 4, 0, false);
     }
 
     void ChatScene::Draw(Painter& painter, const FrameTime& time)
@@ -145,7 +149,7 @@ namespace multiplayer::ui
             return;
         if (menu)
             painter.Rectangle({ 0, 0, painter.GetWidth(), painter.GetHeight() }, ShadedFromARGB(0xDA040907));
-        const float x = painter.GetWidth() * .05f;
+        const float x = painter.GetWidth() * .05f + (menu ? 0.f : StanceWidth);
         const float width = std::min(412.f, painter.GetWidth() * .64f);
         const float top = painter.GetHeight() - (keypad ? 166.f : 68.f) - (menu ? 54.f : 0.f);
         Transcript(painter, network.GetChat(), x, top - 3, width, 10, scroll, true);

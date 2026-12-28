@@ -90,6 +90,8 @@ namespace multiplayer::ui
         void Manage(black::FrontEnd& frontEnd);
         /// @param direction Scroll direction.
         void Step(int direction);
+        /// @return Chat precedes the host's final Close Server command.
+        std::size_t ChatRow() const;
         /// @return Number of menu entries.
         std::size_t Count() const;
         /// @return Whether the room or LAN list changed.
