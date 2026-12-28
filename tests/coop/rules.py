@@ -135,7 +135,7 @@ def falling_objects(party, ready):
 
 def wounds(party, ready):
     """Confirm a server hit through local invulnerability, then consume a genuine kit exactly once."""
-    from inventory import contents
+    from inventory import collect_kit
 
     host = party.add("Host", host=True, rules={"friendly_fire": True})
     host.enter(3)
@@ -143,14 +143,8 @@ def wounds(party, ready):
     guest = party.add("Guest")
     guest.join()
     ready(host, guest)
-    start = guest.probe()["position"][:3]
     maximum = guest.probe()["health"]
-    kit = next(item for item in contents(host)["items"] if item["kind"] == 0 and item["variant"] == 0)
-    guest.move(kit["position"][:3])
-    guest.wait(lambda: guest.probe()["health_packs"] == 1, "take the mission kit", 6)
-    host.wait(lambda: not any(item["key"] == kit["key"] for item in contents(host)["items"]),
-              "commit the guest's kit", 5)
-    guest.move(start)
+    collect_kit(host, guest)
     time.sleep(.9)
 
     def shoot():

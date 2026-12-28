@@ -12,6 +12,21 @@ def contents(client):
     return client.probe("inventory")
 
 
+def collect_kit(host, player):
+    """Take one mission kit through BLACK and wait for the owner's server balance."""
+    start = player.probe()
+    count = start["health_packs"] + 1
+    slot = player.probe("lobby")["slot"]
+    kit = next(item for item in contents(host)["items"] if item["kind"] == 0 and item["variant"] == 0)
+    player.move(kit["position"][:3])
+    player.wait(lambda: player.probe()["health_packs"] == count, "take the mission kit", 6)
+    host.wait(lambda: not any(item["key"] == kit["key"] for item in contents(host)["items"]),
+              "retire the collected kit", 5)
+    if player is not host:
+        host.wait(lambda: host.probe("balance", slot=slot)["packs"] == count, "credit the guest's kit", 5)
+    player.move(start["position"][:3])
+
+
 def drops(client):
     return [item for item in contents(client)["items"] if not item["key"]]
 

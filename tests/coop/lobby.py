@@ -11,6 +11,8 @@ def press(client, *keys):
 
 def regroup(host, guest):
     """Check both player controllers after the real pause button requests a landing."""
+    from inventory import collect_kit
+
     def heading(client, partner):
         here = client.probe()["position"]
         there = partner.probe()["position"]
@@ -21,16 +23,27 @@ def regroup(host, guest):
         return abs(math.remainder(yaw - heading(client, partner), math.tau)) < .04
 
     guest.wait(lambda: facing(guest, host), "face the host after the first landing", 5)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     for client, other in ((guest, host), (host, guest)):
-        before = client.lines().count("multiplayer: regrouped ")
-        # Mod actions consume a key on press, even before their hold completes.
-        # H must still reach BLACK while a teammate is available for regroup.
-        assert client.call("player", action="health", fraction=.35)["ok"]
-        wounded = client.probe("health_pack")
+        collect_kit(host, client)
+        full = client.probe()["health"]
+        if client is guest:
+            slot = guest.probe("lobby")["slot"]
+            assert host.probe("hurt", slot=slot, amount=full * .65)["ok"]
+        else:
+            assert host.call("player", action="health", fraction=.35)["ok"]
+        client.wait(lambda: client.probe()["health"] < full, "receive the server wound", 4)
+        wounded = client.probe()
         assert wounded["health_packs"] > 0
+        before = client.lines().count("multiplayer: regrouped ")
+        # H must still reach BLACK while a teammate is available for regroup.
         press(client, "h")
-        client.wait(lambda: client.probe()["health_packs"] == wounded["health_packs"] - 1,
+        remaining = wounded["health_packs"] - 1
+        client.wait(lambda: client.probe()["health_packs"] == remaining,
                     "spend one health pack with H while regroup is available", 4)
+        if client is guest:
+            host.wait(lambda: host.probe("balance", slot=slot)["packs"] == remaining,
+                      "charge the guest for treatment", 4)
         assert client.probe()["health"] > wounded["health"]
         assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
