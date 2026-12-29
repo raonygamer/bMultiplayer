@@ -193,6 +193,7 @@ All other scenarios require a separate Linux Release staging directory with `-DB
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario campaign
 python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario launch --guest-fps 20
+python3 -B tests/coop/campaign.py --mods /path/to/staged/mods --scenario recoil --guest-fps 20
 ```
 
 Use `--runner` for a non-adjacent bRunner checkout. The disc and profile paths default to `run/game.iso` and `run/storage` there. Override them with `--game` and `--profiles`.
@@ -307,7 +308,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `protected-drop` | Leave the mission pistol at spawn, fill the pool with one inactive script slot, then recover the original magazine after a distant kill and late join. |
 | `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
-| `recoil` | Compare barrel travel and timing on the shooter and observer during AK and Glock fire. Verify eyewear follows the head across both weapons. Check that cosmetic movement cannot feed back into server aim. |
+| `recoil` | Sample the shooter and observer at their own frame rates. Compare barrel travel and timing during AK and Glock fire. Verify that eyewear follows the head and cosmetic movement cannot feed back into server aim. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## Campaign networking

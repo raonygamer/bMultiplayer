@@ -28,6 +28,20 @@ namespace multiplayer::campaign
             return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         }
 
+        /// @param from Start of the displayed motion.
+        /// @param peak Target that a newly arrived sample could cut short.
+        /// @param next Incoming wrist and eye sample.
+        /// @return Whether the barrel reverses while both hands are on the weapon.
+        bool Reverses(const ArmPose& from, const ArmPose& peak, const ArmPose& next) noexcept
+        {
+            if (from.Released > 0.f || peak.Released > 0.f || next.Released > 0.f || from.Aiming != peak.Aiming || peak.Aiming != next.Aiming)
+                return false;
+            const auto start = from.View.Rotate(from.Gun.Forward);
+            const auto turn = peak.View.Rotate(peak.Gun.Forward);
+            const auto end = next.View.Rotate(next.Gun.Forward);
+            return Dot(Add(turn, start, -1.f), Add(end, turn, -1.f)) < 0.f;
+        }
+
         /// @param a First vector.
         /// @param b Second vector.
         /// @return Perpendicular axis.
@@ -239,6 +253,12 @@ namespace multiplayer::campaign
         // jumping to the previous target while it is still being approached.
         ArmPose displayed;
         const bool blend = tracking && step < 150 && Read(now, displayed);
+        // At unequal frame rates the next sample can arrive just before the
+        // muzzle peaks. Preserve the whole turning pose on the nearer tick.
+        // Earlier arrivals keep the displayed pose so a burst cannot snap it.
+        const auto elapsed = now - received;
+        if (blend && elapsed < duration && elapsed * 2 >= duration && Reverses(previous, current, next))
+            displayed = current;
         duration = blend ? std::clamp<std::uint16_t>(step, 8, 60) : 0;
         // The animation has already moved the wrists. Fade the additional
         // shoulder lift and grip constraints over the same transition.
