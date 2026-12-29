@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
+#include <foundry/black/UnitFile.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -8,14 +10,16 @@ namespace multiplayer::campaign
 {
     namespace
     {
-        /// Collect the server's feet once per pressure decision, including downed players.
+        /// Collect the positions relevant to this machine's slot decisions.
         struct Squad
         {
-            /// @param network Current server seats. The dedicated anchor has no player.
+            /// @param network The server must cover the whole squad. A guest needs its local view.
             explicit Squad(const API& network) noexcept
             {
+                const auto room = network.GetRoom();
                 for (std::uint8_t slot = 0; slot < Capacity; ++slot)
-                    if (const auto* player = network.GetPlayer(slot); player && player->Ready && player->InMission && !player->Joining)
+                    if (const auto* player = network.GetPlayer(slot); (room.Mode == Role::Host || slot == room.Local) &&
+                                                                      player && player->Ready && player->InMission && !player->Joining)
                         Feet[Count++] = player->Feet;
             }
 
@@ -41,6 +45,29 @@ namespace multiplayer::campaign
             std::size_t Count = 0;             ///< Number of positions.
         };
 
+        /// @param world Mission owning the pool.
+        /// @param pickup Static pickup that may have survived its unit.
+        /// @return True only after both streaming slots have settled without its script.
+        bool Expired(const black::World& world, const black::Pickup& pickup) noexcept
+        {
+            if (world.Transition || world.Unit <= 1 || !world.Definition || !world.Slots[world.GetSlot()].Active ||
+                pickup.Flags != 4 || pickup.Physics || pickup.Object.LinkCount || pickup.Kind == 3 || pickup.Kind > 4)
+                return false;
+            for (const auto& slot : world.Slots)
+            {
+                if (!slot.IsSettled())
+                    return false;
+                if (slot.Resident < 1)
+                    continue;
+                const auto script = slot.Stage ? slot.Stage->Spawn : nullptr;
+                if (!script || !script->Records)
+                    return false;
+                const std::span records(script->Records.Get(), script->Count);
+                if (std::ranges::find(records, pickup.Object.Key, &black::ScriptRecord::Key) != records.end())
+                    return false;
+            }
+            return true;
+        }
     }
 
     bool WorldItems::WaitForSlot(const Parcel& item)
@@ -50,14 +77,41 @@ namespace multiplayer::campaign
         return space == Supplies::Space::Retiring || (space == Supplies::Space::Full && Supplies::Valid(manager, item) && Park());
     }
 
+    bool WorldItems::InUse(const Parcel& item) const noexcept
+    {
+        if (request && request->Item.Same(item))
+            return true;
+        return std::ranges::any_of(peers, [&](const Peer& peer)
+        {
+            return (peer.Held && peer.Held->Item.Same(item)) || (peer.Pending && peer.Pending->Key == item.Key);
+        });
+    }
+
+    bool WorldItems::Defer(const Placed& placed)
+    {
+        // A guest can receive both the active pool and shares already taken
+        // by the host. The host keeps at most one additional pool in reserve.
+        const auto limit = network.GetRoom().Mode == Role::Guest ? ground.size() * 2 : ground.size();
+        if (waiting.size() >= limit || std::ranges::any_of(waiting, [&](const Placed& pending)
+        {
+            return pending.Item.Same(placed.Item);
+        }))
+            return false;
+        waiting.push_back(placed);
+        nextPlacement = 0;
+        return true;
+    }
+
     bool WorldItems::Park()
     {
-        if (waiting.size() >= ground.size())
+        const auto* world = black::World::Get();
+        if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready)
             return false;
-        const auto& manager = **black::PickupManager::Current;
+        auto& manager = **black::PickupManager::Current;
         const Squad squad(network);
         if (!squad.Count)
             return false;
+        const bool hosting = network.GetRoom().Mode == Role::Host;
         // Restore at four metres and keep a two metre gap so standing beside
         // a busy pickup pile cannot alternate two items every update.
         float farthest = 6.f * 6.f;
@@ -65,18 +119,25 @@ namespace multiplayer::campaign
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
             const auto& placed = ground[i];
-            const auto& pickup = manager.Items[i];
-            if (!placed || placed->Reserved || placed->Secondary || placed->Item.Owner != Unassigned ||
-                !manager.Occupied[i] || !placed->Matches(pickup) || (pickup.Flags & 8) || manager.Nearest.Get() == &pickup)
+            auto& pickup = manager.Items[i];
+            if (!manager.Occupied[i] || !pickup.Active || pickup.Removing || (pickup.Flags & 8) || manager.Nearest.Get() == &pickup)
+                continue;
+            if (!placed)
+            {
+                const auto item = Identify(pickup);
+                if (!item || item->Dropped || squad.Distance(item->Point) <= 6.f * 6.f || InUse(*item) || !Expired(*world, pickup))
+                    continue;
+                // Removal otherwise dispatches the collection links through
+                // storage which now belongs to a different stage (0x1E4643).
+                pickup.OnCollect = nullptr;
+                Erase(i);
+                return !manager.Occupied[i];
+            }
+            if (placed->Reserved || !placed->Matches(pickup) || placed->Moving || placed->Donor || clock < placed->Locked)
                 continue;
             const auto& item = placed->Item;
             const float distance = squad.Distance(item.Point);
-            if (distance <= farthest || Shares(item) || !Supplies::Valid(manager, item))
-                continue;
-            if (std::ranges::any_of(peers, [&](const Peer& peer)
-            {
-                return (peer.Held && peer.Held->Item.Same(item)) || (peer.Pending && peer.Pending->Key == item.Key);
-            }))
+            if (distance <= farthest || InUse(item) || (hosting && Shares(item)) || !Supplies::Valid(manager, item))
                 continue;
             farthest = distance;
             candidate = i;
@@ -87,16 +148,17 @@ namespace multiplayer::campaign
         // Keep the parcel's original identity, position, orientation and contents.
         // Only BLACK can release the native slot and its physics registration.
         const auto placed = *ground[*candidate];
-        const auto& item = placed.Item;
+        if (!Defer(placed))
+            return false;
         Erase(*candidate);
         if (manager.Occupied[*candidate] && placed.Matches(manager.Items[*candidate]))
         {
+            waiting.pop_back();
             ground[*candidate] = placed;
             return false;
         }
-        waiting.push_back(item);
-        Publish(Exchange::Remove, item);
-        nextPlacement = clock + 250;
+        if (hosting)
+            Publish(Exchange::Remove, placed.Item);
         return true;
     }
 
@@ -108,29 +170,45 @@ namespace multiplayer::campaign
         if (!squad.Count)
             return;
         float nearest = std::numeric_limits<float>::max();
-        auto candidate = waiting.end();
-        for (auto it = waiting.begin(); it != waiting.end(); ++it)
+        auto candidate = waiting.size();
+        for (std::size_t i = 0; i < waiting.size(); ++i)
         {
-            const float distance = squad.Distance(it->Point);
-            if (distance < nearest && it->Available(unit) && Supplies::Valid(manager, *it))
+            const auto& item = waiting[i].Item;
+            const float distance = squad.Distance(item.Point);
+            if (distance < nearest && item.Available(unit) && Supplies::Valid(manager, item))
             {
-                candidate = it;
+                candidate = i;
                 nearest = distance;
             }
         }
-        if (candidate == waiting.end())
+        if (candidate == waiting.size())
             return;
         const auto space = Supplies::Availability(manager);
         if (space != Supplies::Space::Ready)
         {
-            if (space == Supplies::Space::Full && nearest <= 4.f * 4.f)
-                Park();
+            if (space == Supplies::Space::Retiring || (nearest <= 4.f * 4.f && Park()))
+                nextPlacement = 0;
             return;
         }
-        auto item = *candidate;
+        // Place can displace a stale binding and append to waiting.
+        auto item = waiting[candidate].Item;
         if (!Place(item, false))
             return;
-        waiting.erase(candidate);
+        if (const auto index = Locate(item))
+        {
+            const auto& saved = waiting[candidate];
+            ground[*index]->Secondary = saved.Secondary;
+            if (saved.SpawnFrame)
+            {
+                ground[*index]->ReleasedBy = saved.ReleasedBy;
+                ground[*index]->Donor = saved.Donor;
+                ground[*index]->Locked = saved.Locked;
+            }
+        }
+        waiting.erase(waiting.begin() + static_cast<std::ptrdiff_t>(candidate));
+        nextPlacement = 0;
+        if (network.GetRoom().Mode != Role::Host)
+            return;
         Publish(Exchange::Place, item);
         if (item.Basis != PackedBasis{})
             Publish(Exchange::Move, item);

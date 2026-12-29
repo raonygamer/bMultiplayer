@@ -219,6 +219,19 @@ namespace multiplayer::campaign
             return false;
         if (change.List == 255 && change.Before != change.After && !seen.emplace(change.ID, change.Unit, change.Before).second)
             return false;
+        if (change.List == 255 && change.Part == Compact && change.After < 0)
+        {
+            // Retire every fixture of the destroyed object before a late join
+            // or unit reload can resubmit its last pose. Compound siblings live on.
+            auto it = bodies.lower_bound({ change.ID, change.Unit, 0, false });
+            while (it != bodies.end() && it->first.ID == change.ID && it->first.Unit == change.Unit)
+            {
+                if (!it->first.Compound)
+                    it = bodies.erase(it);
+                else
+                    ++it;
+            }
+        }
         history.push_back(change);
         return true;
     }

@@ -69,6 +69,23 @@ namespace multiplayer::campaign
         static_assert(offsetof(Registration, Listed) == 0x3F && sizeof(Registration) == 0x50);
         static_assert(offsetof(PropPool, Used) == 0x22B0 && sizeof(PropPool) <= offsetof(PhysicsSystem, Characters));
 
+        /// @param object Placement from the corresponding unit pool.
+        /// @param compound Whether the object has a component table.
+        /// @return Whether the placement still has a physical model.
+        /// @note BLACK can leave a destroyed placement active for several frames.
+        ///       USA 0xDF175 needs a component and 0xDF1B7 reads the compact
+        ///       model part even for state -1, dereferencing null at 0xDF1DD.
+        bool HasModel(GPointer<const UnitProp> object, bool compound) noexcept
+        {
+            const auto model = object->Model.As<const PropModel>();
+            if (!model || !model->Parts)
+                return false;
+            if (!compound)
+                return static_cast<unsigned>(object.As<const CompactProp>()->State) < model->StateCount;
+            const auto prop = object.As<const CompoundProp>();
+            return prop->Parts && prop->Count;
+        }
+
         /// @param object Resident object with a potentially recycled registration.
         /// @return Assembly still registered in the active world.
         GPointer<PhysicsAssembly> Assembly(const UnitProp& object)
@@ -173,6 +190,8 @@ namespace multiplayer::campaign
                 index = Index(object, slot.Compound, slot.CompoundCount);
             if (index < 0)
                 continue;
+            if (!HasModel(GPointer<const UnitProp>::Of(&object), compound))
+                return;
             const auto id = Name(object);
             const auto assembly = Assembly(object);
             if (!assembly || !id || assembly->Count > 255)
@@ -279,6 +298,13 @@ namespace multiplayer::campaign
             const auto object = key.Compound ? Find(slot->Compound, slot->CompoundCount, key.ID, &entry.Hint).As<UnitProp>() : Find(slot->Compact, slot->CompactCount, key.ID, &entry.Hint).As<UnitProp>();
             if (!object || !object->Active)
                 continue;
+            // Destruction supersedes in-flight motion, including the last
+            // transform sent when BLACK releases a sleeping registration.
+            if (!HasModel(object, key.Compound))
+            {
+                entry.Restore = false;
+                continue;
+            }
             if (!object->Physics)
             {
                 applying = true;
@@ -332,7 +358,13 @@ namespace multiplayer::campaign
         while (!queue.empty() && budget)
         {
             const auto& key = queue.front();
-            auto& entry = bodies.at(key);
+            const auto found = bodies.find(key);
+            if (found == bodies.end())
+            {
+                queue.pop_front();
+                continue;
+            }
+            auto& entry = found->second;
             Event event(Operation::Motion);
             event.Data[7] = static_cast<std::uint8_t>(entry.State);
             protocol::Write(event.Data, 10, key.ID);

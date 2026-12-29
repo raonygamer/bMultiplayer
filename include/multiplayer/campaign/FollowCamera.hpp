@@ -39,17 +39,32 @@ namespace multiplayer::campaign
         }
 
         /// Settle onto the shoulder without travelling through scenery.
-        /// @param eye Interpolated head and sight axes.
+        /// @param subject Interpolated head and sight axes.
         /// @param elapsed Milliseconds since the preceding draw.
         /// @param cut A different subject, placement or world invalidated the previous pose.
         /// @param distance First hit fraction from the eye to a probe, one when unobstructed.
         /// @return Camera pose for this draw.
-        Joint Advance(const Joint& eye, float elapsed, bool cut, auto&& distance)
+        Joint Advance(const Joint& subject, float elapsed, bool cut, auto&& distance)
         {
+            // The server receives aim in steps even when the actor walks every
+            // draw. Filter the pivot before the boom, never the collision result.
+            if (cut || !tracking)
+                pivot = subject;
+            else
+            {
+                const auto facing = pivot.Inverse(subject.Forward);
+                const float turn = std::clamp(1.f - facing[2], 0.f, 1.f);
+                const float blend = -std::expm1(-elapsed * (.034f + .086f * turn));
+                pivot = Joint::Blend(pivot, subject, facing[2] < -.9f ? 1.f : blend);
+            }
+            tracking = true;
+            const auto& eye = pivot;
             if (mode == Mode::Eyes)
             {
                 outside = false;
-                return eye;
+                auto view = eye;
+                view.Position = subject.Position;
+                return view;
             }
             // BLACK projects the positive camera X axis to screen left.
             const float shoulder = mode == Mode::Left ? .64f : -.64f;
@@ -67,7 +82,7 @@ namespace multiplayer::campaign
                     auto point = frame.Position;
                     for (unsigned i = 0; i < 3; ++i)
                         point[i] += x * frame.Right[i] + y * frame.Up[i];
-                    const float hit = distance(eye.Position, point);
+                    const float hit = distance(subject.Position, point);
                     if (!(hit > 0.f) || !std::isfinite(hit))
                         limit = 0.f;
                     else if (hit < 1.f)
@@ -86,7 +101,7 @@ namespace multiplayer::campaign
             const float limit = sweep(view, .13f / Arm);
             reach = cut ? limit : std::min(limit, std::lerp(reach, limit, 1.f - std::exp(-.009f * elapsed)));
             for (unsigned i = 0; i < 3; ++i)
-                view.Position[i] = eye.Position[i] + reach * offset[i];
+                view.Position[i] = std::lerp(subject.Position[i], view.Position[i], reach);
 
             // Back against cover, slide along the shoulder instead of
             // retracting into the skull. Turn towards the weapon so the
@@ -116,6 +131,8 @@ namespace multiplayer::campaign
         }
 
     private:
+        Joint pivot;             ///< Filtered remote pose in world space.
+        bool tracking = false;   ///< A previous draw supplied a pivot.
         Mode mode = Mode::Right; ///< Requested view.
         float lateral = -.64f;   ///< Shoulder offset in metres.
         float reach = 1.f;       ///< Safe fraction of the desired displacement.

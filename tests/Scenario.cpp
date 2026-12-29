@@ -291,6 +291,11 @@ namespace multiplayer::tests
                 result["vertical"] = actor->VerticalSpeed;
                 result["kinematic"] = actor->Kinematic;
                 result["collider"] = actor->Collider.GetAddress();
+                if (actor->Collider && actor->Collider->Assembly && world->Local.Collider && world->Local.Collider->Assembly)
+                {
+                    result["layer"] = actor->Collider->Assembly->Layer;
+                    result["local_layer"] = world->Local.Collider->Assembly->Layer;
+                }
                 result["brainSpeed"] = actor->Brain->Speed;
                 result["move"] = actor->Brain->Move;
             }
@@ -478,6 +483,7 @@ namespace multiplayer::tests
                     if (manager->Nearest.Get() == &item)
                         result["nearest"] = i;
                     result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+                    result["items"].back()["flags"] = item.Flags;
                     if (!motion || !item.Physics)
                         continue;
                     const auto assembly = item.Physics->Assembly;
@@ -988,6 +994,9 @@ namespace multiplayer::tests
         result["controller"] = body.Brain ? body.Brain.GetAddress() - GPointer<Character>::Of(&body).GetAddress() : 0;
         result["control"] = body.Brain.GetAddress() == GPointer<LookController>::Of(&body.Controls).GetAddress();
         result["spectating"] = campaign.GetLife().Watching();
+        result["zoom"] = body.Carried.Zoom;
+        if (const auto* camera = black::Camera::Get())
+            result["fov"] = camera->FieldOfView;
         if (campaign.GetLife().Watching() < Capacity)
         {
             const auto& watch = campaign.GetLife().GetSpectator();
@@ -996,7 +1005,10 @@ namespace multiplayer::tests
             result["can_switch"] = watch.CanSwitch();
             if (const auto* display = black::Display::Get())
                 if (const auto* frame = display->Camera.GetFrame())
+                {
                     result["eye"] = frame->World.Position.Direction;
+                    result["gaze"] = frame->World.Forward.Direction;
+                }
         }
         result["rescue"] = campaign.GetLife().Progress();
         result["paused"] = game->Paused;

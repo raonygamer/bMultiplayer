@@ -23,6 +23,7 @@
 #include <foundry/black/Game.hpp>
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Muzzle.hpp>
+#include <foundry/black/Physics.hpp>
 
 #include <bitset>
 
@@ -286,6 +287,8 @@ namespace multiplayer::campaign
         /// @param player Last peer sample, null on timeout.
         /// @param now Current tick.
         void Track(black::World& world, std::uint8_t slot, const Player* player, std::uint64_t now);
+        /// @param hosting Whether the server is simulating human partners.
+        void PlayerContacts(bool hosting) noexcept;
         /// @param brain Actor to drive.
         /// @return Whether this actor's controller was replaced.
         bool Drive(black::AIBrain& brain);
@@ -449,6 +452,8 @@ namespace multiplayer::campaign
         std::uint32_t authority = 0;                           ///< Host incarnation owning the AI in this unit.
         bool suspended = false;                                ///< A host pause or a missing stream holds positions without running local AI.
         PartnerPool reserve;                                   ///< Extra slots for players outside the mission AI roster.
+        foundry::GPointer<black::CollisionLayers> contacts;    ///< Live solver with overlapping partners excluded.
+        bool changedContacts = false;                          ///< Whether to restore the solver's original player pair.
         bool spawning = false;                                 ///< A partner is checking native collision headroom.
         WaveSchedule waves;                                    ///< Additional passes before the linked mission wave.
         std::uint64_t nextWave = 0;                            ///< Earliest retry in milliseconds.

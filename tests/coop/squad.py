@@ -54,7 +54,14 @@ def spectator(host, guest, ally):
     gx, _, gz = guest.probe()["position"][:3]
     heading = math.atan2(x - gx, z - gz)
     guest.look(heading, -.16)
-    guest.probe("down")
+    normal = guest.probe()["fov"]
+    with guest.holding("Mouse3"):
+        guest.wait(lambda: guest.probe()["zoom"] > 1.05, "aim before dying", 4)
+        guest.probe("down")
+        guest.wait(lambda: guest.probe()["spectating"] == 0, "follow the host while still holding aim", 10)
+        time.sleep(.25)
+        watched = guest.probe()
+        assert watched["zoom"] == 1. and abs(watched["fov"] - normal) < .1, watched
 
     def following(subject, shoulder):
         state = guest.probe()
@@ -83,6 +90,7 @@ def spectator(host, guest, ally):
                 host.wait(lambda: host.probe("weapon_pose")["aiming"], "raise watched sights", 4)
                 time.sleep(.45)
                 assert following(0, 0) and guest.probe()["body_visible"]
+                assert abs(guest.probe()["fov"] - normal) < .1
                 copy = next(a for a in guest.probe("actors")["actors"] if a["partner"] == 0)
                 assert copy["draw"] != subject["draw"], "shoulder view lost the aimed actor"
                 aimed = True
@@ -110,6 +118,7 @@ def spectator(host, guest, ally):
     guest.wait(lambda: following(0, 0) and not guest.probe()["can_switch"], "follow the remaining player", 18)
     host.key("f", 3.2)
     guest.wait(lambda: guest.probe()["control"] and guest.probe()["hud"], "restore input and HUD after revival", 7)
+    assert abs(guest.probe()["fov"] - normal) < .1
     print(f"Checked {len(visible)} shoulder poses, 3 views, focus, pause, disconnect and revival.")
 
 

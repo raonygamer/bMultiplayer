@@ -5,6 +5,7 @@
 #include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
+#include <foundry/black/Collision.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -29,6 +30,10 @@ namespace multiplayer::campaign
 
     namespace
     {
+        /// USA 0xDF248 assigns layer 3 to the player. Layers 4 and 6 also hit
+        /// invisible AI barriers across traversable ledges and floor openings.
+        constexpr std::uint32_t PlayerLayer = 3;
+
         /// @param a Native position.
         /// @param b Target position.
         /// @return Squared separation in world units.
@@ -446,6 +451,38 @@ namespace multiplayer::campaign
         Character::SetPosition(actor, target);
     }
 
+    void Actors::PlayerContacts(bool hosting) noexcept
+    {
+        if (!hosting && !contacts)
+            return;
+        const auto* system = black::PhysicsSystem::Current ? black::PhysicsSystem::Get() : nullptr;
+        const auto layers = system && system->Active ? system->Active->Layers : nullptr;
+        if (contacts != layers)
+        {
+            contacts = nullptr;
+            changedContacts = false;
+        }
+        // BLACK excludes player/soldier and soldier/soldier pairs. Two
+        // coincident player shapes (e.g. a shared spawn) otherwise enter a
+        // narrow phase that expects distinct centres at USA 0x71CDF.
+        if (hosting && layers)
+        {
+            const auto prior = layers->SetExcluded(PlayerLayer, PlayerLayer, true);
+            if (prior)
+            {
+                contacts = layers;
+                changedContacts |= !*prior;
+            }
+        }
+        else if (contacts)
+        {
+            if (changedContacts)
+                contacts->SetExcluded(PlayerLayer, PlayerLayer, false);
+            contacts = nullptr;
+            changedContacts = false;
+        }
+    }
+
     void Actors::Track(World& world, std::uint8_t slot, const Player* player, std::uint64_t now)
     {
         auto& state = partners[slot];
@@ -504,6 +541,10 @@ namespace multiplayer::campaign
             state.Cues = {};
         }
         state.Participant = participant;
+        // BLACK reassigns the layer whenever it rebuilds an assembly. Leave
+        // the soldier's character type and AI controller intact.
+        if (const auto collider = body->Collider; host && contacts && collider && collider->Owner == state.Body && collider->Assembly && collider->Assembly->Layer != PlayerLayer)
+            collider->Assembly->Layer = PlayerLayer;
         if (host)
             state.Movement.UpdateLocal(*player, now, state.Participant);
         else
@@ -687,6 +728,7 @@ namespace multiplayer::campaign
         }
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
+            PlayerContacts(false);
             authority = 0;
             suspended = false;
             controls = {};
@@ -719,6 +761,7 @@ namespace multiplayer::campaign
             load = local.Load;
         }
         active = true;
+        PlayerContacts(room.Mode == Role::Host && room.HasGuests());
         if (room.Mode == Role::Host)
             ForgetFallen(*world, room);
         if (sample && room.GetLocalPlayer() < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))

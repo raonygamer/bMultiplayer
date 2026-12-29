@@ -70,7 +70,7 @@ A scripted attack keeps its reinforcements queued while soldiers in the same wav
 
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Weapons show rounds loaded, magazine capacity and matching reserves. Suppressors name the weapon they fit. Select a stack to see how many units will drop and how many will stay. Confirm to drop the selected item. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
-When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. The camera moves in at walls. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
+When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. Spectating clears your own zoom even if you died aiming. The camera smooths movement and turns between network updates, moves in at walls and cuts directly to a new teammate. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
 
 Under **SERVER RULES → RESPAWN HEALTH**, the host sets the percentage of maximum HP a downed player gets back from a teammate or checkpoint. The default is 100%. The menu moves in five-point steps. Hosts and dedicated servers can set any whole percentage from 1 to 100 with `"respawn_health_percent": 35` in `session.json`. The rule leaves starting health, living players and regrouping alone.
 
@@ -86,7 +86,7 @@ Hold **J** or select **REGROUP** in the pause menu to move beside a living teamm
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. Turn exclusivity off to give each player one share of a mission pickup or enemy drop. Passing a gun, ammo or a kit between players still transfers a single item. After a pickup has been reserved, changes to this rule apply to new items. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
-When all 64 pickup slots are occupied, the host can put distant, unclaimed loot aside for a player drop. The nearest stored item returns when a slot opens or a teammate approaches it. Mission items, player donations and active claims stay in place. If every slot is protected, the player keeps the item and sees **NO SPACE FOR DROP**. If a falling pickup passes through solid ground, the host lifts it above the surface so it can settle. It keeps its slot, ownership and magazine.
+Each machine has 64 pickup slots. When they fill up, it first retires ordinary pickups left over from unloaded units. It can then put distant loose items aside, keeping their contents and ownership. The server considers every teammate’s position. A guest can make room locally even when the host still has free slots. Stored items return when a slot opens or a player comes within four metres. Active mission pickups, nearby drops and pending transfers stay in place. If every slot is protected, the player keeps the item and sees **NO SPACE FOR DROP**. If a falling pickup passes through solid ground, the host lifts it above the surface so it can settle. It keeps its slot, ownership and magazine.
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Leave `access` unset for trusted LAN play. Local discovery and direct IPv4 connections use plaintext and accept private, link-local or loopback addresses only.
 
@@ -270,7 +270,7 @@ Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs i
 | `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
 | `squad` | Start eight copies and a ninth waiting player. Check 16 enemies, 23 physics registrations, landing positions, departures and slot reuse. |
 | `squad-story` | Finish Foundry with eight players. Vary the last player at each door. Verify all eight copies agree on the seven arrivals, clear the prompt after crossing and save. |
-| `spectator` | Inspect the drawn head, support arm and legs through two turns, cycle views and teammates, then check pause, disconnect and revival. |
+| `spectator` | Die while aiming, check the field of view while the teammate aims, inspect the drawn pose, cycle views and teammates, then check pause, disconnect and revival. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
 | `continuation`, `retry-loss` | Choose Continue Mission after a three-player wipe. Withhold the retry message from a late joiner until the new attempt is playable. |
 | `regroup`, `focus` | Verify the landing heading, pause menu, remapped hold controls and health-pack key. Confirm only the user of a kit hears the sound and sees the HUD prompts. Verify background play and the return of offline pause. |
@@ -302,7 +302,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `crowded-focus`, `squad-focus` | Fill the soldier's three target slots with visible players. Bring the fourth or eighth player closer and check that the soldier admits the newcomer and fires. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
-| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
+| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check the remote M203 and RPG samples, count blasts and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
@@ -320,6 +320,8 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
 | `slope-drop` | Drop a rifle through the Veblensk slope, collect its 60 rounds as a guest and check a second drop from three metres. |
+| `town` | Stream Naszran Town, kill RPG soldiers in units 5 and 7 and walk a guest through a three-metre floor opening under server physics. |
+| `town-pickups` | Fill both pickup pools, take a shared kit as the host and pass an AK to the guest without deleting their kit. |
 | `protected-drop` | Leave the mission pistol at spawn, fill the pool with one inactive script slot, then recover the original magazine after a distant kill and late join. |
 | `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |

@@ -85,6 +85,39 @@ namespace
         }
     }
 
+    /// A remote turn arrives in one packet. Intermediate draws should advance
+    /// smoothly without carrying stale movement over a change of subject.
+    void Remote()
+    {
+        const auto start = Joint::View(179.f, 0.f);
+        auto turn = Joint::View(-171.f, 0.f);
+        turn.Position[1] = .16f;
+        FollowCamera follow;
+        follow.Advance(start, 0, true, Clear);
+        auto last = start;
+        for (unsigned frame = 0; frame < 6; ++frame)
+        {
+            const auto next = follow.Advance(turn, 8.f, false, Clear);
+            RUNNER_CHECK(next.Forward[2] < -.97f);
+            RUNNER_CHECK(std::abs(next.Forward[0] - turn.Forward[0]) < std::abs(last.Forward[0] - turn.Forward[0]));
+            RUNNER_CHECK(std::abs(next.Forward[0] - last.Forward[0]) < .05f);
+            RUNNER_CHECK(next.Position[1] > last.Position[1] && next.Position[1] < .29f);
+            last = next;
+        }
+        FollowCamera slower;
+        slower.Advance(start, 0, true, Clear);
+        const auto other = slower.Advance(turn, 48.f, false, Clear);
+        RUNNER_CHECK(std::abs(last.Forward[0] - other.Forward[0]) < .003f);
+        RUNNER_CHECK(std::abs(last.Position[1] - other.Position[1]) < .003f);
+        const auto blocked = follow.Advance(turn, 8.f, false, [&](const Vector& from, const Vector&)
+        {
+            RUNNER_CHECK(from == turn.Position);
+            return 0.f;
+        });
+        RUNNER_CHECK(blocked.Position == turn.Position);
+        RUNNER_CHECK(follow.Advance(start, 1.f, true, Clear).Forward == start.Forward);
+    }
+
     /// Missing or invalid collision data cannot authorize a displaced camera.
     void Blocked()
     {
@@ -101,6 +134,7 @@ namespace
         }
     }
 
+    const Suite Motion(BRUNNER_TEST_NAME, "remote", Remote);     ///< Smoothed sight across packet boundaries.
     const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);   ///< Shoulder and eye views.
     const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);     ///< Obstruction and recovery.
     const Suite Cover(BRUNNER_TEST_NAME, "wall", Wall);          ///< A shoulder still fits.
