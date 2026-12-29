@@ -17,7 +17,7 @@ def synthetic(client):
     source = client.root / "microphone.f32"
     period = array("f", (.32 * math.sin(math.tau * frequency * i / RATE) for i in range(RATE)))
     with source.open("wb") as f:
-        for _ in range(4):
+        for _ in range(16):
             period.tofile(f)
     return {"SDL_AUDIO_DRIVER": "disk", "SDL_AUDIO_DISK_INPUT_FILE": str(source),
             "SDL_AUDIO_DISK_OUTPUT_FILE": str(client.root / "radio.f32")}
@@ -167,10 +167,10 @@ def activity(host, guest):
     listener = guest.root / "radio.f32"
     monitor = listener.stat().st_size
     host.key("k", 2.1)
-    assert max(measure(path, start, TONES["Two"])) < .065, "voice activation remained open in inventory"
+    assert sum(level > .065 for level in measure(path, start, TONES["Two"])) > 22, "inventory muted voice activation"
     assert max(measure(listener, monitor, TONES["One"])) < .065, "listen-only mode transmitted"
     guest.key("Escape")
-    print("Near ear matches both screen sides, radio centered, gate closed on noise, inventory and listen-only silent", flush=True)
+    print("Near ear matches both screen sides, radio centered, voice activation in inventory, listen-only silent", flush=True)
 
 
 def spectate(host, subject, speaker):
@@ -204,6 +204,18 @@ def spectate(host, subject, speaker):
     assert len(directions) == 2
 
 
+def menu_voice(speaker, peer, screen, transmit=True):
+    """Identify actual received output during a menu, including the end of the talk burst."""
+    path = peer.root / "radio.f32"
+    start = path.stat().st_size
+    speaker.key("k", .75)
+    time.sleep(.4)
+    heard = [level > .065 for level in measure(path, start, TONES[speaker.name])]
+    assert heard and not any(heard[-6:]), (screen, "output never settled")
+    assert (sum(heard) >= 18 if transmit else not any(heard)), (screen, speaker.name, sum(heard))
+    print(f"{screen} {speaker.name} to {peer.name} heard {sum(heard)} blocks", flush=True)
+
+
 def radio(party, ready, scenario):
     """Use the real binding and default audio backend, including while a menu owns input."""
     party.audio = {"radio-activation": activity_input, "radio-room": impulse_input}.get(scenario, synthetic)
@@ -216,9 +228,19 @@ def radio(party, ready, scenario):
         assert not (server.root / "radio.f32").exists()
     else:
         first = party.add("One", host=True)
-        first.enter(3)
+        if scenario == "radio":
+            first.boot()
+        else:
+            first.enter(3)
         server = first
     second = party.add("Two")
+    if scenario == "radio":
+        second.boot()
+        first.wait(lambda: first.probe("lobby")["members"] == 3, "connect before entering a mission", 15)
+        time.sleep(.7)
+        menu_voice(first, second, "lobby")
+        menu_voice(second, first, "lobby")
+        first.enter(3)
     second.join()
     ready(first, second)
     assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
@@ -238,10 +260,19 @@ def radio(party, ready, scenario):
     transmit(first, second)
     second.key("i")
     time.sleep(.45)
-    path = first.root / "radio.f32"
-    start = path.stat().st_size
-    second.key("k", .6)
+    menu_voice(second, first, "inventory")
     second.key("Escape")
     time.sleep(.35)
-    assert max(measure(path, start, TONES[second.name])) < .065, "inventory leaked push-to-talk"
-    print("Inventory captured input without opening the microphone", flush=True)
+    if scenario == "radio":
+        from chat import compose, editor
+        compose(second, "")
+        menu_voice(second, first, "text input", transmit=False)
+        second.key("Escape")
+        editor(second, False)
+        first.key("Escape")
+        second.wait(lambda: second.probe()["paused"], "receive the host pause", 8)
+        menu_voice(second, first, "host lock")
+        menu_voice(first, second, "pause menu")
+        first.key("Escape")
+        second.wait(lambda: not second.probe()["paused"], "resume", 8)
+        menu_voice(second, first, "resumed")

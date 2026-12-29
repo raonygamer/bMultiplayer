@@ -8,7 +8,7 @@
 
 namespace multiplayer::ui
 {
-    /// Mission voice activation and push-to-talk. Focus changes and menu input end a transmission.
+    /// Room voice activation and push-to-talk, independent of mission and HUD state.
     class RadioControl
     {
     public:
@@ -16,9 +16,9 @@ namespace multiplayer::ui
         explicit RadioControl(const foundry::ModContext& context);
 
         /// @param network Current room.
-        /// @param available Live gameplay, including spectating, without chat or menus.
+        /// @param playing Whether gameplay owns the controls this frame.
         /// @param listener Optional spectator view, borrowed for this update.
-        void Update(session::Session& network, bool available, const ViewFrame* listener = nullptr);
+        void Update(session::Session& network, bool playing, const ViewFrame* listener = nullptr);
 
         /// @return Local and remote indicators for the HUD.
         const radio::Status& GetStatus() const noexcept

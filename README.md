@@ -44,7 +44,7 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 ### Squad radio
 
-Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation listens during focused play and sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Menus, chat, focus loss and disconnect stop recording. Android asks for microphone access on first use.
+Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Losing focus, leaving the room or switching to listen only stops capture. Android asks for microphone access on first use.
 
 A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. When a teammate has no marker, their name appears below the microphone status. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
 
@@ -234,8 +234,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
 | `radio-spectator` | Turn the watched player and compare the speaker’s screen position with both ears of the downed listener. |
 | `radio-room` | Compare room decay after the same audio bursts at minimum and maximum send on both voice routes. |
-| `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation, menu privacy and listen-only mode. |
-| `radio`, `dedicated-radio` | Send different synthetic signals in both directions through real push-to-talk, measure gaps and echo in the SDL file mix, then check that inventory input cannot key the radio. |
+| `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation in the inventory and silence in listen-only mode. |
+| `radio`, `dedicated-radio` | Send synthetic speech in both directions through push-to-talk. Check playback, echo, pauses, inventory, lobby and text entry. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
 | `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |

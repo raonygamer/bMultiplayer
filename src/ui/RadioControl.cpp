@@ -69,19 +69,34 @@ namespace multiplayer::ui
         options.Colour = settings.IsEnabled(Filter);
     }
 
-    void RadioControl::Update(session::Session& network, bool available, const ViewFrame* listener)
+    void RadioControl::Update(session::Session& network, bool playing, const ViewFrame* listener)
     {
         if (dirty.load(std::memory_order_acquire) && dirty.exchange(false))
             Configure();
         auto& runtime = foundry::GetRuntime();
         auto* controls = runtime.GetFeatures().GetControls();
         const auto room = network.GetRoom();
-        const bool active = available && room.GetLocalPlayer() < Capacity && (room.Members & ~(1u << room.Local)) &&
-                            !runtime.GetScenes().CapturesInput() && controls && controls->GetInput().IsFocused() &&
-                            !controls->GetWindow().IsMenu() && !controls->GetWindow().IsInputReserved();
-        talk.SetActive(active && options.Input == radio::Mode::PushToTalk);
-        const bool down = talk.IsHeld();
-        armed = active && (armed || !down);
+        const bool active = room.GetLocalPlayer() < Capacity && (room.Members & room.Playable() & ~(1u << room.Local)) &&
+                            controls && controls->GetInput().IsFocused() && !controls->GetWindow().IsInputReserved();
+        const bool manual = active && options.Input == radio::Mode::PushToTalk;
+        const bool gameplay = manual && playing && !controls->GetWindow().IsMenu() && !controls->GetWindow().IsTextEntry();
+        talk.SetActive(gameplay);
+        bool down = false;
+        if (manual)
+        {
+            if (gameplay && armed)
+                down = talk.IsHeld();
+            else
+            {
+                // Menu navigation still receives its buttons. Never treat a character
+                // typed into the chat or address field as a microphone request.
+                const auto sample = talk.Sample(&controls->GetKeys(), controls->GetPorts().GetPressedButtons());
+                down = sample.Controller || sample.Desktop;
+                if (sample.Desktop && controls->GetWindow().IsTextEntry() && !sample.Controller)
+                    armed = false;
+            }
+        }
+        armed = manual && (armed || !down);
         const bool capture = options.Input == radio::Mode::VoiceActivity ? active : armed && down;
         device.Update(network, capture, options, listener);
     }
