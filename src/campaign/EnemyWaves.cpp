@@ -23,13 +23,13 @@ namespace multiplayer::campaign
         }
 
         /// Test a spawn against the player and every active controller.
-        /// @param world Active mission.
+        /// @param local Living host, or null while spectating or running a dedicated server.
         /// @param pool Live characters, including remote partners.
         /// @param position Authored entrance.
         /// @return Whether any living body is too close to admit a reinforcement.
-        bool Blocked(const World& world, const CharacterPool& pool, const Vector4& position)
+        bool Blocked(const Character* local, const CharacterPool& pool, const Vector4& position)
         {
-            return Occupied(world.Local.Position, position, 2.f) ||
+            return (local && Occupied(local->Position, position, 2.f)) ||
                    std::ranges::any_of(pool.Active(), [&](const auto& actor)
             {
                 return actor && actor->LifeState == Character::Alive && Occupied(actor->Position, position, IsPartner(actor->Object.Key) ? 2.f : .95f);
@@ -228,8 +228,9 @@ namespace multiplayer::campaign
 
     const CharacterSpawn* Actors::Entrance(const World& world, const CharacterPool& pool, const MissionObjects& objects, const WaveSchedule::Entry& entry, const CharacterSpawn& point)
     {
+        const auto* local = world.Local.LifeState == Character::Alive && !network.GetRoom().IsDedicatedServer() ? &world.Local : nullptr;
         const auto& origin = point.Record->Placement;
-        if (!Blocked(world, pool, origin))
+        if (!Blocked(local, pool, origin))
             return &point;
 
         // Only reuse an entrance from a fallen member of this pass. A single
@@ -246,7 +247,7 @@ namespace multiplayer::campaign
             const auto& position = candidate->Record->Placement;
             const float x = position[0] - origin[0], z = position[2] - origin[2];
             const float distance = x * x + z * z;
-            if (distance < nearest && std::abs(position[1] - origin[1]) <= 1.25f && !Blocked(world, pool, position))
+            if (distance < nearest && std::abs(position[1] - origin[1]) <= 1.25f && !Blocked(local, pool, position))
             {
                 nearest = distance;
                 best = candidate.Get();

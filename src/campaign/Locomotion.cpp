@@ -23,7 +23,8 @@ namespace multiplayer::campaign
         const float length = pad.Forward * pad.Forward + pad.Strafe * pad.Strafe;
         const float scale = length > 1.f ? 1.f / std::sqrt(length) : 1.f;
         const float side = pad.Strafe * scale * (crouched ? 1.f : 6.f);
-        const float ahead = pad.Forward * scale * (crouched ? 3.f : (pad.Forward < 0.f ? 5.5f : 6.f));
+        const float standing = pad.Forward < 0.f ? 5.5f : 6.f;
+        const float ahead = pad.Forward * scale * (crouched ? 3.f : standing);
 
         // The controller limits the change of the entire vector to 0.8 m/s
         // per retail step (0x1CC672), then caps the stored speed at 0x1CC722.

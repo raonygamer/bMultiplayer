@@ -4,7 +4,7 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.27 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Use bFoundry 1.4.30 or a later 1.x release. bRunner 1.1.5 includes bFoundry 1.4.31. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
 F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 

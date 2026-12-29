@@ -21,6 +21,9 @@ ARMS = packet_id("arms")
 # Sizes include the reliable sequence. Projectiles and moving props carry
 # additional state after the common world event.
 WORLD_SIZE = {3: 138, 4: 78}
+# Completion appends MissionResult after the routing and attempt fields.
+# It includes one PlayerResult for each of eight players and the server route.
+MISSION_COMPLETE_SIZE = 4 + 22 + 8 + 9 * 8
 
 
 def observe(link, down, frame):
@@ -52,8 +55,11 @@ def observe(link, down, frame):
             assert down
             if action == 3:
                 link.grants.add(ticket)
-        offset += WORLD_SIZE.get(kind, 46)
-    assert offset == len(body)
+        if kind == 5 and body[offset + 11] == 2:
+            offset += MISSION_COMPLETE_SIZE
+        else:
+            offset += WORLD_SIZE.get(kind, 46)
+    assert offset == len(body), (body[4], offset, len(body))
 
 
 class Pipe:
