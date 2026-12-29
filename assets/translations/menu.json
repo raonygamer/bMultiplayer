@@ -16,6 +16,7 @@
     "bmultiplayer/voice_distance": "LOCAL VOICE RANGE",
     "bmultiplayer/voice_reverb": "ROOM REVERB",
     "bmultiplayer/radio_filter": "RADIO FILTER",
+    "bmultiplayer/background_mic": "BACKGROUND MIC",
     "bmultiplayer/radio_only": "RADIO ONLY"
   },
   "translations": {
@@ -36,6 +37,7 @@
       "bmultiplayer/voice_distance": "PORTÉE DE LA VOIX",
       "bmultiplayer/voice_reverb": "RÉVERBÉRATION",
       "bmultiplayer/radio_filter": "FILTRE RADIO",
+      "bmultiplayer/background_mic": "MICRO EN ARRIÈRE-PLAN",
       "bmultiplayer/radio_only": "RADIO SEULE"
     },
     "de": {
@@ -55,6 +57,7 @@
       "bmultiplayer/voice_distance": "SPRECHREICHWEITE",
       "bmultiplayer/voice_reverb": "RAUMHALL",
       "bmultiplayer/radio_filter": "FUNKFILTER",
+      "bmultiplayer/background_mic": "MIKRO IM HINTERGRUND",
       "bmultiplayer/radio_only": "NUR FUNK"
     },
     "it": {
@@ -74,6 +77,7 @@
       "bmultiplayer/voice_distance": "PORTATA VOCE",
       "bmultiplayer/voice_reverb": "RIVERBERO",
       "bmultiplayer/radio_filter": "FILTRO RADIO",
+      "bmultiplayer/background_mic": "MIC IN BACKGROUND",
       "bmultiplayer/radio_only": "SOLO RADIO"
     },
     "es": {
@@ -93,6 +97,7 @@
       "bmultiplayer/voice_distance": "ALCANCE DE VOZ",
       "bmultiplayer/voice_reverb": "REVERBERACIÓN",
       "bmultiplayer/radio_filter": "FILTRO DE RADIO",
+      "bmultiplayer/background_mic": "MICRÓFONO EN SEGUNDO PLANO",
       "bmultiplayer/radio_only": "SOLO RADIO"
     }
   }

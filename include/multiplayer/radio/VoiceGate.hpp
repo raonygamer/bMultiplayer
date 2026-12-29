@@ -8,7 +8,7 @@ namespace multiplayer::radio
     enum class Mode
     {
         PushToTalk,    ///< Record only while the binding is held.
-        VoiceActivity, ///< Listen while the room has focus and transmit above the configured threshold.
+        VoiceActivity, ///< Transmit above the configured threshold while local focus policy allows capture.
         ListenOnly     ///< Never request microphone access.
     };
 

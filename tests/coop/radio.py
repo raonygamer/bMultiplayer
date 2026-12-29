@@ -5,6 +5,8 @@ import json
 import math
 import time
 
+from focus import unfocused
+
 
 RATE = 48000
 BLOCK = RATE // 50
@@ -133,6 +135,19 @@ def menu_activity(host, guest, where):
         assert (count >= 22 if expected else count == 0), (where, count, expected)
 
     audible(True)
+    if where == "lobby":
+        def background(enabled):
+            assert guest.call("option", path=page, changes=[{"row": 7, "direction": 1}])["ok"]
+            assert guest.call("settings", path=page)["rows"][7]["value"] == ("ON" if enabled else "OFF")
+            time.sleep(.5)
+
+        with unfocused(guest):
+            audible(True)
+            background(False)
+            audible(False)
+        audible(True)
+        background(True)
+        print("Voice activation followed BACKGROUND MIC across focus changes", flush=True)
     mode(1, "LISTEN ONLY")
     audible(False)
     mode(-1, "VOICE ACTIVATION")

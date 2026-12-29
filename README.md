@@ -46,7 +46,7 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 ### Squad radio
 
-Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Losing focus, leaving the room or switching to listen only stops capture. Android asks for microphone access on first use.
+Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Push-to-talk requires focus. With voice activation selected, **BACKGROUND MIC** is on by default, so the room can hear you while you use other apps. Turn it off to stop capture on focus loss. Leaving the room or switching to listen only always stops capture. Android asks for microphone access on first use.
 
 A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. When a teammate has no marker, their name appears below the microphone status. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
 

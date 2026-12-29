@@ -20,21 +20,32 @@ namespace multiplayer::ui
         /// Row indices of the local AUDIO page.
         enum Row : std::size_t
         {
-            Input,     ///< Microphone authorization.
-            Gain,      ///< Level before activity detection.
-            Threshold, ///< RMS gate.
-            Volume,    ///< Other people's volume.
-            Range,     ///< Maximum proximity distance.
-            RoomSend,  ///< Reverb send.
-            Filter,    ///< Long-distance radio effect.
-            Count      ///< Number of rows.
+            Input,      ///< Microphone authorization.
+            Gain,       ///< Level before activity detection.
+            Threshold,  ///< RMS gate.
+            Volume,     ///< Other people's volume.
+            Range,      ///< Maximum proximity distance.
+            RoomSend,   ///< Reverb send.
+            Filter,     ///< Long-distance radio effect.
+            Background, ///< Keep automatic capture when another app has focus.
+            Count       ///< Number of rows.
         };
     }
 
     using namespace foundry::ui::options;
 
     RadioControl::RadioControl(const foundry::ModContext& context) :
-        settings(context, { ModSetting::Choice("voice_mode", "bmultiplayer/voice_mode", { "bmultiplayer/radio", "bmultiplayer/voice_activity", "bmultiplayer/listen_only" }), ModSetting::Range("mic_gain", "bmultiplayer/mic_gain", 100, 25, 200, 5, "%"), ModSetting::Range("voice_threshold", "bmultiplayer/voice_threshold", -40, -60, -16, 2, " DBFS"), ModSetting::Range("voice_volume", "bmultiplayer/voice_volume", 100, 0, 150, 5, "%"), ModSetting::Range("voice_distance", "bmultiplayer/voice_distance", 50, 0, 100, 5, " M"), ModSetting::Range("voice_reverb", "bmultiplayer/voice_reverb", 65, 0, 100, 5, "%"), ModSetting::Toggle("radio_filter", "bmultiplayer/radio_filter", true) }, [this](std::size_t)
+        settings(context, {
+                              ModSetting::Choice("voice_mode", "bmultiplayer/voice_mode", { "bmultiplayer/radio", "bmultiplayer/voice_activity", "bmultiplayer/listen_only" }),
+                              ModSetting::Range("mic_gain", "bmultiplayer/mic_gain", 100, 25, 200, 5, "%"),
+                              ModSetting::Range("voice_threshold", "bmultiplayer/voice_threshold", -40, -60, -16, 2, " DBFS"),
+                              ModSetting::Range("voice_volume", "bmultiplayer/voice_volume", 100, 0, 150, 5, "%"),
+                              ModSetting::Range("voice_distance", "bmultiplayer/voice_distance", 50, 0, 100, 5, " M"),
+                              ModSetting::Range("voice_reverb", "bmultiplayer/voice_reverb", 65, 0, 100, 5, "%"),
+                              ModSetting::Toggle("radio_filter", "bmultiplayer/radio_filter", true),
+                              ModSetting::Toggle("background_mic", "bmultiplayer/background_mic", true),
+                          },
+                 [this](std::size_t)
     {
         dirty = true;
     }, { .Describe = [this](std::size_t index)
@@ -44,7 +55,7 @@ namespace multiplayer::ui
          .Available = [this](std::size_t index)
     {
         const auto mode = static_cast<radio::Mode>(settings.Value(Input));
-        if (index == Threshold)
+        if (index == Threshold || index == Background)
             return mode == radio::Mode::VoiceActivity;
         return index != Gain || mode != radio::Mode::ListenOnly;
     },
@@ -76,8 +87,9 @@ namespace multiplayer::ui
         auto& runtime = foundry::GetRuntime();
         auto* controls = runtime.GetFeatures().GetControls();
         const auto room = network.GetRoom();
+        const bool background = options.Input == radio::Mode::VoiceActivity && settings.IsEnabled(Background);
         const bool active = room.GetLocalPlayer() < Capacity && (room.Members & room.Playable() & ~(1u << room.Local)) &&
-                            controls && controls->GetInput().IsFocused() && !controls->GetWindow().IsInputReserved();
+                            controls && (background || controls->GetInput().IsFocused()) && !controls->GetWindow().IsInputReserved();
         const bool manual = active && options.Input == radio::Mode::PushToTalk;
         const bool gameplay = manual && playing && !controls->GetWindow().IsMenu() && !controls->GetWindow().IsTextEntry();
         talk.SetActive(gameplay);
