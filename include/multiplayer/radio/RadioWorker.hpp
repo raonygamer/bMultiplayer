@@ -65,6 +65,7 @@ namespace multiplayer::radio
         const foundry::host::platform::AudioOutput& host;               ///< Borrowed for the lifetime of the mod.
         foundry::host::apu::Mixer* bus;                                 ///< Title's listener and reverb.
         bool attached = false;                                          ///< Callback is registered with the title mixer.
+        ReceiverCues cues;                                              ///< Shared by all talkers. Loaded before opening devices.
         std::array<Acoustics, Capacity> spatial;                        ///< Independent ear delays and transfer history.
         std::unique_ptr<RoomEffect> room;                               ///< Allocated lazily on the decoder thread, shared by all speakers.
         VoiceGate gate;                                                 ///< Optional local activity detection.

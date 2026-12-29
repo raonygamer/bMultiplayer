@@ -14,12 +14,15 @@ namespace multiplayer::radio
         std::ranges::fill(source.Mix.Ear, 0.f);
         placed = keyed = false;
         low = high = 0.f;
+        remaining = 0;
         target = current = {};
     }
 
     bool Acoustics::Locate(const SoundField& field, std::uint8_t slot, float distance) noexcept
     {
         const bool prior = placed && target.Radio > 0;
+        if (!placed)
+            burst = slot;
         target = {};
         if (slot < Capacity && (field.Nearby & (1u << slot)) && distance > 0)
         {
@@ -49,11 +52,11 @@ namespace multiplayer::radio
         return target.Radio > 0.f;
     }
 
-    void Acoustics::Add(const Block& samples, Signal signal, const Preferences& options, OutputBlock& output) noexcept
+    void Acoustics::Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output) noexcept
     {
-        if (signal == Signal::Quiet)
+        if (signal == Signal::Quiet && !HasTail())
             return;
-        const bool release = signal == Signal::Release;
+        const bool closing = signal == Signal::Release || signal == Signal::Quiet;
         // Cross the distance boundary over four codec blocks, even in the middle of a word.
         const float blend = std::clamp(target.Radio - current.Radio, -.25f, .25f);
         const bool switching = target.Radio != current.Radio;
@@ -65,23 +68,49 @@ namespace multiplayer::radio
         const Route finish = { approach(current.Delay, target.Delay), approach(current.Front, target.Front),
                                approach(current.Rear, target.Rear), approach(current.Left, target.Left),
                                approach(current.Right, target.Right), current.Radio + blend };
-        float hiss = keyed ? .0005f : .038f;
-        if (release)
-            hiss = .055f;
+        const bool filtered = options.Colour && (current.Radio || finish.Radio);
+        if (!closing && !keyed)
+        {
+            ++burst;
+            duck = 1.f;
+        }
+        const auto cue = cues.Get(burst, closing);
+        if (!filtered)
+        {
+            remaining = 0;
+            low = high = 0.f;
+        }
+        else if (closing == keyed)
+            remaining = cue.size();
         for (std::size_t i = 0; i < samples.size(); ++i)
         {
             const float t = static_cast<float>(i + 1) / static_cast<float>(samples.size());
-            const float dry = std::isfinite(samples[i]) ? std::clamp(samples[i], -1.f, 1.f) : 0.f;
+            const float dry = !closing && std::isfinite(samples[i]) ? std::clamp(samples[i], -1.f, 1.f) : 0.f;
             float voice = dry;
-            if (options.Colour && (current.Radio || finish.Radio))
+            if (filtered)
             {
-                noise = noise * 1664525u + 1013904223u;
-                const float white = static_cast<float>(noise >> 8) * (1.f / 8388608.f) - 1.f;
-                // Keep distant speech intelligible, with gentle bass cut and a short key noise.
-                low += .022f * (dry - low);
-                high += .55f * (dry - low + white * hiss - high);
-                hiss += ((release ? 0.f : .0005f) - hiss) * .005f;
-                voice = std::lerp(dry, high, std::lerp(current.Radio, finish.Radio, t));
+                // Return the last speech sample to zero even if the key came up mid-word.
+                if (closing)
+                    high *= .97f;
+                else
+                {
+                    low += .022f * (dry - low);
+                    high += .55f * (dry - low - high);
+                }
+                float receiver = high;
+                if (remaining)
+                {
+                    // Never queue speech behind a sound effect. Duck the opening
+                    // permanently for this press as soon as a word arrives.
+                    if (!closing)
+                    {
+                        const float level = std::max(.15f, 1.f - 12.f * std::abs(dry));
+                        duck += .04f * std::min(0.f, level - duck);
+                    }
+                    receiver += cue[cue.size() - remaining] * (closing ? 1.f : duck);
+                    --remaining;
+                }
+                voice = std::lerp(dry, receiver, std::lerp(current.Radio, finish.Radio, t));
             }
             const float level = voice * options.Volume;
             const float delay = std::lerp(current.Delay, finish.Delay, t);
@@ -97,8 +126,8 @@ namespace multiplayer::radio
             output.Room[i] += level * options.Reverb * std::max(front, rear);
         }
         current = finish;
-        keyed = !release;
-        if (release || (!current.Radio && !target.Radio))
+        keyed = !closing;
+        if (closing || (!current.Radio && !target.Radio))
             low = high = 0.f;
     }
 }

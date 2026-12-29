@@ -9,6 +9,7 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <vector>
 
 namespace
 {
@@ -273,12 +274,14 @@ namespace
         Preferences options;
         options.Colour = false;
         Acoustics speaker;
+        ReceiverCues cues;
+        cues.Prepare({});
         OutputBlock result;
         auto render = [&]
         {
             result = {};
             speaker.Locate(field, 0, options.Distance);
-            speaker.Add(samples, Signal::Voice, options, result);
+            speaker.Add(samples, Signal::Voice, options, cues, result);
         };
         render();
         RUNNER_CHECK(result.Right.back() > 2.f * result.Left.back() && result.Room.back() > 0.f);
@@ -299,6 +302,61 @@ namespace
         field.Heads[0] = { 0, 0, 4 };
         render();
         RUNNER_CHECK(result.RearLeft.back() > result.Left.back() && result.Room.back() == 0.f);
+    }
+
+    /// Measure the receiver alone without the speech or music masking a one-sample click.
+    void Squelch()
+    {
+        ReceiverCues cues;
+        RUNNER_CHECK(!cues.Prepare({}));
+        // A bank with valid offsets and unrelated content must never play arbitrary dialogue.
+        const auto expected = cues.Get(0, true)[600];
+        RUNNER_CHECK(!cues.Prepare(std::vector<std::byte>(3506176, std::byte{ 0x12 })));
+        RUNNER_CHECK(cues.Get(0, true)[600] == expected);
+        for (bool closing : { false, true })
+        {
+            const auto first = cues.Get(0, closing);
+            RUNNER_CHECK(first.size() == (closing ? 18 : 9) * protocol::Voice::Samples);
+            RUNNER_CHECK(first.front() == 0.f && first.back() == 0.f);
+            RUNNER_CHECK(!std::ranges::equal(first, cues.Get(1, closing)));
+        }
+        Acoustics speaker;
+        SoundField field;
+        Preferences options;
+        const auto render = [&](Signal signal)
+        {
+            OutputBlock block = {};
+            speaker.Locate(field, 0, options.Distance);
+            speaker.Add({}, signal, options, cues, block);
+            float energy = 0.f;
+            for (std::size_t i = 0; i < block.Left.size(); ++i)
+            {
+                const float sample = block.Left[i];
+                RUNNER_CHECK(block.Right[i] == sample && std::abs(sample) < .3f);
+                RUNNER_CHECK(std::abs(block.Room[i] - sample * options.Reverb) < .00001f);
+                energy += sample * sample;
+            }
+            return std::sqrt(energy / block.Left.size());
+        };
+        RUNNER_CHECK(render(Signal::Quiet) == 0.f);
+        for (unsigned i = 0; i < 9; ++i)
+            RUNNER_CHECK(render(i == 1 ? Signal::Repaired : Signal::Voice) > .01f);
+        RUNNER_CHECK(render(Signal::Voice) == 0.f);
+        RUNNER_CHECK(render(Signal::Release) > .012f);
+        for (unsigned i = 0; i < 17; ++i)
+            RUNNER_CHECK(speaker.HasTail() && render(Signal::Quiet) > .001f);
+        RUNNER_CHECK(!speaker.HasTail() && render(Signal::Quiet) == 0.f);
+        RUNNER_CHECK(render(Signal::Voice) > 0.f && render(Signal::Release) > 0.f);
+        RUNNER_CHECK(render(Signal::Voice) > 0.f && !speaker.HasTail());
+        RUNNER_CHECK(render(Signal::Release) > 0.f);
+        speaker.Reset();
+        RUNNER_CHECK(!speaker.HasTail() && !render(Signal::Quiet));
+        options.Colour = false;
+        RUNNER_CHECK(!render(Signal::Voice) && !render(Signal::Release) && !speaker.HasTail());
+        options.Colour = true;
+        field.Nearby = 1;
+        field.Heads[0] = { 0, 0, 1 };
+        RUNNER_CHECK(!render(Signal::Voice) && !render(Signal::Release) && !speaker.HasTail());
     }
 
     /// Only nearby cover counts. One tree and an open sky never become a room.
@@ -373,6 +431,7 @@ namespace
     const Suite Detect(BRUNNER_TEST_NAME, "activation", Activation); ///< Voice activity and privacy.
     const Suite Proximity(BRUNNER_TEST_NAME, "distance", Distance);  ///< Per-talker hysteresis.
     const Suite Routing(BRUNNER_TEST_NAME, "spatial", Spatial);      ///< Orientation and room sends.
+    const Suite Static(BRUNNER_TEST_NAME, "squelch", Squelch);       ///< Local receiver sound and expiry.
     const Suite Wire(BRUNNER_TEST_NAME, "bounds", Bounds);           ///< One mono frame.
     const Suite Repair(BRUNNER_TEST_NAME, "loss", Loss);             ///< Reordering and concealment.
     const Suite Limit(BRUNNER_TEST_NAME, "budget", Budget);          ///< Rate and memory limits.
