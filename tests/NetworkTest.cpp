@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <thread>
@@ -60,11 +61,18 @@ namespace
     {
         campaign::WaveSchedule waves;
         const auto scale = ServerRules::PopulationLimit;
-        auto* active = waves.Begin({ 1, 1 }, 1, 10.f, 0.f, scale, true);
-        auto* waiting = waves.Begin({ 2, 1 }, 1, 10.f, 0.f, scale, true);
-        auto* delayed = waves.Begin({ 3, 1 }, 1, 10.f, 15.f, scale, true);
-        auto* patrol = waves.Begin({ 4, 1 }, 1, 10.f, 0.f, scale, false);
-        auto* other = waves.Begin({ 5, 1 }, 2, 10.f, 0.f, scale, true);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival assault[] = { { { 1, 1 }, 0, true }, { { 2, 1 }, 0, false }, { { 3, 1 }, 15, true } };
+        const Arrival ambient[] = { { { 4, 1 }, 0, false }, { { 4, 2 }, 0, false } };
+        const Arrival adjacent[] = { { { 5, 1 }, 0, true }, { { 5, 2 }, 0, true } };
+        REQUIRE(waves.Begin(assault, 10.f, scale));
+        REQUIRE(waves.Begin(ambient, 10.f, scale));
+        REQUIRE(waves.Begin(adjacent, 10.f, scale));
+        auto* active = waves.Find({ 1, 1 });
+        auto* waiting = waves.Find({ 2, 1 });
+        auto* delayed = waves.Find({ 3, 1 });
+        auto* patrol = waves.Find({ 4, 1 });
+        auto* other = waves.Find({ 5, 1 });
         REQUIRE(active && waiting && delayed && patrol && other);
         active->Soldier = { 6, 1 };
         waves.Advance(10.f);
@@ -101,12 +109,21 @@ namespace
     {
         campaign::WaveSchedule waves;
         constexpr auto Triple = ServerRules::PopulationLimit;
-        auto* opening = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, Triple, true);
-        auto* waiting = waves.Begin({ 2, 1 }, 5, 0.f, 5.f, Triple, true);
-        auto* other = waves.Begin({ 3, 1 }, 5, .05f, 0.f, Triple, true);
-        auto* far = waves.Begin({ 4, 1 }, 6, 0.f, 0.f, Triple, true);
-        auto* patrol = waves.Begin({ 5, 1 }, 5, 0.f, 0.f, Triple, false);
-        auto* guard = waves.Begin({ 6, 1 }, 5, 0.f, 0.f, Triple, false);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival assault[] = { { { 1, 1 }, 0, true }, { { 2, 1 }, 5, false } };
+        const Arrival second[] = { { { 3, 1 }, 0, true }, { { 3, 2 }, 0, true } };
+        const Arrival adjacent[] = { { { 4, 1 }, 0, true }, { { 4, 2 }, 0, true } };
+        const Arrival guards[] = { { { 5, 1 }, 0, false }, { { 6, 1 }, 0, false } };
+        REQUIRE(waves.Begin(assault, 0.f, Triple));
+        REQUIRE(waves.Begin(second, .05f, Triple));
+        REQUIRE(waves.Begin(adjacent, 0.f, Triple));
+        REQUIRE(waves.Begin(guards, 0.f, Triple));
+        auto* opening = waves.Find({ 1, 1 });
+        auto* waiting = waves.Find({ 2, 1 });
+        auto* other = waves.Find({ 3, 1 });
+        auto* far = waves.Find({ 4, 1 });
+        auto* patrol = waves.Find({ 5, 1 });
+        auto* guard = waves.Find({ 6, 1 });
         REQUIRE(opening && waiting && other && far && patrol && guard);
         REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
         opening->Cleared = true;
@@ -138,9 +155,19 @@ namespace
     {
         campaign::WaveSchedule waves;
         const auto triple = ServerRules::PopulationLimit;
-        auto* front = waves.Begin({ 1, 1 }, 5, 10.f, 0.f, triple, true);
-        auto* rear = waves.Begin({ 2, 1 }, 5, 10.f, 15.f, triple, true);
-        auto* adjacent = waves.Begin({ 3, 1 }, 6, 10.f, 0.f, triple, true);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival attack[] = { { { 1, 1 }, 0, false }, { { 2, 1 }, 15, true } };
+        const Arrival concurrent[] = { { { 3, 1 }, 0, true }, { { 4, 1 }, 0, true } };
+        const Arrival repeated[] = { attack[0], attack[0] };
+        REQUIRE(!waves.Begin(repeated, 10.f, triple));
+        REQUIRE(!waves.Begin(std::span(attack).first(1), 10.f, triple));
+        REQUIRE(!waves.Begin(attack, 10.f, ServerRules::Unit));
+        REQUIRE(waves.Empty());
+        REQUIRE(waves.Begin(attack, 10.f, triple));
+        REQUIRE(waves.Begin(concurrent, 10.f, triple));
+        auto* front = waves.Find({ 1, 1 });
+        auto* rear = waves.Find({ 2, 1 });
+        auto* adjacent = waves.Find({ 3, 1 });
         REQUIRE(front && rear && adjacent && front->Batch == rear->Batch && front->Batch != adjacent->Batch);
         REQUIRE(waves.Due(*front, 10.f) && !waves.Due(*rear, 24.9f));
         front->Soldier = { 9, 9 };
@@ -154,7 +181,8 @@ namespace
         waves.Advance(26.f);
         REQUIRE(!waves.Due(*front, 28.f) && waves.Due(*front, 29.f));
         REQUIRE(!waves.Due(*rear, 43.f) && waves.Due(*rear, 44.f));
-        REQUIRE(waves.Begin({ 1, 1 }, 5, 45.f, 0.f, ServerRules::Unit, true) == front);
+        REQUIRE(!waves.Begin(attack, 45.f, triple));
+        REQUIRE(waves.Find({ 1, 1 }) == front);
         front->Cleared = rear->Cleared = true;
         waves.Advance(46.f);
         REQUIRE(waves.Hold(*rear, 47.f) && !waves.Hold(*rear, 49.f) && !waves.Skip(*front));
@@ -166,34 +194,50 @@ namespace
         waves.Release(*front);
         waves.Release(*rear);
         waves.Release(*adjacent);
+        waves.Release(*waves.Find({ 4, 1 }));
         REQUIRE(waves.Empty());
+
+        const Arrival patrol[] = { { { 1, 2 }, 0, false }, { { 2, 2 }, 2, false } };
         for (unsigned i = 0; i < 8; ++i)
         {
             const float time = 50.f + static_cast<float>(i);
-            for (unsigned j = 0; j < 5; ++j)
+            REQUIRE(!waves.Begin(std::span(patrol).first(1), time, 2));
+            REQUIRE(waves.Begin(patrol, time, 2));
+            REQUIRE(waves.Begin(attack, time, 2));
+            for (const auto& arrival : patrol)
             {
-                auto* point = waves.Begin({ j + 1, 2 }, 7, time, 0.f, 2, false);
+                auto* point = waves.Find(arrival.Source);
                 REQUIRE(point && waves.Skip(*point) == (i % 2 != 0));
                 waves.Release(*point);
             }
-            auto* required = waves.Begin({ 1, 3 }, 7, time, 0.f, 2, true);
-            REQUIRE(required && !waves.Skip(*required));
-            waves.Release(*required);
+            for (const auto& arrival : attack)
+            {
+                auto* point = waves.Find(arrival.Source);
+                REQUIRE(point && !waves.Skip(*point));
+                waves.Release(*point);
+            }
         }
-        for (unsigned i = 0; i < waves.Entries().size(); ++i)
-            REQUIRE(waves.Begin({ i + 1, 5 }, 5, 61.f, 0.f, triple, true));
-        REQUIRE(!waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+
+        // No partial reservations or credit changes with one remaining slot.
+        std::array<Arrival, campaign::WaveSchedule::Limit - 1> full{};
+        for (unsigned i = 0; i < full.size(); ++i)
+            full[i].Source = { i + 1, 5 };
+        REQUIRE(waves.Begin(full, 61.f, triple));
+        REQUIRE(!waves.Begin(attack, 61.f, triple));
+        REQUIRE(!waves.Find(attack[0].Source) && !waves.Find(attack[1].Source));
         waves.Release(waves.Entries().front());
-        REQUIRE(waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+        REQUIRE(waves.Begin(attack, 61.f, triple));
         waves.Reset();
         REQUIRE(waves.Empty());
         for (int i = 0; i < 2; ++i)
         {
-            auto* patrol = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, 2, false);
-            REQUIRE(patrol && !waves.Skip(*patrol));
-            patrol->Soldier = { 2, 4 };
-            REQUIRE(!waves.Required(patrol->Soldier));
-            waves.Release(*patrol);
+            REQUIRE(waves.Begin(patrol, 0.f, 2));
+            auto* member = waves.Find(patrol[0].Source);
+            REQUIRE(member && !waves.Skip(*member));
+            member->Soldier = { 2, 4 };
+            REQUIRE(!waves.Required(member->Soldier));
+            for (const auto& arrival : patrol)
+                waves.Release(*waves.Find(arrival.Source));
             waves.Reset();
         }
     }
@@ -1220,7 +1264,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Flow, Operation::Objective, Operation::Impact })
+        for (auto type : { Operation::Prop, Operation::Motion, Operation::Script, Operation::Wound, Operation::Projectile, Operation::Flow, Operation::Objective, Operation::Impact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -1230,7 +1274,7 @@ namespace
         REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
 
         std::array<std::uint8_t, 4 + Event::Short> swing = {};
-        swing[8] = 4; // Removed client-authored target and hit ray.
+        swing[8] = 4; // A legacy client ray cannot be interpreted as a server motion record.
         Write(swing, 42, 0xFFFFFFFFu);
         REQUIRE(!RecordSize(Kind::World, swing));
         Write(swing, 26, 0xFFFFFFFFu);
@@ -1241,6 +1285,63 @@ namespace
         step[11] = 3;
         Write(step, 14, std::uint64_t{ 0x72AE2D2C5038DE03 });
         REQUIRE(!RecordSize(Kind::World, step));
+    }
+
+    /// A private reaction cannot be redirected, and a moving fixture must be delivered whole.
+    void TestDamageRecords()
+    {
+        using campaign::Event;
+        std::array<std::uint8_t, 4 + Event::Short> wound = {};
+        wound[8] = static_cast<std::uint8_t>(Operation::Wound);
+        wound[11] = 1;
+        Write(wound, 14, 11u);
+        Write(wound, 18, 156.f);
+        REQUIRE(RecordSize(Kind::World, wound) == wound.size());
+        wound[12] = 1;
+        REQUIRE(!RecordSize(Kind::World, wound));
+        wound[12] = 0;
+        Write(wound, 18, -1.f);
+        REQUIRE(!RecordSize(Kind::World, wound));
+        Write(wound, 18, 156.f);
+        Write(wound, 22, 0x7fc00000u);
+        REQUIRE(!RecordSize(Kind::World, wound));
+        std::array<std::uint8_t, 4 + Event::Motion> motion = {};
+        motion[8] = static_cast<std::uint8_t>(Operation::Motion);
+        Write(motion, 14, std::uint64_t{ 1 });
+        motion[22] = motion[25] = 1;
+        Write(motion, 50, 1.f);
+        REQUIRE(RecordSize(Kind::World, motion) == motion.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(motion).first(motion.size() - 1)));
+        motion[12] = 2;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[12] = 0;
+        motion[24] = 2;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[24] = 1;
+        for (std::uint8_t state = 0; state != 4; ++state)
+        {
+            motion[11] = state;
+            REQUIRE(RecordSize(Kind::World, motion) == motion.size());
+        }
+        motion[11] = 4;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[11] = 0;
+        Write(motion, 74, 0xff800000u);
+        REQUIRE(!RecordSize(Kind::World, motion));
+
+        std::array<std::uint8_t, 4 + Event::Short> link = {};
+        link[8] = static_cast<std::uint8_t>(Operation::Script);
+        Write(link, 14, std::uint64_t{ 42 });
+        link[11] = link[25] = 1;
+        link[24] = 16;
+        REQUIRE(RecordSize(Kind::World, link) == link.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(link).first(link.size() - 1)));
+        for (auto at : { 11, 12, 14, 24, 25, 26, 27 })
+        {
+            auto invalid = link;
+            invalid[at] = at == 11 || at == 14 ? 0 : 255;
+            REQUIRE(!RecordSize(Kind::World, invalid));
+        }
     }
 
     /// A replaying guest retains live changes, including a whole wave killed before its first receipt.
@@ -2246,6 +2347,45 @@ namespace
         REQUIRE(stalled->Campaign.Receive(0, Stream::World, event) == event.size() && event[10] == 73);
     }
 
+    /// Only accepted host edits survive a restart. Guests and session overrides leave the profile alone.
+    void TestRulePreferences()
+    {
+        using campaign::RoomSettings;
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->Campaign.GetRoom().Port;
+        REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, port, "Guest"));
+        const auto path = std::filesystem::temp_directory_path() / ("bmultiplayer-rules-" + std::to_string(port) + ".json");
+        REQUIRE(!std::filesystem::exists(path));
+        ServerRules saved = { RuleMode::On, ServerRules::Health | ServerRules::Weapons, RuleMode::Off, 2, 13, 8, true, ServerRules::NoRegroup, 35 };
+        {
+            RoomSettings settings(path);
+            settings.Update(host->Campaign);
+            REQUIRE(settings.Get() == ServerRules{});
+            REQUIRE(settings.Set(host->Campaign, saved));
+            settings.Save();
+            REQUIRE(std::filesystem::is_regular_file(path));
+        }
+        {
+            RoomSettings restored(path);
+            restored.Update(host->Campaign);
+            REQUIRE(restored.Get() == saved && ServerRules::Decode(host->Campaign.GetValue(ServerRules::Channel)) == saved);
+            REQUIRE(restored.Publish(host->Campaign, ServerRules{}));
+            REQUIRE(restored.GetDefaults() == saved);
+            REQUIRE(!restored.Set(guest->Campaign, ServerRules{}));
+        }
+        {
+            RoomSettings again(path);
+            REQUIRE(again.GetDefaults() == saved);
+            saved.RegroupDelay = 750;
+            saved.RespawnHealth = 100;
+            REQUIRE(again.Set(host->Campaign, saved));
+        }
+        REQUIRE(RoomSettings(path).GetDefaults() == saved);
+        REQUIRE(std::filesystem::remove(path));
+    }
+
     /// Exercises real sockets, routed guests, replication and timeouts.
     void TestRoom()
     {
@@ -2370,6 +2510,20 @@ namespace
         REQUIRE(authority.Set(host->Campaign, settings));
         REQUIRE(std::ranges::equal(host->Campaign.GetValue(ServerRules::Channel), Previous));
         REQUIRE(!settings.FriendlyFire && ServerRules::Scale(settings.EnemyDamage) == 1.f);
+        REQUIRE(authority.RespawnPercent() == 100);
+        settings.RespawnHealth = 35;
+        REQUIRE(authority.Set(host->Campaign, settings));
+        REQUIRE(ServerRules::Decode(host->Campaign.GetValue(ServerRules::Channel)) == settings);
+        REQUIRE(authority.RespawnPercent() == 35);
+        for (unsigned percent = 0; percent <= 255; ++percent)
+        {
+            auto changed = settings;
+            changed.RespawnHealth = static_cast<std::uint8_t>(percent);
+            REQUIRE((ServerRules::Decode(changed.Encode()) == changed) == (percent && percent <= 100));
+        }
+        constexpr std::array<std::uint8_t, 10> Prior = { 3, 1, ServerRules::Weapons | ServerRules::Health, 2, 4, 4, 4, 0, 0xEE, 2 };
+        const auto legacy = ServerRules::Decode(Prior);
+        REQUIRE(legacy && legacy->RespawnHealth == 100 && legacy->RegroupDelay == 750);
         settings.EnemyDamage = 3;
         settings.EnemyHealth = 11;
         settings.EnemyCount = 9;
@@ -2472,6 +2626,7 @@ namespace
         follower.Update(first->Campaign);
         REQUIRE(follower.Get() == settings && follower.Unlimited() == false);
         REQUIRE(ServerRules::Decode(second->Campaign.GetValue(ServerRules::Channel)) == settings);
+        REQUIRE(follower.RespawnPercent() == 35);
         Buffer output = {};
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, {}) == arms.size());
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));
@@ -2570,6 +2725,7 @@ static int Run()
     TestAreaSequence();
     TestVolume();
     TestDestinations();
+    TestDamageRecords();
     TestWorldWindow();
     TestWorldOverflow();
     TestWorldReconnect();
@@ -2584,6 +2740,7 @@ static int Run()
     TestCorrections(true);
     TestAdmission(false);
     TestAdmission(true);
+    TestRulePreferences();
     TestRoom();
     return 0;
 }

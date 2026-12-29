@@ -6,6 +6,8 @@
 #include <foundry/Logger.hpp>
 #include <foundry/black/Character.hpp>
 #include <foundry/black/Display.hpp>
+#include <foundry/black/Weapon.hpp>
+#include <foundry/display/FieldOfView.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -106,8 +108,22 @@ namespace multiplayer::campaign
         }
         const bool changed = selected != target || member != id;
         const bool cut = changed || jump > 9.f || now - last > 250;
+        // A death can stop the local weapon update before it releases ADS
+        // (USA 0x1BB265). Only clear the spectator's own frozen sight.
+        auto& carried = world.Local.Carried;
+        carried.Zoom = 1.f;
+        if (const auto weapon = carried.Weapon; weapon && weapon->Owner.Get() == &world.Local)
+        {
+            weapon->Aiming = 0;
+            weapon->Stage = 0;
+            weapon->ScopeReady = 0;
+        }
+        if (auto* lens = black::Camera::Current ? black::Camera::Get() : nullptr; lens && lens->Active)
+            lens->FieldOfView = static_cast<float>(foundry::display::GetFieldOfView());
         auto placed = eye;
-        if (pose && black::Character::Submit)
+        // A render pose can arrive one tick after the player's view.
+        // Preserve the chosen shoulder while the remote rig catches up.
+        if (black::Character::Submit)
             placed = camera.Advance(eye, static_cast<float>(now - last), cut, [&](const Vector& from, const Vector& to)
             {
                 black::WorldHit obstacle{};

@@ -66,6 +66,58 @@ namespace
         RUNNER_CHECK(other.Position == full.Position);
     }
 
+    /// Keep the watched soldier visible between a wall and their raised weapon.
+    void Wall()
+    {
+        FollowCamera follow;
+        const Joint eye;
+        for (float sign : { -1.f, 1.f })
+        {
+            const auto view = follow.Advance(eye, 16.f, true, [](const Vector&, const Vector& point)
+            {
+                return point[2] < -.5f ? -.5f / point[2] : 1.f;
+            });
+            RUNNER_CHECK(follow.ShowsBody());
+            RUNNER_CHECK(view.Position[2] >= -.5f && view.Position[2] <= 0.f);
+            RUNNER_CHECK(view.Position[0] * sign > .55f && view.Forward[0] * sign < -.4f);
+            RUNNER_CHECK(std::abs(view.Inverse(view.Forward)[2] - 1.f) < .00001f);
+            follow.Cycle();
+        }
+    }
+
+    /// A remote turn arrives in one packet. Intermediate draws should advance
+    /// smoothly without carrying stale movement over a change of subject.
+    void Remote()
+    {
+        const auto start = Joint::View(179.f, 0.f);
+        auto turn = Joint::View(-171.f, 0.f);
+        turn.Position[1] = .16f;
+        FollowCamera follow;
+        follow.Advance(start, 0, true, Clear);
+        auto last = start;
+        for (unsigned frame = 0; frame < 6; ++frame)
+        {
+            const auto next = follow.Advance(turn, 8.f, false, Clear);
+            RUNNER_CHECK(next.Forward[2] < -.97f);
+            RUNNER_CHECK(std::abs(next.Forward[0] - turn.Forward[0]) < std::abs(last.Forward[0] - turn.Forward[0]));
+            RUNNER_CHECK(std::abs(next.Forward[0] - last.Forward[0]) < .05f);
+            RUNNER_CHECK(next.Position[1] > last.Position[1] && next.Position[1] < .29f);
+            last = next;
+        }
+        FollowCamera slower;
+        slower.Advance(start, 0, true, Clear);
+        const auto other = slower.Advance(turn, 48.f, false, Clear);
+        RUNNER_CHECK(std::abs(last.Forward[0] - other.Forward[0]) < .003f);
+        RUNNER_CHECK(std::abs(last.Position[1] - other.Position[1]) < .003f);
+        const auto blocked = follow.Advance(turn, 8.f, false, [&](const Vector& from, const Vector&)
+        {
+            RUNNER_CHECK(from == turn.Position);
+            return 0.f;
+        });
+        RUNNER_CHECK(blocked.Position == turn.Position);
+        RUNNER_CHECK(follow.Advance(start, 1.f, true, Clear).Forward == start.Forward);
+    }
+
     /// Missing or invalid collision data cannot authorize a displaced camera.
     void Blocked()
     {
@@ -82,7 +134,9 @@ namespace
         }
     }
 
+    const Suite Motion(BRUNNER_TEST_NAME, "remote", Remote);     ///< Smoothed sight across packet boundaries.
     const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);   ///< Shoulder and eye views.
     const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);     ///< Obstruction and recovery.
+    const Suite Cover(BRUNNER_TEST_NAME, "wall", Wall);          ///< A shoulder still fits.
     const Suite Failures(BRUNNER_TEST_NAME, "invalid", Blocked); ///< Failed probe.
 }

@@ -21,7 +21,7 @@ namespace multiplayer::campaign
         event.Data[6] = local->Load;
         if (!relay)
             event.Data[8] = room.Local;
-        const auto size = event.Type() == Operation::Projectile ? event.Data.size() : Event::Short;
+        const auto size = event.Size();
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             if (slot == room.Local || (slot == event.Actor() && event.Type() != Operation::Projectile) || (slot && room.Mode != Role::Host))
@@ -48,7 +48,7 @@ namespace multiplayer::campaign
         event.Data[6] = local->Load;
         event.Data[8] = room.Local;
         event.Address(slot, target->Load);
-        return network.Send(slot, Stream::World, Bytes(event.Data).first(Event::Short));
+        return network.Send(slot, Stream::World, Bytes(event.Data).first(event.Size()));
     }
 
     bool Events::Take(std::uint8_t source, const Player& local, Event& event)
@@ -67,7 +67,7 @@ namespace multiplayer::campaign
             // A host can be between missions before the first retransmission of
             // its retry. The flow record still identifies both ends of this load.
             const bool flow = source == 0 && event.Type() == Operation::Flow;
-            if (size != (event.Type() == Operation::Projectile ? event.Data.size() : Event::Short) ||
+            if (size != event.Size() ||
                 (!flow && (!sender->Ready || sender->Level != local.Level)) ||
                 event.Data[5] != local.Level || event.Data[6] != sender->Load ||
                 !event.Authorized(source, room.Local) || !event.Targets(local.Load))

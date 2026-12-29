@@ -8,12 +8,13 @@ namespace multiplayer::campaign
         network(service),
         armory(supplies),
         events(service),
-        injuries(service, supplies, characters, shots),
+        injuries(service, supplies, characters, shots, events, rules),
         projectiles(service, events, characters, shots),
-        damage(service, characters, events, shots, projectiles, injuries),
+        scores(service),
+        damage(service, characters, events, shots, projectiles, injuries, scores),
         travel(service, characters),
         life(service, travel, rules, characters, sight),
-        outcome(service, events, life),
+        outcome(service, events, life, scores),
         scenery(service, events),
         items(service, events, rules, supplies, injuries, characters, sight),
         objectives(service, events)
@@ -43,6 +44,7 @@ namespace multiplayer::campaign
     void WorldEvents::Update(const Player& local, std::uint64_t now, bool allowView)
     {
         injuries.Update(local);
+        scores.Update(local);
         travel.Update(local);
         life.Update(local, now, allowView);
         auto* world = local.Ready ? World::Get() : nullptr;
@@ -51,12 +53,20 @@ namespace multiplayer::campaign
             return;
         const auto room = network.GetRoom();
         outcome.Update(local, *game, now);
-        // A late baseline must never replace the final report during the fade.
-        if (game->Next || room.Local >= Capacity || (game->MissionState.Flags & 2) || game->MissionState.Phase.Get() == &game->Ending || !objectives.Update(local, *world, now))
+        if (game->Next || room.Local >= Capacity)
             return;
-        items.Update(local, now);
-        scenery.Update(local, *world);
-        if (room.Mode == Role::Host && local.Playing)
+        // BLACK continues dispatching the final links while fading to results.
+        // Keep the resident scene live, but seal the objective report and stop
+        // accepting player actions as soon as the mission has been completed.
+        const bool ending = (game->MissionState.Flags & 2) || game->MissionState.Phase.Get() == &game->Ending;
+        if (!ending)
+        {
+            if (!objectives.Update(local, *world, now))
+                return;
+            items.Update(local, now);
+        }
+        scenery.Update(local, *world, now);
+        if (!ending && room.Mode == Role::Host && local.Playing)
             for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
             {
                 projectiles.Input(slot, local, armory, *world, sight);
@@ -67,16 +77,24 @@ namespace multiplayer::campaign
             Event event;
             for (unsigned i = 0; i < 16 && events.Take(source, local, event); ++i)
             {
-                switch (event.Type())
+                const auto type = event.Type();
+                if (ending && type != Operation::Prop && type != Operation::Script && type != Operation::Motion)
+                    continue;
+                switch (type)
                 {
                 case Operation::Item:
                     items.Receive(source, event);
                     break;
                 case Operation::Prop:
-                    scenery.Receive(event, *world);
+                case Operation::Script:
+                case Operation::Motion:
+                    scenery.Receive(event, *world, now);
                     break;
                 case Operation::Death:
                     damage.Apply(event, *world);
+                    break;
+                case Operation::Wound:
+                    injuries.React(event, world->Local);
                     break;
                 case Operation::Flow:
                     outcome.Apply(event);

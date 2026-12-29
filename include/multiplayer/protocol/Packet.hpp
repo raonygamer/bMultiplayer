@@ -39,12 +39,15 @@ namespace multiplayer::protocol
     enum class Operation : std::uint8_t
     {
         Death = 1,  ///< Host-confirmed death.
-        Prop,       ///< Destroyed scenery.
+        Prop,       ///< Condition of one persistent prop or component.
         Projectile, ///< Launched grenade or rocket.
+        Motion,     ///< Server-owned rigid prop in a resident unit.
         Flow = 5,   ///< Mission outcome.
         Objective,  ///< Secondary objective collected.
+        Script,     ///< Server activation of a resident mission link.
         Impact = 8, ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
         Item,       ///< Host-arbitrated pickup and drop requests.
+        Wound,      ///< Private, confirmed damage reaction. Health remains part of authoritative feedback.
     };
 
     /// The impact source occupies a route nibble. Two independent effect bits follow.

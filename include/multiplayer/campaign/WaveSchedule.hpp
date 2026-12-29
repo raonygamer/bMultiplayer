@@ -9,11 +9,20 @@
 
 namespace multiplayer::campaign
 {
-    /// Hosts group the points activated by one simulation tick, including
-    /// later arrivals whose individual script delays have not elapsed.
+    /// One host reservation per authored attack, including delayed arrivals.
     class MULTIPLAYER_API WaveSchedule
     {
     public:
+        static constexpr auto Limit = 4 * protocol::NPCCount; ///< Delayed arrivals in both resident units.
+
+        /// One distinct entrance armed by the same mission event.
+        struct Arrival
+        {
+            Identity Source; ///< Stable key, independent of pool and unit slot reuse.
+            float Delay;     ///< Authored arrival time relative to this activation.
+            bool Required;   ///< This character carries a gate or death route.
+        };
+
         /// One mission-owned spawn. Keep no title pointers across streaming.
         struct Entry
         {
@@ -35,14 +44,13 @@ namespace multiplayer::campaign
         /// Discard the previous mission's reservations and fractional credit.
         void Reset() noexcept;
 
-        /// @param source Newly armed spawn.
-        /// @param unit Native owning unit, including the adjoining resident unit.
-        /// @param now Simulation time of this update.
-        /// @param delay Initial stagger within the wave.
-        /// @param scale Host's multiplier in quarters.
-        /// @param required Whether deaths or triggers are needed by a mission script.
-        /// @return The reservation, or null to let BLACK handle an overflow.
-        Entry* Begin(Identity source, std::uint32_t unit, float now, float delay, std::uint8_t scale, bool required) noexcept;
+        /// Reserve one attack as a unit. Isolated guards, partial or repeated reservations
+        /// and overflow leave the native script alone without spending fractional credit.
+        /// @param attack Distinct newly armed entrances of one trigger or opening formation.
+        /// @param now Simulation time when the event fired.
+        /// @param scale Host's wave multiplier in quarters.
+        /// @return Whether this complete attack has a reservation.
+        bool Begin(std::span<const Arrival> attack, float now, std::uint8_t scale) noexcept;
 
         /// @param entry Active reservation.
         /// @param now Simulation time.
@@ -88,11 +96,9 @@ namespace multiplayer::campaign
         }
 
     private:
-        /// Points with script links advance their own counters, independently of ambient guards.
+        /// All entrances in one attack share a single completion barrier.
         struct Wave
         {
-            std::uint32_t Unit;      ///< Mission group, independent of the host's current unit.
-            float Activation = -1.f; ///< First tick at which these points were eligible.
             float Start;             ///< Launch time for the next pass.
             unsigned Passes;         ///< Remaining passes including the original.
             unsigned Members;        ///< Number of reserved spawns.
@@ -100,11 +106,10 @@ namespace multiplayer::campaign
             float LastActive = -1.f; ///< Last tick with a deployed member of this pass.
         };
 
-        static constexpr float Intermission = 2.5f;           ///< Pause between attacks and grace period to clear an entrance.
-        static constexpr auto Limit = 4 * protocol::NPCCount; ///< Room for delayed spawns and both resident units.
-        std::array<Entry, Limit> entries{};                   ///< One per armed point, independent of actor slot recycling.
-        std::array<Wave, Limit> waves{};                      ///< Index shared across the point's successive passes.
-        std::size_t count = 0;                                ///< Fast path when no wave is waiting.
-        SpawnRate rate;                                       ///< Fractional credit across entire waves.
+        static constexpr float Intermission = 2.5f; ///< Pause between attacks and grace period to clear an entrance.
+        std::array<Entry, Limit> entries{};         ///< One per armed point, independent of actor slot recycling.
+        std::array<Wave, Limit> waves{};            ///< Index shared across the point's successive passes.
+        std::size_t count = 0;                      ///< Fast path when no wave is waiting.
+        SpawnRate rate;                             ///< Fractional credit across entire waves.
     };
 }

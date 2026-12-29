@@ -1,5 +1,8 @@
 #include <multiplayer/radio/RadioWorker.hpp>
 
+#include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
+#include <runner/Disc.hpp>
 #include <runner/platform/ThreadName.hpp>
 
 #include <algorithm>
@@ -49,6 +52,17 @@ namespace multiplayer::radio
     void RadioWorker::Run(std::stop_token stop)
     {
         runner::platform::NameThisThread("Squad radio");
+        try
+        {
+            const auto* disc = foundry::GetRunner().Disc;
+            constexpr auto Path = "levels/level_01/spch_en.bks";
+            if (disc && disc->Contains(Path))
+                cues = ReceiverCues::Read(disc->ReadFile(Path));
+        }
+        catch (const std::exception& error)
+        {
+            foundry::Logger::Warn("multiplayer: reading radio static: {}", error.what());
+        }
         while (!stop.stop_requested())
         {
             const auto observed = changes.load(std::memory_order_acquire);
@@ -175,12 +189,13 @@ namespace multiplayer::radio
                 Block samples;
                 const auto signal = speakers[slot].Render(samples);
                 running |= speakers[slot].IsActive();
-                if (signal == Signal::Quiet)
+                if (signal == Signal::Quiet && !spatial[slot].HasTail())
                     continue;
                 mix.Active |= 1u << slot;
                 if (!spatial[slot].Locate(scene.Field, slot, scene.Options.Distance))
                     mix.Direct |= 1u << slot;
-                spatial[slot].Add(samples, signal, scene.Options, mix);
+                spatial[slot].Add(samples, signal, scene.Options, cues, mix);
+                running |= spatial[slot].HasTail();
             }
             const auto space = scene.Field.Environment;
             if (space != Space::Native && mix.Active && !room)

@@ -39,6 +39,26 @@ namespace multiplayer::protocol
 
     static_assert(sizeof(MissionReport) == 8);
 
+    /// One human at the instant of completion. A participant ID of zero means an empty seat.
+    struct PlayerResult
+    {
+        std::uint32_t Participant = 0; ///< Owner of this slot when the host closed the mission.
+        std::uint16_t Kills = 0;       ///< Host-confirmed enemy kills.
+        std::uint16_t Deaths = 0;      ///< Transitions from alive to down.
+    };
+
+    /// One snapshot carried by both the ordered completion and the retained late-join decision.
+    struct MissionResult
+    {
+        static constexpr std::uint8_t Complete = 2; ///< Completion request in a flow record.
+        static constexpr std::size_t Offset = 22;   ///< After the routing and attempt fields.
+
+        MissionReport Objectives;                     ///< BLACK's final objective totals.
+        std::array<PlayerResult, Capacity> Team = {}; ///< Human routes only, in room order.
+    };
+
+    static_assert(sizeof(PlayerResult) == 8 && sizeof(MissionResult) == 8 + 8 * Capacity);
+
     /// BKCO v19 mission baseline. The first version carries no title pointers.
     struct MULTIPLAYER_API Mission
     {

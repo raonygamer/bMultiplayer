@@ -54,7 +54,14 @@ def spectator(host, guest, ally):
     gx, _, gz = guest.probe()["position"][:3]
     heading = math.atan2(x - gx, z - gz)
     guest.look(heading, -.16)
-    guest.probe("down")
+    normal = guest.probe()["fov"]
+    with guest.holding("Mouse3"):
+        guest.wait(lambda: guest.probe()["zoom"] > 1.05, "aim before dying", 4)
+        guest.probe("down")
+        guest.wait(lambda: guest.probe()["spectating"] == 0, "follow the host while still holding aim", 10)
+        time.sleep(.25)
+        watched = guest.probe()
+        assert watched["zoom"] == 1. and abs(watched["fov"] - normal) < .1, watched
 
     def following(subject, shoulder):
         state = guest.probe()
@@ -63,6 +70,7 @@ def spectator(host, guest, ally):
     guest.wait(lambda: following(0, 0), "watch from the right shoulder", 10)
     assert guest.probe()["can_switch"]
     visible = set()
+    aimed = False
     for turn in range(8):
         host.look(math.remainder(heading + math.pi * .5 * turn, math.tau))
         time.sleep(.5)
@@ -77,7 +85,16 @@ def spectator(host, guest, ally):
                    ((6, 16), (8, 9), (9, 10), (17, 18), (22, 23))]
         assert min(lengths) > .07 and subject["posed"], (turn, lengths, subject["posed"])
         visible.add(subject["draw"])
-    assert len(visible) >= 3, visible
+        if not aimed:
+            with guest.holding("Mouse3"), host.holding("Mouse3"):
+                host.wait(lambda: host.probe("weapon_pose")["aiming"], "raise watched sights", 4)
+                time.sleep(.45)
+                assert following(0, 0) and guest.probe()["body_visible"]
+                assert abs(guest.probe()["fov"] - normal) < .1
+                copy = next(a for a in guest.probe("actors")["actors"] if a["partner"] == 0)
+                assert copy["draw"] != subject["draw"], "shoulder view lost the aimed actor"
+                aimed = True
+    assert aimed and len(visible) >= 3, visible
 
     with guest.holding("Mouse1"):
         time.sleep(.6)
@@ -101,6 +118,7 @@ def spectator(host, guest, ally):
     guest.wait(lambda: following(0, 0) and not guest.probe()["can_switch"], "follow the remaining player", 18)
     host.key("f", 3.2)
     guest.wait(lambda: guest.probe()["control"] and guest.probe()["hud"], "restore input and HUD after revival", 7)
+    assert abs(guest.probe()["fov"] - normal) < .1
     print(f"Checked {len(visible)} shoulder poses, 3 views, focus, pause, disconnect and revival.")
 
 
@@ -117,6 +135,10 @@ def team_rescue(host, guest, ally):
         client.wait(lambda: client.probe()["state"] in (2, 3), "fall", 4)
 
     centre, left, right = map(position, clients)
+    maximum = host.probe()["health"]
+    assert all(client.probe("rules")["respawn_health_percent"] == 35 for client in clients)
+    assert all(client.probe()["health"] == maximum for client in clients)
+    restored = maximum * .35
 
     def arrange():
         for client, feet in zip(clients, (left, right, centre)):
@@ -135,6 +157,7 @@ def team_rescue(host, guest, ally):
         assert during["rescue"] > .52 or during["control"], during
         first.result()
         guest.wait(lambda: guest.probe()["control"], "keep first helper's progress", 1)
+        assert math.isclose(guest.probe()["health"], restored)
 
         arrange()
         down(host)
@@ -158,6 +181,8 @@ def team_rescue(host, guest, ally):
         assert math.dist(position(guest), shared) > .75
     time.sleep(.8)
     positions = list(map(position, clients))
+    assert all(math.isclose(client.probe()["health"], restored) for client in (host, guest))
+    assert ally.probe()["health"] == maximum
     for a, b in itertools.combinations(positions, 2):
         assert math.dist(a, b) > .75, positions
     print("Helpers kept separate progress. Two teammates revived and separated on one hold.", flush=True)

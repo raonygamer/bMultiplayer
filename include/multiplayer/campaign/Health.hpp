@@ -10,10 +10,20 @@ namespace multiplayer::campaign
     class MULTIPLAYER_API Health
     {
     public:
+        /// @param difficulty Native mission difficulty on the server.
+        /// @param percent Validated fraction of maximum health in whole percent.
+        /// @return Player HP, preserving fractional points for BLACK's damage and treatment handlers.
+        /// @note BLACK's health fraction setter at 0x13F10 uses 1200 HP on Easy and Normal, 750 on Hard and Black Ops.
+        static constexpr float AtPercent(unsigned difficulty, std::uint8_t percent) noexcept
+        {
+            return (difficulty < 2 ? 1200.f : 750.f) * percent / 100.f;
+        }
+
         /// @param participant Current connection identity, zero for a vacant seat.
         /// @param difficulty Native difficulty on the authority.
         /// @param down Whether the server has accepted a fall for this occupant.
-        void Observe(std::uint32_t participant, unsigned difficulty, bool down) noexcept;
+        /// @param respawnPercent Health restored only when the same fallen member returns to play.
+        void Observe(std::uint32_t participant, unsigned difficulty, bool down, std::uint8_t respawnPercent = 100) noexcept;
 
         /// @param damage Positive points from an authoritative hit.
         /// @return Whether this hit changed the player's health.

@@ -58,13 +58,13 @@ namespace multiplayer::campaign
         {
             if (!placed->Reserved)
                 Publish(Exchange::Remove, placed->Item);
-            loose.erase(placed->Item.Key);
+            // A native allocation can take a slot without a collection.
+            // Completed transfers already cleared their binding in Remember.
+            if (placed->Reserved || Shares(placed->Item) || !Defer(*placed))
+                loose.erase(placed->Item.Key);
         }
-        else if (waiting.size() < ground.size() && std::ranges::none_of(waiting, [&](const Parcel& pending)
-        {
-            return pending.Same(placed->Item);
-        }))
-            waiting.push_back(placed->Item);
+        else
+            Defer(*placed);
         placed.reset();
         nextPlacement = 0;
     }
@@ -148,20 +148,8 @@ namespace multiplayer::campaign
             else if (ground[i]->Moving)
                 Follow(*ground[i], pickup);
         }
-        if (room.Mode == Role::Host)
-        {
-            if (!waiting.empty() && !selection && now >= nextPlacement)
-                Restock();
-        }
-        else if (!waiting.empty() && now >= nextPlacement)
-        {
-            // Native mission pickups can free slots without a tracked drop changing.
-            nextPlacement = now + 250;
-            std::erase_if(waiting, [&](Parcel parcel)
-            {
-                return parcel.Available(unit) && std::ranges::contains(manager.Occupied, 0) && Place(parcel, false);
-            });
-        }
+        if (!waiting.empty() && !selection && now >= nextPlacement)
+            Restock();
         // BLACK continues to run contacts during a fall. Retire the local
         // ticket before dispatching replies so teammates can use the item.
         if (player.Down)

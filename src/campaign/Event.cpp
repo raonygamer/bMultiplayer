@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 
 namespace multiplayer::campaign
 {
@@ -12,11 +13,21 @@ namespace multiplayer::campaign
         return static_cast<Operation>(Data[4]);
     }
 
+    std::size_t Event::Size() const noexcept
+    {
+        if (Type() == Operation::Projectile)
+            return Data.size();
+        if (Type() == Operation::Flow && Data[7] == protocol::MissionResult::Complete)
+            return protocol::MissionResult::Offset + sizeof(protocol::MissionResult);
+        return Type() == Operation::Motion ? Motion : Short;
+    }
+
     void Event::Address(std::uint8_t slot, std::uint8_t load) noexcept
     {
         switch (Type())
         {
         case Operation::Item:
+        case Operation::Wound:
         case Operation::Impact:
             Data[9] = load;
             break;
@@ -25,6 +36,8 @@ namespace multiplayer::campaign
             protocol::Write(Data, 18, static_cast<std::uint16_t>(load));
             break;
         case Operation::Prop:
+        case Operation::Script:
+        case Operation::Motion:
         case Operation::Projectile:
             Data[9] = load;
             Data[21] = 1;
@@ -45,12 +58,15 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
+        case Operation::Wound:
         case Operation::Impact:
             return Data[9] == load;
         case Operation::Objective:
         case Operation::Flow:
             return protocol::Read<std::uint16_t>(Data, 18) == load;
         case Operation::Prop:
+        case Operation::Script:
+        case Operation::Motion:
         case Operation::Projectile:
             return Data[21] == 1 && Data[9] == load;
         case Operation::Death:
@@ -67,7 +83,9 @@ namespace multiplayer::campaign
             return false;
         if (Type() == Operation::Projectile)
             return true;
-        return !Actor() && (Type() == Operation::Death || Type() == Operation::Prop || Type() == Operation::Flow ||
+        if (Type() == Operation::Wound)
+            return !Actor() && Data[7] == receiver;
+        return !Actor() && (Type() == Operation::Death || Type() == Operation::Prop || Type() == Operation::Motion || Type() == Operation::Script || Type() == Operation::Flow ||
                             Type() == Operation::Objective || Type() == Operation::Impact || Type() == Operation::Item);
     }
 

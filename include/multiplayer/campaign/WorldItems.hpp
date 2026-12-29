@@ -187,8 +187,14 @@ namespace multiplayer::campaign
         /// @param item Validated outgoing inventory stack.
         /// @return Whether to try again on the next title tick before debiting the holder.
         bool WaitForSlot(const Parcel& item);
-        /// @return Whether BLACK accepted retirement of a distant, unclaimed drop.
+        /// @return Whether a stale script pickup or distant loose drop is yielding a slot.
         bool Park();
+        /// @param item Candidate for local eviction.
+        /// @return Whether a local or server-side transaction still needs the binding.
+        bool InUse(const Parcel& item) const noexcept;
+        /// @param placed A live pickup that has lost its physical slot.
+        /// @return Whether it can be restored from its logical contents.
+        bool Defer(const Placed& placed);
         /// Return loose loot to the nearest available native slots.
         void Restock();
         /// @param text Message to display for the next few seconds.
@@ -209,7 +215,7 @@ namespace multiplayer::campaign
         std::unordered_map<std::uint64_t, PickupShare> loose;   ///< AI drops, including resting items already taken by the host.
         std::deque<std::uint64_t> retained;                     ///< At most one extra native pool of host-consumed loose supplies.
         std::vector<Parcel> taken;                              ///< Consumed script keys retained through unit changes.
-        std::vector<Parcel> waiting;                            ///< Host overflow or guest replicas waiting for native slots.
+        std::vector<Placed> waiting;                            ///< Unbound drops, including the owner's magazine and secondary reserve.
         std::optional<Transfer> request;                        ///< Outstanding local request.
         std::optional<Item> selection;                          ///< Carried stack to remove only after successful placement.
         std::uint32_t host = 0;                                 ///< Current session identity.

@@ -137,7 +137,7 @@ namespace
     /// Check all eight-bit mission generations, especially generation zero after a wrap.
     void Retries()
     {
-        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile, Operation::Flow,
+        for (auto kind : { Operation::Death, Operation::Prop, Operation::Script, Operation::Motion, Operation::Projectile, Operation::Flow,
                            Operation::Objective, Operation::Impact, Operation::Item })
         {
             Event event(kind);
@@ -173,8 +173,16 @@ namespace
                 event.Data[8] = slot;
                 RUNNER_CHECK(event.Authorized(0, slot) == (type == Operation::Projectile));
                 event.Data[8] = 0;
-                const bool decision = type >= Operation::Death && type <= Operation::Item && code != 4 && code != 7;
+                const bool decision = type >= Operation::Death && type <= Operation::Item;
                 RUNNER_CHECK(event.Authorized(0, slot) == decision);
+                if (type == Operation::Wound)
+                {
+                    event.Data[7] = slot;
+                    RUNNER_CHECK(event.Authorized(0, slot));
+                    RUNNER_CHECK(!event.Authorized(0, slot == 1 ? 2 : 1));
+                    RUNNER_CHECK(!event.Authorized(1, slot));
+                    event.Data[7] = 0;
+                }
             }
         }
     }
@@ -235,7 +243,7 @@ namespace
     /// Old unaddressed formats must never stand in for an active load.
     void Unaddressed()
     {
-        for (auto kind : { Operation::Death, Operation::Prop, Operation::Projectile })
+        for (auto kind : { Operation::Death, Operation::Prop, Operation::Script, Operation::Motion, Operation::Projectile })
         {
             Event event(kind);
             RUNNER_CHECK(!event.Targets(0));

@@ -5,6 +5,7 @@
 #include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/black/CharacterModels.hpp>
+#include <foundry/black/Collision.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
@@ -29,6 +30,18 @@ namespace multiplayer::campaign
 
     namespace
     {
+        /// USA 0xDF248 assigns layer 3 to the player. Layers 4 and 6 also hit
+        /// invisible AI barriers across traversable ledges and floor openings.
+        constexpr std::uint32_t PlayerLayer = 3;
+
+        /// Selection of motion from the soldier's animation after the controller has moved the capsule.
+        /// @note USA 0x1F0C3D loads the track into EAX for the character in EDI. With a track, even a
+        ///       stationary crouch transition can replace the physics step at 0x1F0D26. The null path
+        ///       retains the controller's displacement and the solver's contacts.
+        constexpr foundry::game::CodeSite RootMotion[] = {
+            { { 0x001F0C43 }, "85 C0 0F 84 ? ? ? ? 8B 48 0C 85 C9 0F 84 ? ? ? ? 8D 44" }
+        };
+
         /// @param a Native position.
         /// @param b Target position.
         /// @return Squared separation in world units.
@@ -51,7 +64,7 @@ namespace multiplayer::campaign
 
     bool Pose::IsValid() const noexcept
     {
-        return Key != Identity{} && !IsPartner(Key) && Hit.Generation() <= 31 && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
+        return Key != Identity{} && !IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
                std::ranges::all_of(Angles, [](float value)
         {
             return std::abs(value) < 3600.f;
@@ -165,6 +178,10 @@ namespace multiplayer::campaign
 
     bool Actors::YieldPartner(CharacterPool& pool, const Character* incoming)
     {
+        // Only the fallback pool shares controllers. An extended partner
+        // cannot free a mission controller and must survive a pending spawn.
+        if (reserve.Extended(pool))
+            return false;
         const auto* world = World::Get();
         if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready)
             return false;
@@ -203,12 +220,26 @@ namespace multiplayer::campaign
         if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
         InstallView(hooks, life);
-        InstallWaves(hooks);
+        if (!InstallWaves(hooks))
+            return false;
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner root motion", RootMotion))
+            hooks.HookInstruction(RootMotion[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                using bjit::guest::Register;
+                if (!active || !cpu.GetRegister(Register::EAX))
+                    return;
+                const GPointer<Character> body(cpu.GetRegister(Register::EDI));
+                const auto slot = PartnerSlot(body->Object.Key);
+                if (slot < partners.size() && partners[slot].Body == body && body->LifeState == Character::Alive && !body->Kinematic && network.GetRoom().Mode == Role::Host)
+                    cpu.GetRegister(Register::EAX) = 0;
+            });
         hooks.HookFunction(CharacterPool::Release, [this](auto& original, GPointer<CharacterPool> pool, GPointer<Character> body)
         {
             if (body && IsPartner(body->Object.Key))
             {
                 auto& seat = partners[PartnerSlot(body->Object.Key)];
+                if (seat.Body == body && seat.StanceRate > 0)
+                    body->StanceRate = std::exchange(seat.StanceRate, 0.f);
                 if (seat.Body == body && seat.Diameter > 0)
                 {
                     body->Diameter = seat.Diameter;
@@ -390,6 +421,7 @@ namespace multiplayer::campaign
         if (extra)
             reserve.Place(*pool, *brain);
         auto body = brain->Body;
+        partners[slot].StanceRate = std::exchange(body->StanceRate, world.Local.StanceRate);
         if (body->CollisionShape && body->Diameter != Character::PlayerDiameter)
         {
             partners[slot].Diameter = body->Diameter;
@@ -439,6 +471,38 @@ namespace multiplayer::campaign
         for (unsigned i = 0; i < 3; ++i)
             (*target)[i] = std::lerp(body.Position[i], feet[i], step);
         Character::SetPosition(actor, target);
+    }
+
+    void Actors::PlayerContacts(bool hosting) noexcept
+    {
+        if (!hosting && !contacts)
+            return;
+        const auto* system = black::PhysicsSystem::Current ? black::PhysicsSystem::Get() : nullptr;
+        const auto layers = system && system->Active ? system->Active->Layers : nullptr;
+        if (contacts != layers)
+        {
+            contacts = nullptr;
+            changedContacts = false;
+        }
+        // BLACK excludes player/soldier and soldier/soldier pairs. Two
+        // coincident player shapes (e.g. a shared spawn) otherwise enter a
+        // narrow phase that expects distinct centres at USA 0x71CDF.
+        if (hosting && layers)
+        {
+            const auto prior = layers->SetExcluded(PlayerLayer, PlayerLayer, true);
+            if (prior)
+            {
+                contacts = layers;
+                changedContacts |= !*prior;
+            }
+        }
+        else if (contacts)
+        {
+            if (changedContacts)
+                contacts->SetExcluded(PlayerLayer, PlayerLayer, false);
+            contacts = nullptr;
+            changedContacts = false;
+        }
     }
 
     void Actors::Track(World& world, std::uint8_t slot, const Player* player, std::uint64_t now)
@@ -499,6 +563,10 @@ namespace multiplayer::campaign
             state.Cues = {};
         }
         state.Participant = participant;
+        // BLACK reassigns the layer whenever it rebuilds an assembly. Leave
+        // the soldier's character type and AI controller intact.
+        if (const auto collider = body->Collider; host && contacts && collider && collider->Owner == state.Body && collider->Assembly && collider->Assembly->Layer != PlayerLayer)
+            collider->Assembly->Layer = PlayerLayer;
         if (host)
             state.Movement.UpdateLocal(*player, now, state.Participant);
         else
@@ -682,6 +750,7 @@ namespace multiplayer::campaign
         }
         if (!world || !game || !game->IsInMission() || game->Next || world->LoadState != black::UnitSlot::Ready || !world->Definition || !AIManager::Get())
         {
+            PlayerContacts(false);
             authority = 0;
             suspended = false;
             controls = {};
@@ -714,6 +783,7 @@ namespace multiplayer::campaign
             load = local.Load;
         }
         active = true;
+        PlayerContacts(room.Mode == Role::Host && room.HasGuests());
         if (room.Mode == Role::Host)
             ForgetFallen(*world, room);
         if (sample && room.GetLocalPlayer() < Capacity && local.Playing && local.Weapon && !local.Down && !local.Joining && (room.Members & ~(1u << room.Local)))

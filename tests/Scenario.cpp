@@ -9,6 +9,7 @@
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
+#include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
 #include <foundry/debug/MissionTools.hpp>
@@ -148,7 +149,7 @@ namespace multiplayer::tests
             const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));
             if (!rules)
                 return JSON::object();
-            return { { "enemy_damage", ServerRules::Scale(rules->EnemyDamage) }, { "enemy_health", ServerRules::Scale(rules->EnemyHealth) }, { "enemy_count", ServerRules::Scale(rules->EnemyCount) }, { "friendly_fire", rules->FriendlyFire }, { "exclusive", rules->Exclusive }, { "m16a2", static_cast<int>(rules->M16A2) }, { "ammo", static_cast<int>(rules->Infinite) } };
+            return { { "enemy_damage", ServerRules::Scale(rules->EnemyDamage) }, { "enemy_health", ServerRules::Scale(rules->EnemyHealth) }, { "enemy_count", ServerRules::Scale(rules->EnemyCount) }, { "friendly_fire", rules->FriendlyFire }, { "respawn_health_percent", rules->RespawnHealth }, { "exclusive", rules->Exclusive }, { "m16a2", static_cast<int>(rules->M16A2) }, { "ammo", static_cast<int>(rules->Infinite) } };
         }
         if (action == "lobby")
         {
@@ -237,6 +238,13 @@ namespace multiplayer::tests
                 return result;
             result["position"] = player->Feet;
             result["view"] = player->View;
+            result["crouched"] = (player->Stance & Player::Crouched) != 0;
+            if (slot == room.Local)
+            {
+                const auto& local = world->Local;
+                result["height"] = local.Height;
+                result["brainSpeed"] = local.Controls.Speed;
+            }
             const auto& shot = bullets[slot];
             result["bullet"] = { { "sequence", shot.Sequence }, { "origin", shot.Origin }, { "direction", shot.Direction }, { "reach", shot.Reach } };
             if (const auto* display = black::Display::Get(); display && display->Camera.Render)
@@ -290,6 +298,11 @@ namespace multiplayer::tests
                 result["vertical"] = actor->VerticalSpeed;
                 result["kinematic"] = actor->Kinematic;
                 result["collider"] = actor->Collider.GetAddress();
+                if (actor->Collider && actor->Collider->Assembly && world->Local.Collider && world->Local.Collider->Assembly)
+                {
+                    result["layer"] = actor->Collider->Assembly->Layer;
+                    result["local_layer"] = world->Local.Collider->Assembly->Layer;
+                }
                 result["brainSpeed"] = actor->Brain->Speed;
                 result["move"] = actor->Brain->Move;
             }
@@ -420,7 +433,26 @@ namespace multiplayer::tests
             campaign::Sightline sight;
             WorldHit block{};
             const bool clear = sight.Clear(*world, from, to, &block);
-            return { { "clear", clear }, { "point", block.Point }, { "normal", block.Normal }, { "prop", bool(block.Entity) } };
+            JSON contact = { { "clear", clear }, { "point", block.Point }, { "normal", block.Normal }, { "prop", bool(block.Entity) } };
+            if (block.Entity)
+                for (const auto& slot : world->Slots)
+                {
+                    if (!slot.Active || slot.State != UnitSlot::Ready)
+                        continue;
+                    const auto inspect = [&](const UnitProp& object)
+                    {
+                        if (GPointer<const UnitProp>::Of(&object).GetAddress() == block.Entity.GetAddress())
+                        {
+                            contact["unit"] = slot.Resident;
+                            contact["id"] = object.Placement ? (static_cast<std::uint64_t>(object.Placement->Keys[3]) << 32) | object.Placement->Keys[2] : std::bit_cast<std::uint64_t>(object.Key);
+                        }
+                    };
+                    for (int i = 0; slot.Compact && i < slot.CompactCount; ++i)
+                        inspect(slot.Compact[i].Object);
+                    for (int i = 0; slot.Compound && i < slot.CompoundCount; ++i)
+                        inspect(slot.Compound[i].Object);
+                }
+            return contact;
         }
         if (action == "inventory")
         {
@@ -458,6 +490,7 @@ namespace multiplayer::tests
                     if (manager->Nearest.Get() == &item)
                         result["nearest"] = i;
                     result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+                    result["items"].back()["flags"] = item.Flags;
                     if (!motion || !item.Physics)
                         continue;
                     const auto assembly = item.Physics->Assembly;
@@ -604,9 +637,37 @@ namespace multiplayer::tests
                 const bool damageable = state >= 0 && (model->Parts[state].Flags & 3) != 0;
                 if (action == "break")
                     return id == target && damageable;
-                if (!target && (!damageable || health < 1 || health > 10000 || result["props"].size() >= limit))
+                if (!target && result["props"].size() >= limit)
                     return false;
-                result["props"].push_back({ { "id", id }, { "part", part }, { "health", health }, { "state", state }, { "damageable", damageable }, { "next", state < 0 ? -1 : model->Parts[state].Next } });
+                if (!target && request.Arguments.contains("near"))
+                {
+                    const auto point = request.Arguments.at("near").get<black::Vector3>();
+                    if (std::hypot(item.Position[0] - point[0], item.Position[1] - point[1], item.Position[2] - point[2]) > request.Arguments.value("radius", 5.f))
+                        return false;
+                }
+                else if (!target && (!damageable || health < 1 || health > 10000))
+                    return false;
+                result["props"].push_back({ { "id", id }, { "part", part }, { "position", item.Position }, { "health", health }, { "state", state }, { "damageable", damageable }, { "flags", state < 0 ? 0 : model->Parts[state].Flags }, { "next", state < 0 ? -1 : model->Parts[state].Next } });
+                auto& sample = result["props"].back();
+                sample["active"] = item.Active;
+                sample["bound"] = bool(item.Binding);
+                sample["static"] = item.Static;
+                if (item.Placement)
+                    sample["placed"] = item.Placement->Matrix[3];
+                if (item.Physics && item.Physics->Assembly)
+                {
+                    const auto assembly = item.Physics->Assembly;
+                    sample["fixtures"] = assembly->Count;
+                    if (assembly->Count && assembly->Fixtures && assembly->Fixtures[0].Body)
+                    {
+                        const auto rigid = assembly->Fixtures[0].Body;
+                        sample["body"] = rigid->Position;
+                        sample["rotation"] = rigid->Orientation;
+                        sample["speed"] = rigid->Linear;
+                        sample["angular"] = rigid->Angular;
+                        sample["physics"] = rigid->Flags & 7;
+                    }
+                }
                 return false;
             };
             if (world->Transition)
@@ -640,7 +701,7 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "actors" || action == "stance" || action == "shock" || action == "strike" || action == "arm" || action == "report")
+        if (action == "actors" || action == "stance" || action == "shock" || action == "strike" || action == "arm" || action == "report" || action == "enemy-shot")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
@@ -662,6 +723,13 @@ namespace multiplayer::tests
                 if (const auto* ai = AIManager::Get())
                 {
                     result["behaviours"] = ai->Count;
+                    if (ai->Count <= 64 && ai->Used && ai->Behaviours)
+                    {
+                        unsigned spare = 0;
+                        for (unsigned i = 0; i < ai->Count; ++i)
+                            spare += !ai->Used[i] && ai->Behaviours[i];
+                        result["spare"] = spare;
+                    }
                     unsigned free = 0;
                     for (auto it = ai->Free; it; it = it->NextFree)
                     {
@@ -682,6 +750,30 @@ namespace multiplayer::tests
                     auto& actor = *character;
                     const auto id = actor.Object.ID();
                     const auto partner = PartnerSlot(actor.Object.Key);
+                    if (action == "enemy-shot" && room.Mode == Role::Host && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy && actor.LifeState == Character::Alive)
+                    {
+                        const auto seat = request.Arguments.value("slot", unsigned(Capacity));
+                        if (seat >= Capacity)
+                            return { { "fired", false } };
+                        const auto* victim = seat ? campaign::Actors::Find(PartnerKey(seat)) : &body;
+                        const auto gun = actor.Carried.Weapon;
+                        if (!victim || !gun || !gun->Primary || !gun->Primary->Data || !FireMode::Fire)
+                            return { { "fired", false } };
+                        aimPoint = victim->Position;
+                        aimPoint[1] += std::clamp(request.Arguments.value("height", 1.1f), 0.f, 2.f);
+                        const float offset = std::clamp(request.Arguments.value("offset", 0.f), -1.f, 1.f);
+                        const float x = aimPoint[0] - actor.Position[0];
+                        const float z = aimPoint[2] - actor.Position[2];
+                        const float scale = offset / std::max(.01f, std::hypot(x, z));
+                        aimPoint[0] += scale * z;
+                        aimPoint[2] -= scale * x;
+                        aimedShot = id;
+                        const auto live = std::exchange(character->Brain->LiveFire, request.Arguments.value("live", true));
+                        FireMode::Fire(gun->Primary);
+                        character->Brain->LiveFire = live;
+                        aimedShot = 0;
+                        return { { "fired", true }, { "weapon", gun->ID }, { "aim", aimPoint } };
+                    }
                     if (action == "stance" && room.Mode == Role::Host && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy && actor.LifeState == Character::Alive)
                     {
                         // The frozen brain skips Think. Let the title animate the stance and resize the body.
@@ -724,6 +816,11 @@ namespace multiplayer::tests
                         return { { "struck", id } };
                     }
                     result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "height", actor.Height }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    if (const auto shield = actor.GetShield(); shield && (shield->ModelCount == 3 || shield->GetModel()))
+                    {
+                        result["actors"].back()["shield"] = shield->GetModel() ? shield->Selected : -1;
+                        result["actors"].back()["shield_damage"] = actor.ShieldDamage;
+                    }
                     if (campaign::IsReinforcement(actor.Object.Key))
                     {
                         result["actors"].back()["reinforcement"] = true;
@@ -768,6 +865,7 @@ namespace multiplayer::tests
                     {
                         auto& sample = result["actors"].back();
                         sample["weapon"] = weapon->ID;
+                        sample["live"] = brain.LiveFire;
                         sample["suppressed"] = weapon->Suppressed != 0;
                         if (weapon->Definition)
                             sample["held"] = ResourceKey::Decode(weapon->Definition->Name);
@@ -903,6 +1001,9 @@ namespace multiplayer::tests
         result["controller"] = body.Brain ? body.Brain.GetAddress() - GPointer<Character>::Of(&body).GetAddress() : 0;
         result["control"] = body.Brain.GetAddress() == GPointer<LookController>::Of(&body.Controls).GetAddress();
         result["spectating"] = campaign.GetLife().Watching();
+        result["zoom"] = body.Carried.Zoom;
+        if (const auto* camera = black::Camera::Get())
+            result["fov"] = camera->FieldOfView;
         if (campaign.GetLife().Watching() < Capacity)
         {
             const auto& watch = campaign.GetLife().GetSpectator();
@@ -911,7 +1012,10 @@ namespace multiplayer::tests
             result["can_switch"] = watch.CanSwitch();
             if (const auto* display = black::Display::Get())
                 if (const auto* frame = display->Camera.GetFrame())
+                {
                     result["eye"] = frame->World.Position.Direction;
+                    result["gaze"] = frame->World.Forward.Direction;
+                }
         }
         result["rescue"] = campaign.GetLife().Progress();
         result["paused"] = game->Paused;
@@ -1090,7 +1194,16 @@ namespace multiplayer::tests
                 const auto body = gun && gun->Weapon ? gun->Weapon->Owner : nullptr;
                 if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < shots.size())
                 {
-                    const GPointer<const ShotTrace> trace(cpu.GetRegister(Register::ESP));
+                    const GPointer<ShotTrace> trace(cpu.GetRegister(Register::ESP));
+                    if (aimedShot && body->Object.ID() == aimedShot)
+                    {
+                        const float x = aimPoint[0] - trace->Origin[0];
+                        const float y = aimPoint[1] - trace->Origin[1];
+                        const float z = aimPoint[2] - trace->Origin[2];
+                        const float distance = std::hypot(x, y, z);
+                        if (distance > .01f)
+                            trace->Direction = { x / distance, y / distance, z / distance, 0.f };
+                    }
                     auto& shot = shots[body->Brain->Index];
                     shot.Owner = body->Object.ID();
                     ++shot.Sequence;

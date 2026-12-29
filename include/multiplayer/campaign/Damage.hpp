@@ -17,6 +17,7 @@ namespace multiplayer::campaign
     class Combat;
     class Injuries;
     class Projectiles;
+    class Scorecard;
 
     /// Host decisions for damage to mission characters.
     class MULTIPLAYER_API Damage
@@ -28,7 +29,8 @@ namespace multiplayer::campaign
         /// @param replay Partner responsible for the active pellet, if any.
         /// @param explosives Ownership of the active explosion.
         /// @param patients Server health of the remote players.
-        Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients);
+        /// @param ledger Host accounting for confirmed enemy deaths.
+        Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients, Scorecard& ledger);
 
         /// Release storage for native hit directions.
         ~Damage();
@@ -46,13 +48,14 @@ namespace multiplayer::campaign
         void Strike(std::uint8_t slot, black::World& world, Armory& supplies, Sightline& sight);
 
     private:
+        /// @param enemy Whether the victim was an enemy before the native call.
         /// @param shooter Source of the fatal hit.
         /// @param key Name of the victim's spawn.
         /// @param noise Native noise class.
         /// @param part Hit part.
         /// @param direction Incoming ray.
         /// @param power Damage inflicted.
-        void Send(black::Character* shooter, Identity key, unsigned noise, unsigned part, const black::Vector4& direction, float power);
+        void Send(bool enemy, black::Character* shooter, Identity key, unsigned noise, unsigned part, const black::Vector4& direction, float power);
 
         /// @param vector Untrusted hit direction.
         /// @return Whether the aligned argument now contains a valid unit vector.
@@ -83,6 +86,7 @@ namespace multiplayer::campaign
         const Combat& shots;                   ///< Replay context borrowed from the campaign.
         const Projectiles& projectiles;        ///< Guest ordnance before returning from the blast.
         Injuries& injuries;                    ///< Server health for partner hits.
+        Scorecard& scores;                     ///< Confirmed casualties by participant.
         std::uint8_t source = Unassigned;      ///< Partner responsible for a melee strike or delayed explosion.
         std::uint8_t kind = 0;                 ///< Native kill category awaiting the corresponding death.
         Identity pending = {};                 ///< Physics victim not yet reported through the normal death path.

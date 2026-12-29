@@ -90,8 +90,9 @@ namespace multiplayer::campaign
         /// @param game Active state.
         /// @param helper Teammate for a local host landing. A guest receives the server's landing directly.
         /// @param checkpoint Require a valid landing before leaving the fall controller.
+        /// @param points Server-selected HP for this revival, including any damage since placement.
         /// @return Whether the player could be revived here.
-        bool Revive(black::World& world, black::Game& game, const Player* helper, bool checkpoint);
+        bool Revive(black::World& world, black::Game& game, const Player* helper, bool checkpoint, float points);
 
         /// @param enabled Whether the local player has control this frame.
         /// @param now Monotonic milliseconds.
@@ -104,7 +105,7 @@ namespace multiplayer::campaign
         std::array<std::uint32_t, Capacity> support = {}; ///< Last confirmed living occupant of each seat.
         Recovery recovery;                                ///< Independent server rescue timers, including on a dedicated server.
         API& network;                                     ///< Party and samples.
-        const RoomSettings& rules;                        ///< Regroup availability and delay.
+        const RoomSettings& rules;                        ///< Regroup policy and revival health.
         foundry::input::ModAction binding;                ///< Rebindable quick regroup action.
         RegroupHold shortcut;                             ///< Current keyboard or controller hold.
         Spectator spectator;                              ///< Camera during the down state.

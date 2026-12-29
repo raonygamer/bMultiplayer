@@ -17,7 +17,8 @@ namespace
     {
         Controls pad;
         using campaign::Locomotion;
-        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+        constexpr float Settle = 6.f;
+        RUNNER_CHECK(!Locomotion{}.Advance(pad, Settle).Speed);
         for (int heading = -180; heading <= 180; heading += 5)
         {
             pad.Yaw = float(heading);
@@ -26,7 +27,7 @@ namespace
                 {
                     pad.Strafe = x / 8.f;
                     pad.Forward = z / 8.f;
-                    const auto plan = Locomotion::Plan(pad);
+                    const auto plan = Locomotion{}.Advance(pad, Settle);
                     RUNNER_CHECK(plan.Speed <= 4.5f && !plan.Direction[1]);
                     const auto length = std::hypot(plan.Direction[0], plan.Direction[2]);
                     RUNNER_CHECK(std::abs(length - (x || z ? 1.f : 0.f)) < .0001f);
@@ -34,16 +35,60 @@ namespace
         }
         pad = {};
         pad.Strafe = 1;
-        RUNNER_CHECK(Locomotion::Plan(pad).Direction[0] == -1);
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Direction[0] == -1);
         pad.Yaw = 90;
-        RUNNER_CHECK(Locomotion::Plan(pad).Direction[2] > .999f);
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Direction[2] > .999f);
         pad.Forward = 1;
         pad.Buttons = Controls::Crouch;
-        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Speed == 2.f);
+        const auto diagonal = Locomotion{}.Advance(pad, Settle);
+        RUNNER_CHECK(std::abs(diagonal.Direction[0] - 3.f * diagonal.Direction[2]) < .0001f);
+        pad.Forward = 0;
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Speed == 1.f);
+        pad.Buttons |= Controls::Aim;
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Speed == 1.f);
         pad.Buttons = Controls::Aim;
-        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Speed == 4.5f);
+        pad.Strafe = 0;
+        pad.Forward = -.5f;
+        RUNNER_CHECK(Locomotion{}.Advance(pad, Settle).Speed == 2.75f);
         pad.Buttons = Controls::Menu;
-        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+        RUNNER_CHECK(!Locomotion{}.Advance(pad, Settle).Speed);
+    }
+
+    /// The transition uses a single acceleration budget, including on diagonals.
+    void Transition()
+    {
+        campaign::Locomotion motion;
+        Controls pad;
+        pad.Forward = pad.Strafe = 1.f;
+        const auto near = [](float a, float b)
+        {
+            return std::abs(a - b) < .0001f;
+        };
+        RUNNER_CHECK(near(motion.Advance(pad, 1.f).Speed, .8f));
+        RUNNER_CHECK(near(motion.Advance(pad, .5f).Speed, 1.2f));
+        pad.Strafe = 0;
+        RUNNER_CHECK(motion.Advance(pad, 6.f).Speed == 4.5f);
+        pad.Buttons = Controls::Crouch;
+        RUNNER_CHECK(motion.Advance(pad, 1.f).Speed == 2.f);
+        pad.Buttons = 0;
+        pad.Yaw = 90.f;
+        const auto rise = motion.Advance(pad, 1.f);
+        RUNNER_CHECK(near(rise.Speed, 2.8f) && near(rise.Direction[0], 1.f));
+        pad.Forward = -1.f;
+        RUNNER_CHECK(near(motion.Advance(pad, 1.f).Speed, 2.f));
+        pad.Forward = 0;
+        RUNNER_CHECK(near(motion.Advance(pad, 1.f).Speed, 1.2f));
+        RUNNER_CHECK(!motion.Advance(pad, 2.f).Speed);
+        pad.Strafe = 1;
+        RUNNER_CHECK(motion.Advance(pad, 1.f).Speed > 0);
+        pad.Buttons = Controls::Menu;
+        RUNNER_CHECK(!motion.Advance(pad, 1.f).Speed);
+        pad.Buttons = 0;
+        RUNNER_CHECK(near(motion.Advance(pad, 1.f).Speed, .8f));
+        RUNNER_CHECK(!motion.Advance(pad, std::numeric_limits<float>::quiet_NaN()).Speed);
+        RUNNER_CHECK(near(motion.Advance(pad, 1.f).Speed, .8f));
     }
 
     /// The command decoder excludes pose packets and impossible axes before dispatch.
@@ -195,6 +240,7 @@ namespace
     }
 
     const Suite Motion(BRUNNER_TEST_NAME, "axes", Stick);                 ///< Movement and stance limits.
+    const Suite Stance(BRUNNER_TEST_NAME, "stance", Transition);          ///< Crouch, acceleration and release.
     const Suite Frames(BRUNNER_TEST_NAME, "inputs", InputFields);         ///< Packet invariants.
     const Suite History(BRUNNER_TEST_NAME, "prediction", Reconcile);      ///< In-flight correction handling.
     const Suite Feedbacks(BRUNNER_TEST_NAME, "feedback", FeedbackFields); ///< Server-only results.

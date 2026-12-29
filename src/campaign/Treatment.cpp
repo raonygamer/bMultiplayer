@@ -74,12 +74,9 @@ namespace multiplayer::campaign
         return true;
     }
 
-    foundry::GPointer<black::Character> Treatment::Prepare(std::uint8_t slot, std::uint32_t member, const Health& points, const Armory& supplies)
+    foundry::GPointer<black::Character> Treatment::Player(std::uint8_t slot, std::uint32_t member, const Health& points)
     {
         if (!slot || slot >= Capacity || !member || active || !(points.Remaining() > 0))
-            return nullptr;
-        const auto* stock = supplies.Balance(slot);
-        if (!stock || stock->Packs() > black::Character::HealthPackLimit)
             return nullptr;
 
         // A squad actor has only 0x3C0 bytes. BLACK reads the pouch in the player-only tail.
@@ -102,6 +99,17 @@ namespace multiplayer::campaign
         // Only the current authoritative values enter the native call. The network
         // request contains neither the health to grant nor the number of packs.
         patient->Health = points.Remaining();
+        return patient;
+    }
+
+    foundry::GPointer<black::Character> Treatment::Prepare(std::uint8_t slot, std::uint32_t member, const Health& points, const Armory& supplies)
+    {
+        const auto* stock = supplies.Balance(slot);
+        if (!stock || stock->Packs() > black::Character::HealthPackLimit)
+            return nullptr;
+        const auto patient = Player(slot, member, points);
+        if (!patient)
+            return nullptr;
         patient->HealthPacks = static_cast<std::uint8_t>(stock->Packs());
         return patient;
     }

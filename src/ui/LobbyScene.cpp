@@ -27,7 +27,8 @@ namespace multiplayer::ui
 
         constexpr std::array<std::uint8_t, 4> Categories = { ServerRules::Weapons, ServerRules::Ammo, ServerRules::Health, ServerRules::Attachments }; ///< Individual pickup rows.
         constexpr std::array<const char*, 3> Modes = { "CAMPAIGN", "OFF", "ON" };                                                                      ///< Reward overrides in wire order.
-        constexpr std::size_t FirstPickup = 7;                                                                                                         ///< Individual pickups follow the master switch.
+        constexpr std::size_t RespawnRule = 6;                                                                                                         ///< Player health on the next revival.
+        constexpr std::size_t FirstPickup = RespawnRule + 2;                                                                                           ///< Individual pickups follow the master switch.
 
         constexpr std::size_t RegroupRule = FirstPickup + Categories.size();                                                                                     ///< Last row controls both ways to regroup.
         constexpr std::array<std::uint16_t, 14> Delays = { 0, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 10000, 15000, 30000, 60000, ServerRules::NoRegroup }; ///< Ordered server menu choices.
@@ -90,6 +91,8 @@ namespace multiplayer::ui
 
     bool LobbyScene::Release()
     {
+        if (page == LobbyPage::Rules)
+            lobby.Settings.Save();
         leaving = true;
         clipboard.reset();
         SetWantsText(false);
@@ -107,6 +110,8 @@ namespace multiplayer::ui
 
     void LobbyScene::Open(LobbyPage destination)
     {
+        if (page == LobbyPage::Rules)
+            lobby.Settings.Save();
         page = destination;
         selected = first = 0;
         error = notice = {};
@@ -468,6 +473,7 @@ namespace multiplayer::ui
                                                            { "ENEMY HEALTH", Multiplier(value.EnemyHealth) },
                                                            { "ENEMY WAVES", Multiplier(value.EnemyCount) },
                                                            { "FRIENDLY FIRE", value.FriendlyFire ? "ON" : "OFF" },
+                                                           { "RESPAWN HEALTH", std::format("{}%", value.RespawnHealth) },
                                                            { "EXCLUSIVE PICKUPS", value.Exclusive == ServerRules::All ? "ON" : partial } } };
         for (std::size_t i = 0; i < panel.Count; ++i)
         {
@@ -487,7 +493,7 @@ namespace multiplayer::ui
                 row.Value = "...";
         }
         panel.Details = {};
-        constexpr std::array Timing = { "NOW", "NEXT LOAD", "NOW", "NEW SPAWNS", "NEXT WAVE" };
+        constexpr std::array Timing = { "NOW", "NEXT LOAD", "NOW", "NEW SPAWNS", "NEXT WAVE", "NOW", "NEXT REVIVE" };
         panel.Details[0] = { "APPLIES", selected < Timing.size() ? Timing[selected] : "NOW" };
         panel.Details[1] = { "CHANGES", "HOST ONLY" };
         if (rules)
@@ -503,6 +509,7 @@ namespace multiplayer::ui
             "STARTING HEALTH OF NEW ENEMIES",
             "CLEAR EACH WAVE BEFORE THE NEXT ONE ARRIVES",
             "ALLOW DAMAGE BETWEEN PLAYERS",
+            "HEALTH RESTORED BY A TEAMMATE OR CHECKPOINT",
             "EXCLUSIVE ITEMS GO TO THE FIRST PLAYER TO PICK THEM UP"
         };
         if (rules && selected == RegroupRule)
@@ -530,6 +537,16 @@ namespace multiplayer::ui
         }
         else if (selected == 5)
             next.FriendlyFire = !next.FriendlyFire;
+        else if (selected == RespawnRule)
+        {
+            constexpr unsigned Step = 5;
+            const unsigned offset = direction > 0 ? next.RespawnHealth : next.RespawnHealth - 1;
+            const unsigned percent = direction > 0 ? (offset / Step + 1) * Step : offset / Step * Step;
+            if (!percent)
+                next.RespawnHealth = ServerRules::FullHealth;
+            else
+                next.RespawnHealth = static_cast<std::uint8_t>(percent > ServerRules::FullHealth ? Step : percent);
+        }
         else if (selected == FirstPickup - 1)
             next.Exclusive = next.Exclusive == ServerRules::All ? 0 : ServerRules::All;
         else if (selected == RegroupRule)

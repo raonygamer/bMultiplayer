@@ -4,7 +4,7 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.17 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Use bFoundry 1.4.30 or a later 1.x release. bRunner 1.1.5 includes bFoundry 1.4.31. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
 F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 
@@ -19,6 +19,8 @@ F7 requires `--cheats` at launch. Joining a room closes the workspace and disabl
 The host picks the mission. Guests follow automatically, including players who join during a mission. LAN is the default and uses unencrypted traffic on your local network. For Internet play, set **LINK ADDRESS** to a reachable IPv4 address and make the listening port reachable over TCP and UDP. No port changes are needed between machines that can already reach each other.
 
 If a join fails with a version mismatch, compare the BLACK revision, bRunner, bJIT, bKRNL, bFoundry and the list of enabled mods with the host. Admission checks the campaign protocol and each loaded mod’s identity and version before assigning a seat. Disabled packages do not participate.
+
+The mission results screen shows each player’s **K/D** beside the objectives. The host counts enemy kills and records one death each time a player goes down. Reviving a player keeps that death on the scorecard. A checkpoint retry keeps the totals. Restarting the mission clears them.
 
 ### Lobby controls
 
@@ -44,11 +46,13 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 ### Squad radio
 
-Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation listens during focused play and sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Menus, chat, focus loss and disconnect stop recording. Android asks for microphone access on first use.
+Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Push-to-talk requires focus. With voice activation selected, **BACKGROUND MIC** is on by default, so the room can hear you while you use other apps. Turn it off to stop capture on focus loss. Leaving the room or switching to listen only always stops capture. Android asks for microphone access on first use.
 
 A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. When a teammate has no marker, their name appears below the microphone status. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
 
 Within 50 m in the same unit you hear each teammate from their position. Beyond that, their voice fades to a centered radio signal. Walk back within 45 m to return to directional speech. Both routes feed the listener’s current room effect. When BLACK leaves that effect muted, short collision probes around the listener select a voice-only response for open ground, partial cover, small rooms or large interiors. Adjust the range, microphone gain, threshold, playback volume, reverb and radio filter locally. Set the range to zero for radio only.
+
+**RADIO FILTER** uses the static before and after Treneska transmissions from your own disc. The opening ducks under the first word and a fresh transmission cuts off the closing burst. If neither recording matches, the filter passes speech without adding static. Nearby voices stay clear.
 
 Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.
 
@@ -60,13 +64,17 @@ Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can c
 
 **FRIENDLY FIRE** starts off. Turning it on permits shots, melee and explosives between players. Campaign allies keep their existing protection. **ENEMY DAMAGE** scales attacks on players. **ENEMY HEALTH** applies when a soldier spawns. Both range from 0.25× to 4×.
 
-**ENEMY WAVES** ranges from 0.25× to 3×. At 2×, clear an extra wave, then face the original attack after a 2.5 second break. At 3× there are two extra waves. The host preserves the timing between arrivals. Only the original attack fires the mission's death triggers. Fractional settings apply across whole waves. Reducing the multiplier never skips a scripted objective. Unlimited spawns stay under campaign control. Use the same build on every machine.
+**ENEMY WAVES** ranges from 0.25× to 3×. The host groups entrances opened by the same script event. Opening formations share a mission counter. Lone guards and patrols with their own refill timers keep their normal schedule. At 2×, clear the entire extra wave, then face the original attack after a 2.5 second break. At 3× there are two extra waves. The host preserves the timing between arrivals. Only the original attack fires the mission's death triggers. Fractional settings apply across whole waves. Reducing the multiplier never skips a scripted objective. Unlimited spawns stay under campaign control. Use the same build on every machine.
 
 A scripted attack keeps its reinforcements queued while soldiers in the same wave are fighting. If a player or another actor blocks an entrance for 2.5 seconds past the scheduled arrival, a bonus soldier can enter through a nearby cleared entrance from that same attack. The server checks for space again and keeps the soldier’s original equipment and orders. If no soldier from the wave is active and the entrance stays blocked for 20 seconds, the mission proceeds without that extra. Patrols wait up to five seconds.
 
 Press **I** or **Back + D-pad Up** to open the inventory during a mission. Weapons show rounds loaded, magazine capacity and matching reserves. Suppressors name the weapon they fit. Select a stack to see how many units will drop and how many will stay. Confirm to drop the selected item. **B** or **Back + D-pad Down** puts away and drops your current weapon directly. Both actions can be rebound under **INPUT**. Keep one weapon equipped. Use **Interact** to take a weapon. Walk over supplies to collect them. The inventory leaves the world running.
 
-When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. The camera moves in at walls. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
+When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. Spectating clears your own zoom even if you died aiming. The camera smooths movement and turns between network updates, moves in at walls and cuts directly to a new teammate. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
+
+Under **SERVER RULES → RESPAWN HEALTH**, the host sets the percentage of maximum HP a downed player gets back from a teammate or checkpoint. The default is 100%. The menu moves in five-point steps. Hosts and dedicated servers can set any whole percentage from 1 to 100 with `"respawn_health_percent": 35` in `session.json`. The rule leaves starting health, living players and regrouping alone.
+
+Leaving **SERVER RULES** saves the host’s choices in `mods/data/bmultiplayer/server_rules.json`. New rooms reuse them after a restart. Joining someone else’s room leaves those choices alone. Explicit values in `session.json` override the saved defaults for that launch.
 
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
@@ -78,7 +86,7 @@ Hold **J** or select **REGROUP** in the pause menu to move beside a living teamm
 
 The host can also set `"infinite_ammo"`, `"m16a2"`, `"friendly_fire"` and `"exclusive_pickups"` to `true` or `false`. Omit a reward to use the campaign setting. Physical items are exclusive by default. Turn exclusivity off to give each player one share of a mission pickup or enemy drop. Passing a gun, ammo or a kit between players still transfers a single item. After a pickup has been reserved, changes to this rule apply to new items. The numeric keys are `"enemy_damage"`, `"enemy_health"` and `"enemy_count"` (the wave multiplier).
 
-When all 64 pickup slots are occupied, the host can put distant, unclaimed loot aside for a player drop. The nearest stored item returns when a slot opens or a teammate approaches it. Mission items, player donations and active claims stay in place. If every slot is protected, the player keeps the item and sees **NO SPACE FOR DROP**. If a falling pickup passes through solid ground, the host lifts it above the surface so it can settle. It keeps its slot, ownership and magazine.
+Each machine has 64 pickup slots. When they fill up, it first retires ordinary pickups left over from unloaded units. It can then put distant loose items aside, keeping their contents and ownership. The server considers every teammate’s position. A guest can make room locally even when the host still has free slots. Stored items return when a slot opens or a player comes within four metres. Active mission pickups, nearby drops and pending transfers stay in place. If every slot is protected, the player keeps the item and sees **NO SPACE FOR DROP**. If a falling pickup passes through solid ground, the host lifts it above the surface so it can settle. It keeps its slot, ownership and magazine.
 
 Use `"role":"guest"` on the other copy with a different name. For trusted LAN tests use the host's LAN IPv4 address in both files. The host binds that interface. Use separate profiles. After profile selection both copies go directly to the configured room. Both copies need the same retail revision. A room marked **DIFFERENT REGION** uses the other release of BLACK. **NO RESPONSE** means no admission reply in five seconds. Guests retry automatically, including while a server is full. Leave `access` unset for trusted LAN play. Local discovery and direct IPv4 connections use plaintext and accept private, link-local or loopback addresses only.
 
@@ -153,6 +161,10 @@ Guests send controls and cosmetic first-person arm poses. The host checks the jo
 Guests send trigger presses. The server uses the last validated look input before each press so the next frame’s recoil does not change the shot. The server computes the origin, direction, heat, spread and pellet count from each character's eye, aim and weapon. BLACK traces the resulting bullets against the server's own world. Remote shots use the partner’s voice and the gun’s animated muzzle for flashes and tracers. Enemy hearing runs on the host. On a counted magazine the guest stops firing at the host's remaining round count. The host sends confirmed deaths back through BLACK's native death handler. The firing player gets kill credit, including the original category for melee, headshots and explosions. When BLACK reuses a spawn, a delayed kill confirmation cannot kill the replacement.
 
 Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. The host times rescues and checks each helper’s distance and identity. A downed guest returns only after the host places them at a safe landing. The same ordered update carries the server’s health balance, so delayed hits cannot undo the rescue. The server resolves combat and moving-object hits against each guest’s character. BLACK handles magazine changes and reload animations locally.
+
+The host sends mission links in the order BLACK activates them, including links started by timers, collisions and other scripts. Each machine resolves targets in its own loaded unit. A joining player catches up on world changes without replaying past blasts. Destructible parts keep their individual durability and state even when BLACK moves them in the component list. The host samples moving scenery at 30 Hz and sends changed poses. Guests interpolate position and rotation between samples.
+
+The host resolves enemy hits on each player's server-side character. A surviving guest receives the impact direction for BLACK's damage indicator. Applying the effect never deducts health twice.
 
 Hand grenades, launcher rounds and rockets use each game’s native projectile pool. Guests send a throw or a launcher button. The server checks the weapon, reserve and recovery time shared with primary fire. It resolves the muzzle against cover and sends the launch to every guest, including the shooter. BLACK calculates its flight, bounces and fuse. The host confirms the explosion point. A guest that hits something first waits up to 320 ms of simulation time for the answer, then uses its own contact. Late replies cannot detonate a reused slot. A melee press names no victim. The server sweeps the weapon butt against the nearest exposed character, checks friendly fire and lets BLACK calculate the damage. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
 
@@ -234,16 +246,18 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `chat-room` | Select chat on each room menu, exchange lines and leave a guest draft open as the host launches a mission. |
 | `radio-spectator` | Turn the watched player and compare the speaker’s screen position with both ears of the downed listener. |
 | `radio-room` | Compare room decay after the same audio bursts at minimum and maximum send on both voice routes. |
-| `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation, menu privacy and listen-only mode. |
-| `radio`, `dedicated-radio` | Send different synthetic signals in both directions through real push-to-talk, measure gaps and echo in the SDL file mix, then check that inventory input cannot key the radio. |
+| `radio-activation` | Measure left and right output as the listener turns, switch to radio, and check activation in the inventory and silence in listen-only mode. |
+| `radio`, `dedicated-radio` | Send synthetic speech in both directions through push-to-talk. Check playback, echo, pauses, inventory, lobby and text entry. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
-| `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
+| `locomotion`, `correction` | Check wall contact, crouch timing, actual distance walked during the crouch animation, diagonal direction, aimed strafing and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |
 | `reentry` | Join a running mission at each successive pair of resident units. Check both colliders and weapon models as the extra seat comes and goes. Use `--level 1` for Treneska or `--level 5` for Naszran Town. |
 | `passages` | Trigger both Asylum ambushes (`--level 4`) or both Gulag blast doors (`--level 8`) with a guest ahead. Check collision through the openings on both machines as the script runs and on a third machine after a late join. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
+| `vehicle` | Break components on four Veblensk placements. Compare states and durability at every step and after late join. |
+| `breach` | Fire a guest shotgun through the Veblensk entrance, clear the plaza waves and compare the museum doors on both machines. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
 Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.
@@ -256,7 +270,7 @@ Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs i
 | `full-room` | Fill the lobby before the host selects Foundry. Check the simultaneous load and all 23 characters after the final wave spawns. Requires Foundry unlocked. |
 | `squad` | Start eight copies and a ninth waiting player. Check 16 enemies, 23 physics registrations, landing positions, departures and slot reuse. |
 | `squad-story` | Finish Foundry with eight players. Vary the last player at each door. Verify all eight copies agree on the seven arrivals, clear the prompt after crossing and save. |
-| `spectator` | Inspect the drawn head, support arm and legs through two turns, cycle views and teammates, then check pause, disconnect and revival. |
+| `spectator` | Die while aiming, check the field of view while the teammate aims, inspect the drawn pose, cycle views and teammates, then check pause, disconnect and revival. |
 | `recovery` (default), `team-rescue` | Recover from a wipe, interrupt a second helper, revive two teammates together and handle a late landing collision. |
 | `continuation`, `retry-loss` | Choose Continue Mission after a three-player wipe. Withhold the retry message from a late joiner until the new attempt is playable. |
 | `regroup`, `focus` | Verify the landing heading, pause menu, remapped hold controls and health-pack key. Confirm only the user of a kit hears the sound and sees the HUD prompts. Verify background play and the return of offline pause. |
@@ -277,6 +291,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `body-contact` | Move one soldier against the stationary host and guest in both directions. Compare displacement on the server and check that the guest settles at the corrected position. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `falling-objects` | Reject weak, retreating and client-only contacts. Check player damage and incapacitation from two server collisions. |
+| `player-hits` | Fire blanks, misses, edge hits and centre hits at both players with 4× enemy damage. Verify each health debit. |
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
 | `dedicated-kits` | Wound two guests by different amounts and spend their health packs in reverse order. Check both balances and the server's HUD calls. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
@@ -287,7 +302,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `crowded-focus`, `squad-focus` | Fill the soldier's three target slots with visible players. Bring the fourth or eighth player closer and check that the soldier admits the newcomer and fires. |
 | `retarget` | Alternate the two exposed players in Veblensk. Check the enemy's choice, actual shots, replicated aim and ammunition. |
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
-| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check for a duplicate blast and verify who gets credit. |
+| `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check the remote M203 and RPG samples, count blasts and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
 | `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
@@ -305,6 +320,8 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `drops` | Follow a thrown weapon to rest beside first aid. Check full health, Interact and knockdown while delaying grants. Verify the surviving teammate can recover the kit. |
 | `interrupted-drop` | Knock down a guest mid-drop. Check that the host releases the reservation and the guest keeps both weapons and their rounds. |
 | `slope-drop` | Drop a rifle through the Veblensk slope, collect its 60 rounds as a guest and check a second drop from three metres. |
+| `town` | Stream Naszran Town, kill RPG soldiers in units 5 and 7 and walk a guest through a three-metre floor opening under server physics. |
+| `town-pickups` | Fill both pickup pools, take a shared kit as the host and pass an AK to the guest without deleting their kit. |
 | `protected-drop` | Leave the mission pistol at spawn, fill the pool with one inactive script slot, then recover the original magazine after a distant kill and late join. |
 | `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |

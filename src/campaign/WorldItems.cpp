@@ -376,9 +376,9 @@ namespace multiplayer::campaign
         if (const auto index = Locate(item))
             Erase(*index);
         if (item.Dropped)
-            std::erase_if(waiting, [&](const Parcel& held)
+            std::erase_if(waiting, [&](const Placed& held)
             {
-                return held.Same(item);
+                return held.Item.Same(item);
             });
     }
 

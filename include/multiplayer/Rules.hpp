@@ -31,6 +31,7 @@ namespace multiplayer
         static constexpr std::uint16_t DefaultRegroup = 1000;  ///< Default hold or menu delay in milliseconds.
         static constexpr std::uint16_t MaximumRegroup = 60000; ///< Longest permitted wait.
         static constexpr std::uint16_t NoRegroup = 0xFFFF;     ///< Server has disabled regroup entirely.
+        static constexpr std::uint8_t FullHealth = 100;        ///< Default percentage restored on revival.
 
         RuleMode Infinite = RuleMode::Campaign; ///< Host override for all players.
         std::uint8_t Exclusive = All;           ///< Which kinds are removed for everyone on collection.
@@ -43,6 +44,7 @@ namespace multiplayer
         bool FriendlyFire = false;       ///< Allow one player to harm another.
 
         std::uint16_t RegroupDelay = DefaultRegroup; ///< Server time required before choosing a landing.
+        std::uint8_t RespawnHealth = FullHealth;     ///< Percent of maximum HP after a rescue or checkpoint revival.
 
         /// @param steps Multiplier in quarter steps.
         /// @return Scale to apply to the native value.
@@ -56,18 +58,21 @@ namespace multiplayer
         bool operator==(const ServerRules& other) const = default;
 
         /// @return Versioned wire value. No native layout or padding is transmitted.
-        constexpr std::array<std::uint8_t, 10> Encode() const noexcept
+        constexpr std::array<std::uint8_t, 11> Encode() const noexcept
         {
-            return { 3, static_cast<std::uint8_t>(Infinite), Exclusive, static_cast<std::uint8_t>(M16A2), EnemyDamage, EnemyHealth, EnemyCount, static_cast<std::uint8_t>(FriendlyFire), static_cast<std::uint8_t>(RegroupDelay), static_cast<std::uint8_t>(RegroupDelay >> 8) };
+            return { 4, static_cast<std::uint8_t>(Infinite), Exclusive, static_cast<std::uint8_t>(M16A2), EnemyDamage, EnemyHealth, EnemyCount, static_cast<std::uint8_t>(FriendlyFire), static_cast<std::uint8_t>(RegroupDelay), static_cast<std::uint8_t>(RegroupDelay >> 8), RespawnHealth };
         }
 
         /// @param value Current RULE value from the host.
         /// @return Validated rules, empty for absent or unsupported versions.
         static constexpr std::optional<ServerRules> Decode(Bytes value) noexcept
         {
-            if (((value.size() != 10 || value[0] != 3) && (value.size() != 8 || value[0] != 2) && (value.size() != 4 || value[0] != 1)) || value[1] > static_cast<std::uint8_t>(RuleMode::On) || (value[2] & ~All) || value[3] > static_cast<std::uint8_t>(RuleMode::On))
+            constexpr std::array<std::size_t, 5> Sizes = { 0, 4, 8, 10, 11 };
+            if (value.empty() || value[0] >= Sizes.size() || value.size() != Sizes[value[0]])
                 return {};
-            ServerRules rules{ static_cast<RuleMode>(value[1]), value[2], static_cast<RuleMode>(value[3]) };
+            if (value[1] > static_cast<std::uint8_t>(RuleMode::On) || (value[2] & ~All) || value[3] > static_cast<std::uint8_t>(RuleMode::On))
+                return {};
+            ServerRules rules = { static_cast<RuleMode>(value[1]), value[2], static_cast<RuleMode>(value[3]) };
             if (value[0] == 1)
                 return rules;
             if (!value[4] || value[4] > Maximum || !value[5] || value[5] > Maximum || !value[6] || value[6] > PopulationLimit || value[7] > 1)
@@ -76,11 +81,17 @@ namespace multiplayer
             rules.EnemyHealth = value[5];
             rules.EnemyCount = value[6];
             rules.FriendlyFire = value[7] != 0;
-            if (value[0] == 3)
+            if (value[0] >= 3)
             {
                 rules.RegroupDelay = static_cast<std::uint16_t>(value[8] | (value[9] << 8));
                 if (rules.RegroupDelay != NoRegroup && rules.RegroupDelay > MaximumRegroup)
                     return {};
+            }
+            if (value[0] >= 4)
+            {
+                if (!value[10] || value[10] > FullHealth)
+                    return {};
+                rules.RespawnHealth = value[10];
             }
             return rules;
         }

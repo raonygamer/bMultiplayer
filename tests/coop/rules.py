@@ -3,7 +3,7 @@
 import math
 import time
 
-from combat import enemies
+from combat import enemies, isolate_shooter
 from travel import travel
 
 
@@ -131,6 +131,47 @@ def falling_objects(party, ready):
     host.wait(lambda: host.probe("locomotion", slot=slot)["down"], "confirm a lethal falling object", 4)
     guest.wait(lambda: not guest.probe()["control"], "enter recovery after the server hit", 4)
     print("Local contacts ignored, 50 HP for one direct hit, falling object downed the guest", flush=True)
+
+
+def player_hits(party, ready):
+    """Exercise the title's live round, blank, player capsule and team rules on both seats."""
+    host = party.add("Host", host=True, rules={"enemy_damage": 4})
+    host.enter(0, difficulty=3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest = party.add("Guest")
+    guest.join()
+    ready(host, guest)
+    pair = (host, guest)
+    spawn = [client.probe()["position"][:3] for client in pair]
+    patrol = next(actor for actor in enemies(host).values() if actor["weapon"] == 5)
+    isolate_shooter(host, host.probe("actors", targets=True), patrol["key"], spawn[0])
+    assert host.call("enemy", action="move", slot=patrol["slot"],
+                     position=[-82.12, -3.699, 34.6], heading=1.57)["ok"]
+    for client in pair:
+        assert client.call("player", action="invulnerable", enabled=False)["ok"]
+
+    def health():
+        return [client.probe()["health"] for client in pair]
+
+    for seat in (1, 0):
+        victim = pair[seat]
+        pair[1 - seat].move(spawn[1 - seat])
+        victim.move([-72.4, -3.698, 33.92])
+        time.sleep(.6)
+        for live, edge, yaw in ((False, 0, 0), (True, .72, 0), (True, .35, 0),
+                                (True, -.35, math.pi), (True, 0, -1.5), (True, 0, 1.64)):
+            victim.look(yaw, 0)
+            time.sleep(.37)
+            expected = health()
+            shot = host.probe("enemy-shot", target=patrol["key"], slot=victim.probe()["slot"],
+                              offset=edge, live=live)
+            assert shot["fired"] and shot["weapon"] == 5, shot
+            if live and abs(edge) < .5:
+                expected[seat] -= 4 * 26
+                victim.wait(lambda: health() == expected, f"confirm one hit on {victim.name}", 3)
+            time.sleep(.42)
+            assert health() == expected, (victim.name, live, edge, expected, health())
+        print(f"{victim.name} took four 104 HP hits, no blank, miss or duplicate", flush=True)
 
 
 def wounds(party, ready):

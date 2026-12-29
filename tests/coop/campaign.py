@@ -21,11 +21,12 @@ from party import Party
 from progression import leave, page, paused_join, results, street
 from radio import radio
 from release import release
-from rules import dedicated_duel, dedicated_kits, falling_objects, server_rules, wounds
-from scenery import scenery
+from rules import dedicated_duel, dedicated_kits, falling_objects, player_hits, server_rules, wounds
+from scenery import breach, scenery, vehicle
 from squad import full_room, spectator, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
 from targeting import equal_range, fallen_focus, replacement
+from town import town, town_pickups
 from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, partner_crossings, passages, reentry, scripts, settled, squad_fall, travel, wait_at_door
 
 
@@ -159,10 +160,10 @@ def main():
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
-        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
+        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "breach", "vehicle", "player-hits", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "recoil", "equipment-sounds", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
-        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
+        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street", "town", "town-pickups",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
         "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "dedicated-crossings", "slope-drop", "squad-crossings", "squad-focus", "public-lobby", "body-contact",
@@ -245,6 +246,12 @@ def main():
             if args.scenario == "falling-objects":
                 falling_objects(party, ready)
                 return
+            if args.scenario in ("vehicle", "breach"):
+                (vehicle if args.scenario == "vehicle" else breach)(party, ready)
+                return
+            if args.scenario == "player-hits":
+                player_hits(party, ready)
+                return
             if args.scenario == "wounds":
                 wounds(party, ready)
                 return
@@ -287,6 +294,7 @@ def main():
             # The guest fights every wave at melee distance. Keep hostile AI live and use the
             # server damage rule since client-side invulnerability cannot protect a guest.
             modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False},
+                     "team-rescue": {"respawn_health_percent": 35}, "town-pickups": {"exclusive_pickups": False},
                      "fallen-host": {"enemy_damage": .25}, "fallen-guest": {"enemy_damage": .25},
                      "split-focus": {"enemy_damage": .25}, "crowded-focus": {"enemy_damage": .25}, "squad-focus": {"enemy_damage": .25}}
             host = party.add("Host", host=True, rules=modes.get(args.scenario))
@@ -312,14 +320,14 @@ def main():
                 level = 0
             elif args.scenario == "equipment-sounds":
                 level = 3
-            elif args.scenario == "partner-crossings":
+            elif args.scenario in ("partner-crossings", "town", "town-pickups"):
                 level = 5
             elif args.scenario in ("grenades", "gestures", "grip-loss"):
                 level = 4
             elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry"):
+            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry", "town", "town-pickups"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
             if args.scenario in ("link", "silence", "grip-loss", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
@@ -382,6 +390,12 @@ def main():
             elif args.scenario == "slope-drop":
                 ready(host, guest)
                 slope_drop(host, guest)
+            elif args.scenario == "town-pickups":
+                ready(host, guest)
+                town_pickups(host, guest)
+            elif args.scenario == "town":
+                ready(host, guest)
+                town(host, guest)
             elif args.scenario == "retained":
                 ready(host, guest)
                 retained(party, host, guest, ready)

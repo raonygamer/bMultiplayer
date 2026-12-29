@@ -45,7 +45,10 @@ namespace multiplayer::campaign
                     sample.Actions |= 1;
             }
             if (!sample.Life && sample.Health > 0 && brain.Index < wounds.size())
+            {
                 sample.Hit = Observe(brain.Index, sample.Key);
+                sample.Hit.CaptureShield(actor.GetShield().Get());
+            }
             if (!sample.IsValid())
                 continue;
             ++size;
@@ -186,6 +189,13 @@ namespace multiplayer::campaign
             if (!pose || pose->Hit.Generation() != victim.Generation)
                 victim = {};
         }
+        // A full live roster cannot also contain an absent soldier. Wait
+        // for confirmation across snapshots, but don't leave a replacement
+        // invisible for the usual grace period for delayed death events.
+        const bool full = count == poses.size() && std::ranges::all_of(poses, [](const Pose& pose)
+        {
+            return !pose.Life && pose.Health > 0;
+        });
         for (auto& control : controls)
         {
             if (!control.Body)
@@ -197,11 +207,14 @@ namespace multiplayer::campaign
             }
             if (!control.Missing)
                 control.Missing = now;
-            if (now - control.Missing < 1500)
+            if (now - control.Missing < (full ? 100u : 1500u))
                 continue;
             auto* body = Find(control.Key);
             if (body && body == control.Body.Get() && body->LifeState == black::Character::Alive && body->Group)
+            {
                 black::CharacterPool::Release(foundry::GPointer<black::CharacterPool>::Of(pool), control.Body);
+                nextSpawn = now;
+            }
             control = {};
         }
         if (now < nextSpawn || !world.GunSounds)
@@ -225,7 +238,7 @@ namespace multiplayer::campaign
                 {
                     if (extra)
                         continue;
-                    if ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool))
+                    if (!YieldPartner(*pool))
                         return;
                 }
                 if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
@@ -339,6 +352,7 @@ namespace multiplayer::campaign
             if (pose.Health > 0)
             {
                 body->Health = pose.Health;
+                pose.Hit.ApplyShield(body->GetShield().Get());
                 if (received && !suspended)
                     ApplyLoadout(*body, pose, equipment.Find(pose.Key, pose.Hit.Generation()), now);
             }

@@ -4,6 +4,7 @@ import math
 import time
 
 from lobby import press
+from scenery import mission_links
 from travel import centre, triggers
 
 
@@ -101,6 +102,7 @@ def save(client):
 def street(host, guest, host_leads, link=None):
     """Have one player finish Veblensk through retail area scripts while the other stays at spawn."""
     leader, observer = (host, guest) if host_leads else (guest, host)
+    first = len(mission_links(host))
     start = observer.probe()["position"][:3]
     areas = triggers(leader, True)
     # Street, rendezvous, upstairs, second street and the final approach.
@@ -141,6 +143,12 @@ def street(host, guest, host_leads, link=None):
     if link:
         print(f"Host required a new observed crossing after losing {link.filtered} packets", flush=True)
     finish(host, guest, totals)
+    # BLACK still triggers links after requesting mission completion. A
+    # matching results screen alone did not catch missing shots in the fade.
+    expected = mission_links(host)[first:]
+    actual = mission_links(guest)
+    assert expected and actual[-len(expected):] == expected, (len(actual), len(expected), actual[-10:], expected[-10:])
+    print(f"Matched the last {len(expected)} mission links through the fade", flush=True)
     print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
 
 

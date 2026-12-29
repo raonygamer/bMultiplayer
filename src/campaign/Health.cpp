@@ -5,20 +5,21 @@
 
 namespace multiplayer::campaign
 {
-    void Health::Observe(std::uint32_t participant, unsigned difficulty, bool down) noexcept
+    void Health::Observe(std::uint32_t participant, unsigned difficulty, bool down, std::uint8_t respawnPercent) noexcept
     {
         if (!participant)
         {
             *this = {};
             return;
         }
-        if (participant != owner || (fallen && !down))
+        if (participant != owner)
         {
-            // BLACK's health fraction setter at 0x13F10 chooses the pool by difficulty.
             owner = participant;
-            maximum = difficulty < 2 ? 1200.f : 750.f;
+            maximum = AtPercent(difficulty, 100);
             current = maximum;
         }
+        else if (fallen && !down)
+            current = AtPercent(difficulty, respawnPercent);
         fallen = down;
         if (down)
             current = 0;

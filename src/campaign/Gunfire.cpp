@@ -20,6 +20,9 @@ namespace multiplayer::campaign
             if (!WeaponSound::Bind)
                 return;
             WeaponSound::Bind(0, sound, entry.Name, character);
+            // A failed launcher lookup must never borrow an unrelated report.
+            if (entry.Name == *ResourceKey::Encode("BG1_GRL") || entry.Name == *ResourceKey::Encode("BG1_RPG"))
+                return;
             const auto* database = WeaponDatabase::Get();
             if (sound->Definition || !database || !database->Table)
                 return;
@@ -146,7 +149,7 @@ namespace multiplayer::campaign
         if (sound && sound->Claimed && WeaponSound::Fire)
         {
             auto& bound = shooters[slot].Voice;
-            if (bound.Name != entry.Name || bound.Sound != sound || bound.Definition != sound->Definition.GetAddress())
+            if (!sound->Definition || bound.Name != entry.Name || bound.Sound != sound || bound.Definition != sound->Definition.GetAddress())
             {
                 Bind(sound, entry, partner.Brain->Type);
                 bound = { sound, entry.Name, sound->Definition.GetAddress() };

@@ -251,6 +251,9 @@ def defend(host, guest):
         0xD149, 0xD14A, 0xD14B, 0xDDEF, 0xDE13,
         0xD172, 0xD171, 0xD170, 0xD16F, 0xD197, 0xD199,
         0xD1E3, 0xD1E4, 0xD1C4, 0xD1C3, 0xD1C2, 0xD1C1, 0xDDF4, 0xDDF2, 0xDDF1)}
+    # The opening relay also sends three soldiers without a death counter.
+    # Clear those with their wave, leaving the twenty mission checks intact.
+    escorts = {0x72AE332601C70000 | index for index in (0xDDF3, 0xDDF0, 0xD6E9)}
     seat = guest.probe("lobby")["slot"]
     seen = {key: set() for key in attackers}
     attempts = {}
@@ -263,9 +266,19 @@ def defend(host, guest):
     alternate = [-825.669, -.72, 504.833]
     waiting = guest.probe()["position"][:3] if passes > 1 else None
     prior = None
+    # A lossy link and rescues can take the chase beyond 90 seconds. Require
+    # confirmed deaths for extra time and keep a hard limit on the whole fight.
     deadline = time.monotonic() + 90 * passes
+    limit = deadline + 90 * passes
+    casualties = 0
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
+            current = host.probe("defence")["total"]
+            if current > casualties and time.monotonic() < limit:
+                casualties = current
+                deadline = min(limit, time.monotonic() + 30)
+                print(f"Defence continuing after {current} confirmed deaths", flush=True)
+                continue
             living = {hex(k): (a["health"], attempts.get(k, 0)) for k, a in enemies(host).items()
                       if a.get("source", k) in attackers}
             raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills, HP and attempts {living}")
@@ -276,7 +289,9 @@ def defend(host, guest):
             if not host.probe("actors")["free"]:
                 before = time.monotonic()
                 hold_attack(host)
-                deadline += time.monotonic() - before
+                duration = time.monotonic() - before
+                deadline += duration
+                limit += duration
                 held = True
                 continue
         if passes > 1 and prior is None and any(a.get("source") == 0x72AE332601C7D171 for a in roster.values()):
@@ -286,10 +301,11 @@ def defend(host, guest):
         target = None
         for key, actor in roster.items():
             source = actor.get("source", key)
-            if source not in attackers or key not in peers:
+            if key not in peers or (source not in attackers and source not in escorts):
                 continue
             assert peers[key].get("source", key) == source
-            seen[source].add(key)
+            if source in attackers:
+                seen[source].add(key)
             # Avoid pursuing one moving target while ignoring everyone else.
             if target is None or attempts.get(key, 0) < attempts.get(target, 0):
                 target = key

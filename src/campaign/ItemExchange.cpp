@@ -140,18 +140,18 @@ namespace multiplayer::campaign
             }
             if (!item.Key || !item.Dropped || !item.Unit)
                 break;
-            const auto queued = std::ranges::find_if(waiting, [&](const Parcel& value)
+            const auto queued = std::ranges::find_if(waiting, [&](const Placed& value)
             {
-                return value.Same(item);
+                return value.Item.Same(item);
             });
             if (queued != waiting.end())
             {
-                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Amount)
-                    queued->Amount = item.Amount;
+                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Item.Amount)
+                    queued->Item.Amount = item.Amount;
                 break;
             }
-            if (waiting.size() < ground.size() && (!item.Available(unit) || !Place(item, false)))
-                waiting.push_back(item);
+            if (!item.Available(unit) || !Place(item, false))
+                Defer(Placed{ item, 0 });
             break;
         }
         case Exchange::Remove:

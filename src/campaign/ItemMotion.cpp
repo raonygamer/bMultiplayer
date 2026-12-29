@@ -162,8 +162,9 @@ namespace multiplayer::campaign
                 Follow(placed, pickup);
             return;
         }
-        for (auto& item : waiting)
+        for (auto& placed : waiting)
         {
+            auto& item = placed.Item;
             if (item.Key == update.Key)
             {
                 item.Point = update.Point;

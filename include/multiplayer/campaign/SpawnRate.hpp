@@ -30,7 +30,7 @@ namespace multiplayer::campaign
 
     private:
         std::uint8_t scale = 0;     ///< Start a fresh sequence after a rule change.
-        std::uint8_t remainder = 0; ///< Credit for the next eligible point.
+        std::uint8_t remainder = 0; ///< Credit for the next complete attack.
     };
 
     /// @param key Published actor identity.

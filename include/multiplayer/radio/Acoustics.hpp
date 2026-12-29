@@ -1,5 +1,6 @@
 #pragma once
 
+#include <multiplayer/radio/ReceiverCues.hpp>
 #include <multiplayer/radio/VoiceGate.hpp>
 
 #include <foundry/host/apu/Placement.hpp>
@@ -52,8 +53,15 @@ namespace multiplayer::radio
         /// @param samples Decoded signal, preceding radio effects.
         /// @param signal Whether these are voice samples or the end of a burst.
         /// @param options Local playback preferences.
+        /// @param cues Local receiver sound bank.
         /// @param output Shared mix block.
-        void Add(const Block& samples, Signal signal, const Preferences& options, OutputBlock& output) noexcept;
+        void Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output) noexcept;
+
+        /// @return Whether the local receiver still needs playout after the last voice packet.
+        bool HasTail() const noexcept
+        {
+            return !keyed && remaining != 0;
+        }
 
         /// Forget position, gain and audio history when the seat is vacated.
         void Reset() noexcept;
@@ -77,6 +85,8 @@ namespace multiplayer::radio
         bool keyed = false;               ///< Previous signal had active speech.
         float low = 0;                    ///< Radio high-pass memory.
         float high = 0;                   ///< Radio low-pass memory.
-        std::uint32_t noise = 51497;      ///< Local, uncorrelated squelch source.
+        unsigned burst = 0;               ///< Picks alternate recordings for each speaker.
+        std::size_t remaining = 0;        ///< Receiver samples still to mix.
+        float duck = 1.f;                 ///< Level of the key-down sound under the first word.
     };
 }

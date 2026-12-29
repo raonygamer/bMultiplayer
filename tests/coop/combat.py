@@ -107,6 +107,12 @@ def launch(shooter, observers, weapon, *, close=False):
     category = "rockets" if rocket else "launcher" if weapon else "hand"
     before = {c: launch_counts(c, shooter) for c in clients}
     fire = {c: c.probe("gunfire") for c in clients}
+    slot = shooter.probe()["slot"]
+
+    def listener(client):
+        return next(a for a in client.probe("actors")["actors"] if a["partner"] == slot)
+
+    played = {c: listener(c)["audible"] for c in observers} if weapon else {}
 
     def reports():
         for client in clients:
@@ -115,6 +121,11 @@ def launch(shooter, observers, weapon, *, close=False):
             assert after["sounds"] - fire[client]["sounds"] == expected, (client.name, weapon, after)
             expected_noise = expected if client.probe()["slot"] == 0 else 0
             assert after["noises"] - fire[client]["noises"] == expected_noise, (client.name, weapon, after)
+            if expected:
+                voice = listener(client)
+                assert voice["audible"] == played[client] + 1, (client.name, weapon, voice)
+                assert voice["sample"] == ("RPG0" if rocket else "GRL0"), (client.name, weapon, voice)
+                print(f"{client.name} heard {voice['sample']} from {weapon}", flush=True)
 
     if close:
         # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
@@ -174,6 +185,12 @@ def impact(shooter, clients, before, category):
 
 def ordnance(host, guest, ally, hand):
     """Check a short-range impact and firing across the map with two different loadouts."""
+    if not hand:
+        # Leave the guest's muzzle clear of the other two spawn capsules.
+        x, y, z = host.probe()["position"][:3]
+        host.move([x, y, z + 2])
+        ally.move([x - 2.3, y, z + 2.5])
+        time.sleep(1)
     heading = host.call("mission")["camera"]["heading"]
     if hand:
         # Tivliz starts with three real hand grenades. The bonus rifle uses its own launcher.

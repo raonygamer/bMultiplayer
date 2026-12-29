@@ -8,6 +8,7 @@
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
 #include <multiplayer/campaign/Scenery.hpp>
+#include <multiplayer/campaign/Scorecard.hpp>
 #include <multiplayer/campaign/Sightline.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
@@ -54,6 +55,12 @@ namespace multiplayer::campaign
             return life;
         }
 
+        /// @return The sealed campaign result for the native results screen.
+        const Scorecard& GetScores() const noexcept
+        {
+            return scores;
+        }
+
         /// @return Server damage accounting for the active squad.
         Injuries& GetInjuries() noexcept
         {
@@ -73,6 +80,7 @@ namespace multiplayer::campaign
         Events events;           ///< Campaign event channel.
         Injuries injuries;       ///< Confirmed hits and player health.
         Projectiles projectiles; ///< Native grenades and rockets.
+        Scorecard scores;        ///< Player totals for this mission.
         Damage damage;           ///< Host decisions for AI casualties.
         Travel travel;           ///< Party movement across streamed areas.
         Life life;               ///< Team recovery.

@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/protocol/Chat.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/protocol/Voice.hpp>
 
 #include <algorithm>
@@ -159,6 +160,11 @@ namespace multiplayer::protocol
         {
         case Operation::Item:
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
+        case Operation::Wound:
+            return !data[12] && data[11] && data[11] < Capacity && Read<std::uint32_t>(data, 14) &&
+                           IsFinite(data, 18, 7) && Read<float>(data, 18) > 0.f
+                       ? 46
+                       : 0;
         case Operation::Impact:
             // Source route, effect flags, launch tag, contact point and direction.
             return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
@@ -166,8 +172,25 @@ namespace multiplayer::protocol
             return 46;
         case Operation::Projectile:
             return data.size() >= 138 && IsFinite(data, 26, 5) && IsFinite(data, 58, 20) ? 138 : 0;
+        case Operation::Script:
+            return !data[12] && data[11] && Read<std::uint64_t>(data, 14) && data[24] < 17 && data[25] == 1 &&
+                           data[26] <= 1 && data[27] <= 1
+                       ? 46
+                       : 0;
+        case Operation::Motion:
+            return data.size() >= 78 && !data[12] && data[11] <= 3 && Read<std::uint64_t>(data, 14) && data[22] && data[24] <= 1 &&
+                           data[25] == 1 && IsFinite(data, 26, 13)
+                       ? 78
+                       : 0;
+        case Operation::Flow: {
+            if (data[12])
+                return 0;
+            constexpr auto size = 4 + MissionResult::Offset + sizeof(MissionResult);
+            if (data[11] == MissionResult::Complete)
+                return data.size() >= size ? size : 0;
+            return 46;
+        }
         case Operation::Prop:
-        case Operation::Flow:
         case Operation::Death:
             return IsFinite(data, 26, 5) ? 46 : 0;
         }

@@ -71,6 +71,8 @@ namespace multiplayer::tests
         };
 
         std::array<Trajectory, protocol::NPCCount> shots{}; ///< Native AI shot history.
+        std::uint64_t aimedShot = 0;                        ///< Enemy whose next synchronous test shot is aimed at the chosen operator.
+        black::Vector4 aimPoint = {};                       ///< Chest of the test target, in world space.
 
         /// Positional play calls at the return from SoundChannel::Play.
         struct Playback

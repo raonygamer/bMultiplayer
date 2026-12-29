@@ -61,7 +61,7 @@ namespace multiplayer::radio
     {
         const auto room = network.GetRoom();
         const auto local = room.GetLocalPlayer();
-        const auto occupant = local < Capacity && (room.Members & ~(1u << local)) ? network.GetParticipant(local) : 0;
+        const auto occupant = local < Capacity && (room.Members & room.Playable() & ~(1u << local)) ? network.GetParticipant(local) : 0;
         if (!output || !output->IsAudible())
         {
             status = { pressed && occupant ? Microphone::Unavailable : Microphone::Closed, 0, false };

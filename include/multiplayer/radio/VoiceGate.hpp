@@ -8,7 +8,7 @@ namespace multiplayer::radio
     enum class Mode
     {
         PushToTalk,    ///< Record only while the binding is held.
-        VoiceActivity, ///< Listen during focused gameplay and transmit above the configured threshold.
+        VoiceActivity, ///< Transmit above the configured threshold while local focus policy allows capture.
         ListenOnly     ///< Never request microphone access.
     };
 
@@ -43,6 +43,9 @@ namespace multiplayer::radio
 
     private:
         std::array<Block, 3> history{}; ///< At most 40 ms before the triggering frame.
+        Mode mode = Mode::ListenOnly;   ///< Previous permission for retained audio.
+        float gain = 0;                 ///< Previous microphone gain.
+        float threshold = 0;            ///< Previous trigger level, before hysteresis.
         unsigned saved = 0;             ///< Pending pre-roll blocks.
         unsigned hold = 0;              ///< Remaining 20 ms periods before closing.
     };
