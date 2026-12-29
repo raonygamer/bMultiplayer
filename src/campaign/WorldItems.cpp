@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
+#include <multiplayer/campaign/Treatment.hpp>
+
 #include <foundry/Runner.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/game/CodeSearch.hpp>
@@ -21,6 +23,12 @@ namespace multiplayer::campaign
     {
         /// @note USA 0x1EAD53 tests the pickup in EDI after the stock height and distance checks.
         constexpr foundry::game::CodeSite Contact = { { 0x001EAD53 }, "8B 87 40 01 00 00 83 F8 04 0F 87 ? ? ? ? FF 24 85" };
+        /// @note The injured branch at 0x1EADDE precedes the sound and immediate use of a small pack.
+        constexpr foundry::game::CodeSite FirstAid = { { 0x001EADF5 }, "8B 0D ? ? ? ? 8B 91 C8 D3 00 00 8B 72 30 6A 00 B8 05 00 00 00" };
+        /// @note TakeHealthPack has saved ESI and accepted the pack. EDI still holds the contact until AL increments.
+        constexpr foundry::game::CodeSite StoreKit = { { 0x001EA6D3 }, "FE C0 57 0F BE F8 88 81 E1 08 00 00" };
+        /// @note Only the pickup iterator calls TakeHealthPack with the pickup in EDI.
+        constexpr foundry::game::CodeSite KitReturn = { { 0x001EAE25 }, "84 C0 75 22 8B 8F 40 01 00 00" };
         /// @note The collision iterator continues with AL set when the item was not collected.
         constexpr foundry::game::CodeSite Skip = { { 0x001EAF1D }, "5F 5E B0 01 5B 8B E5 5D C3" };
 
@@ -36,10 +44,14 @@ namespace multiplayer::campaign
         }
     }
 
-    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options) noexcept :
+    WorldItems::WorldItems(API& service, Events& channel, const RoomSettings& options, Armory& supplies, Injuries& health, Actors& characters, Sightline& queries) noexcept :
         network(service),
         events(channel),
-        settings(options)
+        settings(options),
+        injuries(health),
+        armory(supplies),
+        actors(characters),
+        sight(queries)
     {
     }
 
@@ -50,10 +62,10 @@ namespace multiplayer::campaign
 
     bool WorldItems::Install(foundry::HookGroup& hooks)
     {
-        constexpr std::array sites = { Contact, Skip };
+        constexpr std::array Sites = { Contact, FirstAid, StoreKit, KitReturn, Treatment::RefuseKit, Skip };
         if (!black::Inventory::BeginTake || !black::Inventory::Limits || !black::Inventory::AddAmmo || !PickupManager::DropWeapon ||
             !PickupManager::Remove || !PickupManager::Spawn || !PickupManager::Current ||
-            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", sites))
+            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "pickup collection", Sites))
             return false;
         hooks.HookInstruction(Contact.Address, [this](bjit::hook::InstructionContext& cpu)
         {
@@ -61,8 +73,23 @@ namespace multiplayer::campaign
             if (!Enabled())
                 return;
             const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
-            if (pickup && !Touch(*pickup, false))
+            // The catalog selects immediate use or storage. Let BLACK test health
+            // and pouch space before reserving either kind of pack on the host.
+            if (pickup && pickup->Kind != static_cast<unsigned>(ItemKind::Kit) && !Touch(*pickup, false))
                 cpu.ContinueAt(Skip.Address);
+        });
+        hooks.HookInstruction(FirstAid.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
+            if (Enabled() && pickup && !Touch(*pickup, false))
+                cpu.ContinueAt(Skip.Address);
+        });
+        hooks.HookInstruction(StoreKit.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            const GPointer<const bjit::guest::Address> stack(cpu.GetRegister(bjit::guest::Register::ESP));
+            const GPointer<Pickup> pickup(cpu.GetRegister(bjit::guest::Register::EDI));
+            if (Enabled() && stack[1] == KitReturn.Address && pickup && !Touch(*pickup, false))
+                cpu.ContinueAt(Treatment::RefuseKit.Address);
         });
         hooks.HookFunction(black::Inventory::BeginTake, [this](auto& original, GPointer<black::Inventory> inventory, std::uint32_t replace)
         {
@@ -80,7 +107,7 @@ namespace multiplayer::campaign
             });
             const bool takenWeapon = original(inventory, replace);
             if (takenWeapon)
-                exchanging = full && nearest && settings.Get()->IsExclusive(nearest->Kind);
+                exchanging = full && nearest && network.GetRoom().Mode == Role::Guest;
             return takenWeapon;
         });
         hooks.HookFunction(black::Inventory::AddAmmo, [this](auto& original, GPointer<black::Inventory> inventory, std::uint32_t pool, std::uint32_t amount)
@@ -101,34 +128,39 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(PickupManager::DropWeapon, [this](auto& original, GPointer<PickupManager> manager, std::uint32_t id, GPointer<black::CameraMatrix> pose, GPointer<void> impulse, GPointer<void> spin, std::uint32_t count)
         {
-            if (!Enabled() || manager != *PickupManager::Current || !settings.Get()->IsExclusive(static_cast<unsigned>(ItemKind::Weapon)))
+            if (!Enabled() || manager != *PickupManager::Current)
                 return original(manager, id, pose, impulse, spin, count);
             const auto& inventory = World::Get()->Local.Carried;
             const bool swap = inventory.State == black::Inventory::Activity::Taking && inventory.Weapon && inventory.Weapon->ID == id;
             const auto room = network.GetRoom();
             if (room.Mode == Role::Guest && synced)
             {
-                // An AI death is mirrored from the host. Only the guest's own completed swap can add a gun.
-                if (swap && exchanging)
-                {
+                // The server creates the replacement from its own equipped slot.
+                // Suppress the local duplicate, including AI deaths.
+                if (swap)
                     exchanging = false;
-                    const Item item{ ItemKind::Weapon, static_cast<std::uint8_t>(id), static_cast<std::uint16_t>(count) };
-                    const auto variant = item.Variant(*manager);
-                    if (variant >= 0)
-                        Send(0, { Exchange::Swap, ++sequence, { 0, {}, item.Amount, item.Kind, static_cast<std::uint8_t>(variant), unit, room.Local, true } });
-                    return;
-                }
-                if (!swap)
-                    return;
+                return;
             }
+            // The next pool scan picks up all AI loot. Swaps also need a donor
+            // lock, including when the allocator recycles another live weapon.
+            if (room.Mode != Role::Host || !swap)
+                return original(manager, id, pose, impulse, spin, count);
             const auto before = manager->Occupied;
+            std::array<std::uint32_t, 64> frames;
+            for (std::size_t i = 0; i < frames.size(); ++i)
+                frames[i] = manager->Items[i].SpawnFrame;
             original(manager, id, pose, impulse, spin, count);
-            if (room.Mode == Role::Host)
-                for (std::size_t i = 0; i < before.size(); ++i)
-                    if (!before[i] && manager->Occupied[i])
-                        Track(i, swap ? room.Local : Unassigned);
+            for (std::size_t i = 0; i < before.size(); ++i)
+                if (manager->Occupied[i] && (!before[i] || manager->Items[i].SpawnFrame != frames[i]))
+                    Track(i, room.Local);
         });
         return true;
+    }
+
+    bool WorldItems::Placed::Matches(const Pickup& pickup) const noexcept
+    {
+        return pickup.Active && !pickup.Removing && !pickup.Object.ID() && SpawnFrame == pickup.SpawnFrame &&
+               pickup.Kind == static_cast<unsigned>(Item.Kind) && pickup.Variant == Item.Variant;
     }
 
     std::optional<Parcel> WorldItems::Identify(const Pickup& pickup) const
@@ -136,13 +168,9 @@ namespace multiplayer::campaign
         if (!pickup.Active || pickup.Removing || pickup.Kind == 3 || pickup.Kind > 4)
             return {};
         const auto index = Slot(**PickupManager::Current, pickup);
-        if (index && ground[*index])
-        {
-            const auto& item = ground[*index]->Item;
-            if (static_cast<unsigned>(item.Kind) == pickup.Kind && item.Variant == pickup.Variant)
-                return item;
-        }
-        if (!settings.Get()->IsExclusive(pickup.Kind) || !pickup.Object.ID())
+        if (index && ground[*index] && ground[*index]->Matches(pickup))
+            return ground[*index]->Item;
+        if (!pickup.Object.ID())
             return {};
         Parcel result{ pickup.Object.ID(), {}, pickup.Rounds, static_cast<ItemKind>(pickup.Kind), pickup.Variant, unit };
         std::copy_n(pickup.Position.begin(), 3, result.Point.begin());
@@ -157,7 +185,7 @@ namespace multiplayer::campaign
             const auto& item = manager.Items[i];
             if (!manager.Occupied[i] || !item.Active || item.Removing || item.Kind != static_cast<unsigned>(key.Kind) || item.Variant != key.Variant)
                 continue;
-            if (key.Dropped ? ground[i] && ground[i]->Item.Same(key) : !ground[i] && item.Object.ID() == key.Key)
+            if (key.Dropped ? ground[i] && ground[i]->Item.Same(key) && ground[i]->Matches(item) : item.Object.ID() == key.Key)
                 return i;
         }
         return {};
@@ -165,22 +193,43 @@ namespace multiplayer::campaign
 
     bool WorldItems::Touch(Pickup& pickup, bool weapon)
     {
-        const auto item = Identify(pickup);
+        const auto room = network.GetRoom();
+        if (room.IsDedicatedServer() || (pickup.Kind == 3 && room.Mode == Role::Guest))
+            return false;
+        auto item = Identify(pickup);
+        // Contact can happen on the spawn frame, before the pool scan.
+        // Bind the real drop now and deny contacts with guest-created copies.
+        if (!item && !pickup.Object.ID() && pickup.Kind != 3 && pickup.Kind <= 4)
+        {
+            if (room.Mode == Role::Host)
+                if (const auto index = Slot(**PickupManager::Current, pickup))
+                {
+                    Track(*index, Unassigned);
+                    item = Identify(pickup);
+                }
+            if (!item)
+                return false;
+        }
         if (!item)
             return true;
+        // A fall can start between a grant and the next contact in the same frame.
+        if (World::Get()->Local.LifeState != black::Character::Alive)
+            return false;
         auto& manager = **PickupManager::Current;
-        const auto room = network.GetRoom();
         if (item->Dropped)
         {
             const auto index = Slot(manager, pickup);
-            if (!index || ground[*index]->Reserved || ground[*index]->Donor || clock < ground[*index]->Locked)
+            if (!index || ground[*index]->Reserved || (ground[*index]->ReleasedBy == network.GetParticipant(room.Local) && (ground[*index]->Donor || clock < ground[*index]->Locked)))
                 return false;
         }
         if (item->Kind == ItemKind::Weapon && !weapon)
             return true;
         if (room.Mode == Role::Host)
         {
-            if (std::ranges::any_of(peers, [&](const Peer& peer)
+            item = Portion(*item, PickupShare::Host);
+            if (!item)
+                return false;
+            if (!Shares(*item) && std::ranges::any_of(peers, [&](const Peer& peer)
             {
                 return peer.Held && peer.Held->Item.Same(*item);
             }))
@@ -190,10 +239,13 @@ namespace multiplayer::campaign
         {
             if (!synced)
                 return false;
-            if (!request && !selection && Supplies::CanTake(manager, World::Get()->Local, pickup))
+            if (!selection && (!request || (weapon && request->Automatic())) && Supplies::CanTake(manager, World::Get()->Local, pickup))
             {
-                request = Transfer{ Exchange::Claim, ++sequence, *item };
-                Send(0, *request);
+                // The ordered stream releases the previous reservation before
+                // the weapon claim. A late grant carries the superseded ticket.
+                if (request)
+                    Finish(false);
+                Begin(Exchange::Claim, *item);
             }
             if (!request || request->Action != Exchange::Grant || !request->Item.Same(*item))
                 return false;
@@ -212,6 +264,17 @@ namespace multiplayer::campaign
         const auto item = Identify(pickup);
         if (!item)
             return true;
+        if (network.GetRoom().Mode == Role::Host)
+        {
+            if (auto* share = Shares(*item))
+            {
+                const auto remaining = item->Dropped && item->Kind == ItemKind::Ammo ? std::exchange(remainder, 0) : std::uint16_t{};
+                if (!share->Consume(PickupShare::Host, remaining) || remaining)
+                    return false;
+                Retain(*item);
+                return true;
+            }
+        }
         if (item->Dropped && item->Kind == ItemKind::Ammo)
         {
             const auto left = std::exchange(remainder, 0);
@@ -224,7 +287,8 @@ namespace multiplayer::campaign
             }
             if (request && request->Action == Exchange::Grant && request->Item.Same(*item))
             {
-                request->Item.Amount = left;
+                if (!left)
+                    Remember(*item);
                 Finish(true);
                 return !left;
             }
@@ -237,18 +301,36 @@ namespace multiplayer::campaign
             Publish(Exchange::Remove, *item);
         }
         else if (request && request->Action == Exchange::Grant && request->Item.Same(*item))
+        {
+            Remember(*item);
             Finish(true);
+        }
         return true;
     }
 
     void WorldItems::Track(std::size_t index, std::uint8_t owner)
     {
-        const auto& pickup = (*PickupManager::Current)->Items[index];
-        if (!pickup.Active || pickup.Removing || pickup.Kind != static_cast<unsigned>(ItemKind::Weapon))
+        const auto& manager = **PickupManager::Current;
+        const auto& pickup = manager.Items[index];
+        if (!pickup.Active || pickup.Removing || pickup.Object.ID() || pickup.Kind == 3 || pickup.Kind > 4)
             return;
-        Parcel item{ ++serial, {}, pickup.Rounds, ItemKind::Weapon, pickup.Variant, unit, owner, true };
+        Parcel item{ 0, {}, 1, static_cast<ItemKind>(pickup.Kind), pickup.Variant, unit, owner, true };
+        if (item.Kind == ItemKind::Weapon)
+            item.Amount = pickup.Rounds;
+        else if (item.Kind == ItemKind::Ammo)
+        {
+            // Only weapons store their magazine on the pickup itself.
+            const auto catalog = manager.Catalog;
+            if (!catalog || !catalog->Ammunition || item.Variant >= catalog->Counts[1])
+                return;
+            item.Amount = catalog->Ammunition[item.Variant].Rounds;
+        }
+        item.Key = ++serial;
         std::copy_n(pickup.Position.begin(), 3, item.Point.begin());
-        ground[index] = Placed{ item, owner == 0 ? clock + 1600 : 0, false };
+        Displace(index);
+        ground[index] = Placed{ item, pickup.SpawnFrame, owner == 0 ? clock + 1600 : 0, false };
+        if (owner < Capacity)
+            ground[index]->ReleasedBy = network.GetParticipant(owner);
         Publish(Exchange::Place, item);
     }
 
@@ -256,11 +338,19 @@ namespace multiplayer::campaign
     {
         if (const auto index = Supplies::Place(**PickupManager::Current, item, owner))
         {
-            ground[*index] = Placed{ item, item.Owner == network.GetRoom().Local ? clock + 1600 : 0, reserved };
-            if (ground[*index]->Locked && item.Kind != ItemKind::Weapon && (owner || synced))
+            // A baseline can contain old drops from a previous occupant of this slot.
+            const bool released = owner || (synced && item.Owner == network.GetRoom().Local);
+            Displace(*index);
+            ground[*index] = Placed{ item, (*PickupManager::Current)->Items[*index].SpawnFrame, released ? clock + 1600 : 0, reserved };
+            if (released)
             {
-                const auto& feet = World::Get()->Local.Position;
-                ground[*index]->Donor = { feet[0], feet[2] };
+                ground[*index]->ReleasedBy = network.GetParticipant(item.Owner);
+                if (item.Kind != ItemKind::Weapon)
+                {
+                    const auto* actor = owner ? owner : network.GetSample(item.Owner);
+                    if (actor)
+                        ground[*index]->Donor = { actor->Feet[0], actor->Feet[2] };
+                }
             }
             if (!owner && item.Basis != PackedBasis{})
                 Move(item);
@@ -269,19 +359,22 @@ namespace multiplayer::campaign
         return false;
     }
 
+    void WorldItems::Erase(std::size_t index)
+    {
+        const auto manager = *PickupManager::Current;
+        const auto pickup = GPointer<Pickup>::Of(&manager->Items[index]);
+        if (manager->Nearest == pickup)
+            manager->Nearest = nullptr;
+        removing = true;
+        PickupManager::Remove(manager, pickup, 0);
+        removing = false;
+        ground[index].reset();
+    }
+
     void WorldItems::Remove(const Parcel& item)
     {
         if (const auto index = Locate(item))
-        {
-            const auto manager = *PickupManager::Current;
-            const auto pickup = GPointer<Pickup>::Of(&manager->Items[*index]);
-            if (manager->Nearest == pickup)
-                manager->Nearest = nullptr;
-            removing = true;
-            PickupManager::Remove(manager, pickup, 0);
-            removing = false;
-            ground[*index].reset();
-        }
+            Erase(*index);
         if (item.Dropped)
             std::erase_if(waiting, [&](const Parcel& held)
             {
@@ -293,8 +386,11 @@ namespace multiplayer::campaign
     {
         if (item.Dropped)
         {
-            if (const auto index = Locate(item))
-                ground[*index].reset();
+            // A host removal may race a native eviction, before the next scan.
+            // Forget the binding without removing the new object in that slot.
+            for (auto& placed : ground)
+                if (placed && placed->Item.Same(item))
+                    placed.reset();
             return;
         }
         if (taken.size() < 2048 && !std::ranges::any_of(taken, [&](const Parcel& prior)

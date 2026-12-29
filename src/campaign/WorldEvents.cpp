@@ -4,39 +4,47 @@ namespace multiplayer::campaign
 {
     using namespace black;
 
-    WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules) :
+    WorldEvents::WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules, Armory& supplies) :
         network(service),
+        armory(supplies),
         events(service),
+        injuries(service, supplies, characters, shots),
         projectiles(service, events, characters, shots),
-        damage(service, characters, events, shots, projectiles),
-        travel(service, events),
-        life(service, travel),
+        damage(service, characters, events, shots, projectiles, injuries),
+        travel(service, characters),
+        life(service, travel, rules, characters, sight),
         outcome(service, events, life),
         scenery(service, events),
-        items(service, events, rules),
+        items(service, events, rules, supplies, injuries, characters, sight),
         objectives(service, events)
     {
     }
 
     bool WorldEvents::Install(foundry::HookGroup& hooks)
     {
-        return items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+        return injuries.Install(hooks) && items.Install(hooks) && travel.Install(hooks) && scenery.Install(hooks) && damage.Install(hooks) && projectiles.Install(hooks) && objectives.Install(hooks) && life.Install(hooks) && outcome.Install(hooks);
+    }
+
+    void WorldEvents::Placed()
+    {
+        if (auto* world = World::Get())
+            travel.Placed(*world);
     }
 
     void WorldEvents::Prepare(Player& local)
     {
         objectives.Prepare(local);
         items.Prepare(local);
-        events.Prepare(local);
         projectiles.Prepare(local);
         scenery.Prepare(local);
         travel.Prepare(local);
     }
 
-    void WorldEvents::Update(const Player& local, std::uint64_t now)
+    void WorldEvents::Update(const Player& local, std::uint64_t now, bool allowView)
     {
-        travel.Update(local, now);
-        life.Update(local, now);
+        injuries.Update(local);
+        travel.Update(local);
+        life.Update(local, now, allowView);
         auto* world = local.Ready ? World::Get() : nullptr;
         auto* game = Game::Get();
         if (!world || !game || game->Next || !game->IsInMission() || world->Transition || world->LoadState != UnitSlot::Ready)
@@ -48,6 +56,12 @@ namespace multiplayer::campaign
             return;
         items.Update(local, now);
         scenery.Update(local, *world);
+        if (room.Mode == Role::Host && local.Playing)
+            for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
+            {
+                projectiles.Input(slot, local, armory, *world, sight);
+                damage.Strike(slot, *world, armory, sight);
+            }
         for (std::uint8_t source = 0; source < Capacity; ++source)
         {
             Event event;
@@ -64,29 +78,19 @@ namespace multiplayer::campaign
                 case Operation::Death:
                     damage.Apply(event, *world);
                     break;
-                case Operation::Melee:
-                    damage.Strike(event, *world);
-                    break;
                 case Operation::Flow:
                     outcome.Apply(event);
                     if (game->Next || (game->MissionState.Flags & 2))
                         return;
                     break;
                 case Operation::Projectile:
-                    if (projectiles.Apply(event, local) && room.Mode == Role::Host)
-                        events.Post(event, true);
+                    projectiles.Apply(event, local);
                     break;
                 case Operation::Impact:
                     projectiles.Confirm(event);
                     break;
-                case Operation::Crossing:
-                    travel.Revisit(event, *world);
-                    if (world->Transition || game->Next || (game->MissionState.Flags & 3))
-                        return;
-                    break;
                 case Operation::Objective:
-                    if (objectives.Apply(event, *world) && room.Mode == Role::Host)
-                        events.Post(event, true);
+                    objectives.Apply(event, *world);
                     break;
                 default:
                     break;

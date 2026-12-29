@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Spectator.hpp>
 
+#include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Player.hpp>
 
 #include <foundry/Logger.hpp>
@@ -11,27 +12,10 @@
 
 namespace multiplayer::campaign
 {
-    namespace
+    Spectator::Spectator(const Actors& characters, Sightline& cover) noexcept :
+        actors(characters),
+        sight(cover)
     {
-        /// @param a First axis.
-        /// @param b Second axis.
-        /// @return Axis perpendicular to both inputs.
-        Vector Cross(const Vector& a, const Vector& b)
-        {
-            return { a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-        }
-
-        /// @param axis Direction to normalize in place.
-        /// @return Whether the direction can be used as a camera axis.
-        bool Normalize(Vector& axis)
-        {
-            const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-            if (!(length > .01f && length < 2.f))
-                return false;
-            for (auto& part : axis)
-                part /= length;
-            return true;
-        }
     }
 
     bool Spectator::Install(foundry::HookGroup& hooks)
@@ -39,12 +23,12 @@ namespace multiplayer::campaign
         using namespace black;
         if (!GameCamera::Update || !DrawList::Draw || !Display::Current)
             return false;
-        hooks.HookFunction(GameCamera::Update, [this](auto& original, GPointer<GameCamera> camera)
+        hooks.HookFunction(GameCamera::Update, [this](auto& original, GPointer<GameCamera> scene)
         {
-            original(camera);
+            original(scene);
             const auto* display = target < Capacity ? Display::Get() : nullptr;
-            if (display && camera.Get() == &display->Camera)
-                if (auto* frame = camera->GetFrame())
+            if (display && scene.Get() == &display->Camera)
+                if (auto* frame = scene->GetFrame())
                     Place(*frame);
         });
         hooks.HookFunction(DrawList::Draw, [this](auto& original, GPointer<DrawList> list)
@@ -67,76 +51,88 @@ namespace multiplayer::campaign
         }
     }
 
-    void Spectator::Update(API& network, const Player& local, std::uint64_t now)
+    void Spectator::Update(API& network, black::World& world, const Player& local, std::uint64_t now, bool controls)
     {
         const auto room = network.GetRoom();
-        const auto living = [&](std::uint8_t slot)
+        std::array<std::uint8_t, Capacity> alive;
+        unsigned count = 0;
+        unsigned index = Capacity;
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
             const auto* player = network.GetPlayer(slot);
-            return slot != room.Local && player && player->Ready && !player->Joining && !player->Down && player->Level == local.Level && player->Unit == local.Unit;
-        };
+            if (slot == room.Local || !player || !player->Ready || !player->InMission || player->Joining || player->Down || player->Level != local.Level || player->Unit != local.Unit)
+                continue;
+            if (slot == target && member == network.GetParticipant(slot))
+                index = count;
+            alive[count++] = slot;
+        }
+        if (!count)
+            return Stop();
+        multiple = count > 1;
         const auto buttons = PlayerSampler::Actions();
-        const std::uint16_t pressed = buttons & ~held;
+        const std::uint16_t pressed = enabled && controls ? buttons & ~held : 0;
         held = buttons;
+        enabled = controls;
         constexpr unsigned Previous = 1u << 10;
         constexpr unsigned Next = 1u | (1u << 11);
-        auto selected = target;
-        if (!living(selected) || (pressed & (Previous | Next)))
-        {
-            const int step = pressed & Previous ? -1 : 1;
-            int position = step > 0 ? -1 : 0;
-            if (selected < Capacity)
-                position = selected;
-            selected = Unassigned;
-            for (unsigned i = 0; i < Capacity; ++i)
-            {
-                position = (position + step + Capacity) % Capacity;
-                if (living(static_cast<std::uint8_t>(position)))
-                {
-                    selected = static_cast<std::uint8_t>(position);
-                    break;
-                }
-            }
-        }
+        constexpr unsigned CameraButton = 1u << 7;
+        if (pressed & CameraButton)
+            camera.Cycle();
+        if (index == Capacity)
+            index = 0;
+        else if (pressed & Previous)
+            index = (index + count - 1) % count;
+        else if (pressed & Next)
+            index = (index + 1) % count;
+
+        const auto selected = alive[index];
+        const auto id = network.GetParticipant(selected);
         const auto* player = network.GetPlayer(selected);
         if (!player)
             return Stop();
-        auto camera = player->View;
-        float distance = 0;
+        const auto* pose = actors.Presentation(selected);
+        auto eye = pose ? pose->View : Joint::View(player->Yaw, player->Pitch);
+        if (!pose)
+            eye.Position = player->View[3];
+        const auto& feet = pose ? pose->Feet : player->Feet;
+        float jump = 0;
         for (unsigned axis = 0; axis < 3; ++axis)
         {
-            const float eye = camera[3][axis];
-            if (!(std::abs(eye) < 100000.f && std::abs(eye - player->Feet[axis]) < 8.f))
+            const float value = eye.Position[axis];
+            if (!(std::abs(value) < 32768.f && std::abs(value - feet[axis]) < 8.f))
                 return Stop();
-            if (!black::Character::Submit)
-                camera[3][axis] += .35f * camera[2][axis];
-            const float delta = camera[3][axis] - view[3][axis];
-            distance += delta * delta;
+            const float delta = value - pivot[axis];
+            jump += delta * delta;
         }
-        if (selected == target && distance < 9.f)
-        {
-            const float blend = 1.f - std::exp(-.013f * static_cast<float>(now - last));
-            for (unsigned row = 1; row < 4; ++row)
-                for (unsigned axis = 0; axis < 3; ++axis)
-                    camera[row][axis] = std::lerp(view[row][axis], camera[row][axis], blend);
-        }
-        if (!Normalize(camera[2]))
-            return Stop();
-        camera[0] = Cross(camera[1], camera[2]);
-        if (!Normalize(camera[0]))
-            return Stop();
-        camera[1] = Cross(camera[2], camera[0]);
-        if (target != selected)
+        const bool changed = selected != target || member != id;
+        const bool cut = changed || jump > 9.f || now - last > 250;
+        auto placed = eye;
+        if (pose && black::Character::Submit)
+            placed = camera.Advance(eye, static_cast<float>(now - last), cut, [&](const Vector& from, const Vector& to)
+            {
+                black::WorldHit obstacle{};
+                if (sight.Clear(world, from, to, &obstacle))
+                    return 1.f;
+                return std::min(obstacle.Fraction, .9999f);
+            });
+        view = { placed.Right, placed.Up, placed.Forward, placed.Position };
+        if (!hidden)
+            hidden.emplace();
+        if (changed)
             foundry::Logger::Info("multiplayer: spectating slot {}", selected);
-        view = camera;
+        pivot = eye.Position;
         target = selected;
+        member = id;
         last = now;
     }
 
     void Spectator::Stop() noexcept
     {
+        hidden.reset();
         target = Unassigned;
+        enabled = multiple = false;
         held = 0;
+        member = 0;
     }
 
     std::uint8_t Spectator::Target() const noexcept

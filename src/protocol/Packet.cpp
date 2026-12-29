@@ -1,5 +1,9 @@
 #include <multiplayer/protocol/Packet.hpp>
 
+#include <multiplayer/campaign/Stage.hpp>
+#include <multiplayer/protocol/Chat.hpp>
+#include <multiplayer/protocol/Voice.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -19,6 +23,28 @@ namespace multiplayer::protocol
             return true;
         }
 
+        /// @param body Complete state payload before any receiver state is changed.
+        /// @return Whether the pose can safely enter animation and spatial queries.
+        bool ValidPose(Bytes body) noexcept
+        {
+            if (body[64] > 1 || body[70] > 1 || body[72] > 1 || body[73] > 1 || body[74] > 3 ||
+                body[76] > 2 || body[77] > 1 || body[78] > 1 || body[79] > 1)
+                return false;
+            if ((body[64] && !body[73]) || (body[73] && (!body[72] || !body[69])) ||
+                (body[71] && (!body[73] || body[71] != body[69] + 1)) || std::popcount(unsigned(body[68] & Player::Action)) > 1)
+                return false;
+            // Positive range checks also reject NaNs and infinities. Keep a small
+            // tolerance for the title's single-precision camera normalization.
+            for (std::size_t offset = 87; offset < 159; offset += sizeof(float))
+            {
+                const float limit = offset >= 123 && offset < 147 ? 32768.f : 1.001f;
+                if (!(std::abs(Read<float>(body, offset)) <= limit))
+                    return false;
+            }
+            const float speed = Read<float>(body, 159);
+            return speed >= 0 && speed <= 6.5f && std::abs(Read<float>(body, 163)) <= 180.001f && std::abs(Read<float>(body, 167)) <= 90.001f;
+        }
+
         /// @param type Message kind.
         /// @param body Remaining datagram after the routing header.
         /// @return Whether lengths, record boundaries and counts agree.
@@ -26,26 +52,66 @@ namespace multiplayer::protocol
         {
             switch (type)
             {
-            case Kind::Hello:
-            case Kind::Discover:
-                return body.size() == 40;
-            case Kind::Offer:
-                return body.size() == 105;
-            case Kind::Welcome:
-            case Kind::Full:
-            case Kind::Bye:
-                return body.empty();
+            case Kind::Count:
+                return false;
             case Kind::Roster:
-                return body.size() == 33 && (body[32] & 1);
+                return body.size() == RosterSize;
+            case Kind::Authority:
+                return body.size() == 8 && Read<std::uint32_t>(body, 0) && campaign::ValidStage(body[4], 1) &&
+                       body[5] <= 3 && body[6] <= 7 && (!(body[6] & 4) || (body[6] & 2)) && !body[7];
+            case Kind::Order:
+                if (body.size() != 8 || !Read<std::uint32_t>(body, 0) || body[7])
+                    return false;
+                if (body[4] == static_cast<std::uint8_t>(Decision::Start))
+                    return campaign::ValidStage(body[5], 1) && body[6] <= 3;
+                return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
+            case Kind::Radio:
+                return Voice::Valid(body);
             case Kind::Arms:
                 return body.size() == ArmsSize;
+            case Kind::Say:
+            case Kind::Chat:
+                return Chat::Decode(body, type == Kind::Chat).has_value();
+            case Kind::Name:
+                return !body.empty() && body.size() < 64 && std::ranges::all_of(body, [](std::uint8_t c)
+                {
+                    return c >= 32 && c < 127;
+                });
+            case Kind::Item:
+                return body.size() == sizeof(ItemInput) && Read<ItemInput>(body, 0).Valid();
+            case Kind::Equipment:
+                return body.size() == sizeof(Equipment) && Read<Equipment>(body, 0).Valid();
+            case Kind::Press:
+                return body.size() == sizeof(Press) && Read<Press>(body, 0).Valid();
+            case Kind::Controls: {
+                if (body.size() != sizeof(Input))
+                    return false;
+                const auto input = Read<Input>(body, 0);
+                const auto& pad = input.Pad;
+                return input.Phase <= Readiness::Active && !input.Reserved[0] && !input.Reserved[1] && !input.Reserved[2] &&
+                       std::abs(pad.Strafe) <= 1 && std::abs(pad.Forward) <= 1 && std::abs(pad.Yaw) <= 180 &&
+                       std::abs(pad.Pitch) <= 90 && !(pad.Buttons & ~Controls::Known) && std::popcount(unsigned(pad.Buttons & Controls::Actions)) <= 1;
+            }
+            case Kind::Correction: {
+                if (body.size() != sizeof(Feedback))
+                    return false;
+                const auto published = Read<Feedback>(body, 0);
+                return published.Attempt && published.Unit && !(published.Flags & ~Feedback::Known) &&
+                       (!(published.Flags & Feedback::AtGate) || published.WaitingUnit()) &&
+                       std::abs(published.Yaw) <= 180 && published.Health >= 0 && published.Health <= 1200 &&
+                       (published.Placement || !published.Health) && (published.Health || !published.Flags) &&
+                       std::ranges::all_of(published.Feet, [](float value)
+                {
+                    return std::abs(value) < 32768.f;
+                });
+            }
             case Kind::State:
                 return body.size() == StateSize;
             case Kind::NPC:
                 if (body.size() < sizeof(Population) || body.size() != sizeof(Population) + NPCSize * Read<Population>(body, 0).Count)
                     return false;
                 for (std::size_t offset = sizeof(Population); offset < body.size(); offset += NPCSize)
-                    if (!IsFinite(body, offset + 12, 15))
+                    if (!IsFinite(body, offset + 12, 14))
                         return false;
                 return true;
             case Kind::Shots:
@@ -87,37 +153,30 @@ namespace multiplayer::protocol
             const std::size_t length = 32 + 32 * data[11];
             return data.size() >= length && IsFinite(data, 20, 2) && IsFinite(data, 32, 8 * data[11]) ? length : 0;
         }
-        if (type != Kind::World || data.size() < 46 || data[8] < 1 || data[8] > 9)
+        if (type != Kind::World || data.size() < 46)
             return 0;
-        // After the item identity come three floats, then compact quantity and routing fields.
-        if (data[8] == 9)
+        switch (static_cast<Operation>(data[8]))
+        {
+        case Operation::Item:
             return data[11] && IsFinite(data, 22, 3) ? 46 : 0;
-        // Projectile impact is host-only. Three bits identify the shooter, two select
-        // effects, then a launch tag, contact point and direction.
-        if (data[8] == 8)
-            return !data[12] && !(data[11] & 0xE0) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
-        // Crossing carries a key at byte 14 and two consecutive world-space points.
-        if (data[8] == 7)
-            return data[11] && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
-        // A strike carries four direction lanes. The last word stamps the
-        // target participant and can contain any 32-bit pattern.
-        if (data[8] == 4)
-            return IsFinite(data, 26, 4) ? 46 : 0;
-        if (data[8] != 6 && !IsFinite(data, 26, 5))
-            return 0;
-        if (data[8] == 3)
-            return data.size() >= 138 && IsFinite(data, 58, 20) ? 138 : 0;
-        return 46;
+        case Operation::Impact:
+            // Source route, effect flags, launch tag, contact point and direction.
+            return !data[12] && ImpactFlags::Valid(data[11]) && Read<std::uint64_t>(data, 14) && IsFinite(data, 22, 6) ? 46 : 0;
+        case Operation::Objective:
+            return 46;
+        case Operation::Projectile:
+            return data.size() >= 138 && IsFinite(data, 26, 5) && IsFinite(data, 58, 20) ? 138 : 0;
+        case Operation::Prop:
+        case Operation::Flow:
+        case Operation::Death:
+            return IsFinite(data, 26, 5) ? 46 : 0;
+        }
+        return 0;
     }
 
-    std::optional<Header> Decode(Bytes packet) noexcept
+    bool Validate(Kind type, Bytes body) noexcept
     {
-        if (packet.size() < HeaderSize || packet.size() > DatagramSize)
-            return {};
-        const auto header = Read<Header>(packet, 0);
-        if (header.Signature != Magic || header.Revision != Version || !header.Session || !IsValid(header.Type, packet.subspan(HeaderSize)))
-            return {};
-        return header;
+        return body.size() <= DatagramSize - HeaderSize && IsValid(type, body);
     }
 
     // The wire puts the first float at byte 87. Keep all host-side loads aligned.
@@ -132,26 +191,25 @@ namespace multiplayer::protocol
         std::memcpy(body.data() + 87, bytes + offsetof(Player, View), 84);
         Write(body, 171, receipts.Shots);
         Write(body, 175, receipts.World);
+        Write(body, 179, player.SampleTime);
     }
 
     bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept
     {
-        if (body.size() != StateSize || body[64] > 1 || body[72] > 1 || body[73] > 1 || body[76] > 2 || body[77] > 1 || body[78] > 1 || body[79] > 1 || !IsFinite(body, 87, 21))
-            return false;
-        const float speed = Read<float>(body, 159);
-        if (speed < 0 || speed > 15)
+        if (body.size() != StateSize || !ValidPose(body))
             return false;
         auto* bytes = reinterpret_cast<std::uint8_t*>(&player);
         std::memcpy(bytes, body.data(), 81);
         player.Name.back() = 0;
         for (auto& c : player.Name)
-            if (c > 0 && c < 32)
+            if ((c > 0 && c < 32) || static_cast<unsigned char>(c) >= 127)
                 c = ' ';
         std::memcpy(bytes + offsetof(Player, View), body.data() + 87, 84);
         receipts.Token = Read<std::uint32_t>(body, 81);
         receipts.Next = Read<std::uint16_t>(body, 85);
         receipts.Shots = Read<std::uint32_t>(body, 171);
         receipts.World = Read<std::uint32_t>(body, 175);
+        player.SampleTime = Read<std::uint16_t>(body, 179);
         return true;
     }
 }

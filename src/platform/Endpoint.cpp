@@ -1,4 +1,4 @@
-#include <multiplayer/platform/Socket.hpp>
+#include <multiplayer/platform/Endpoint.hpp>
 
 #include <charconv>
 #include <format>

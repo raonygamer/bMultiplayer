@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/Rules.hpp>
 
 namespace multiplayer::campaign
 {
     /// Host preferences persist across rooms. A guest never saves another host's settings.
-    class RoomSettings
+    class MULTIPLAYER_API RoomSettings
     {
     public:
         /// @param network Transport after receiving this frame's control values.

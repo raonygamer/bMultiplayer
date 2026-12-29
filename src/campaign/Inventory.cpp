@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Inventory.hpp>
+#include <multiplayer/campaign/Supplies.hpp>
 
 #include <foundry/black/Character.hpp>
 #include <foundry/black/PickupManager.hpp>
@@ -57,29 +58,60 @@ namespace multiplayer::campaign
         return -1;
     }
 
+    std::size_t Inventory::Follow(const Inventory& previous, std::size_t selection) const noexcept
+    {
+        if (!Count || selection >= previous.Count)
+            return 0;
+        const auto& before = previous.Items[selection].Held;
+        for (std::size_t i = 0; i < Count; ++i)
+        {
+            const auto& item = Items[i].Held;
+            if (item.Kind == before.Kind && item.ID == before.ID)
+                return i;
+        }
+        return std::min(selection, Count - 1);
+    }
+
     Inventory Inventory::Read(const black::Character& player) noexcept
     {
         Inventory result;
         const auto& inventory = player.Carried;
         const auto primary = inventory.Weapon;
+        const auto append = [&](Item item) -> InventoryEntry&
+        {
+            auto& entry = result.Items[result.Count++];
+            entry.Held = item;
+            if (const auto selected = Supplies::Select(player, item))
+                entry.Offer = selected->Amount;
+            return entry;
+        };
+        std::array<bool, WeaponCount> fitted{};
         const auto add = [&](auto weapon, bool equipped)
         {
-            if (weapon && weapon->ID < WeaponCount && weapon->Primary && result.Count < WeaponCount)
-                result.Items[result.Count++] = { ItemKind::Weapon, weapon->ID, weapon->Primary->Rounds, equipped };
+            if (!weapon || weapon->ID >= WeaponCount || !weapon->Primary || result.Count >= WeaponCount)
+                return;
+            auto& entry = append({ ItemKind::Weapon, weapon->ID, weapon->Primary->Rounds, equipped });
+            entry.Suppressed = fitted[weapon->ID] = weapon->Suppressed;
+            const auto optics = weapon->Optics;
+            if (!optics)
+                return;
+            entry.Magazine = optics->MagazineSize;
+            if (optics->AmmoKind < inventory.Ammo.size())
+                entry.Reserve = inventory.Ammo[optics->AmmoKind];
         };
         add(primary, true);
         for (const auto weapon : inventory.GetSlots())
             if (weapon != primary)
                 add(weapon, false);
         if (player.HealthPacks)
-            result.Items[result.Count++] = { ItemKind::Kit, 0, player.HealthPacks };
+            append({ ItemKind::Kit, 0, player.HealthPacks });
         for (std::uint8_t i = 0; i < inventory.Ammo.size(); ++i)
             if (inventory.Ammo[i])
-                result.Items[result.Count++] = { ItemKind::Ammo, i, inventory.Ammo[i] };
+                append({ ItemKind::Ammo, i, inventory.Ammo[i] });
         if (inventory.Suppressors)
             for (std::uint8_t i = 0; i < inventory.SuppressorCount && i < WeaponCount; ++i)
                 if (inventory.Suppressors[i])
-                    result.Items[result.Count++] = { ItemKind::Suppressor, i, 1, primary && primary->ID == i && primary->Suppressed };
+                    append({ ItemKind::Suppressor, i, 1, fitted[i] });
         return result;
     }
 }

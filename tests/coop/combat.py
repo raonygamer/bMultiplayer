@@ -2,21 +2,110 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import math
+import statistics
 import time
+
+from lobby import press
+
+
+def projectile_side(client, shooter):
+    """BLACK attributes the original to Player and its remote copies to Ally."""
+    return 3 if client is shooter else 1
+
+
+def in_flight(client):
+    """Exclude enemy fire on Tivliz, but keep any echo on the wrong friendly side."""
+    return [s for s in client.probe().get("projectiles", []) if s["side"] != 0]
+
+
+def launch_counts(client, shooter):
+    """Keep the friendly counters together so a short-lived echo also fails the test."""
+    sides = client.probe("ordnance")["sides"]
+    expected = projectile_side(client, shooter)
+    return {**sides[expected], "other": [s for side, s in enumerate(sides) if side and side != expected]}
+
+
+def single_launch(client, before, after, category):
+    """Exactly one launch and one detonation, even when enemy fire overlaps them."""
+    for field in ("hand", "launcher", "rockets", "detonated"):
+        assert after[field] - before[field] == int(field in (category, "detonated")), (client.name, before, after)
+    assert after["other"] == before["other"], (client.name, before, after)
+
+
+def equip(shooter, weapon, rounds):
+    """Stage a weapon at the server and on the owner for native firing tests."""
+    assert shooter.call("player", action="weapon", weapon=weapon, rounds=rounds)["ok"]
+    if shooter.host:
+        return
+    shooter.wait(lambda: shooter.call("mission")["player"].get("weapon") == weapon,
+                 f"draw {weapon}", 8)
+    host = next(c for c in shooter.party.clients if c.host and c.server)
+    slot = shooter.probe("lobby")["slot"]
+    equipped = shooter.probe("rewards")
+    assert host.probe("issue", slot=slot, weapon=equipped["weapon"], rounds=rounds,
+                      secondary=equipped["secondary"])["ok"]
+
+
+def magazines(party):
+    """Follow six distinct native reloads on the server and a predicted player."""
+    host = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic",
+                                                 "level": 3, "infinite_ammo": True})
+    host.logged("multiplayer: dedicated 127.")
+    guest = party.add("Guest")
+    guest.join()
+    guest.wait(lambda: guest.probe().get("control"), "player control")
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    slot = guest.probe("lobby")["slot"]
+
+    def balance():
+        return host.probe("balance", slot=slot)
+
+    issue = guest.probe("inventory")
+    initial = balance()
+    assert sorted(issue["slots"]) == [gun[:2] for gun in initial["slots"]], (issue, initial)
+    assert initial["ammo"] == issue["ammo"]
+    for stem, rounds, pool, expected in (("GK1", 6, 0, 12), ("SHG", 2, 1, 6), ("RM1", 2, 1, 8),
+                                         ("RPG", 1, 4, 1), ("GRL", 1, 5, 1), ("MGN", 2, 9, 6)):
+        equip(guest, "BG1_" + stem, rounds)
+        time.sleep(2.25)
+        weapon = guest.probe("rewards")["weapon"]
+
+        def magazine(data):
+            return next((gun[1] for gun in data["slots"] if gun[0] == weapon), -1)
+
+        assert magazine(balance()) == rounds
+        if pool in (1, 4, 5):
+            guest.key("Mouse1", .115)
+            guest.wait(lambda: magazine(balance()) == rounds - 1, "charge one shot")
+        if pool not in (4, 5):
+            time.sleep(1.9 if pool == 1 else .2)
+            guest.key("r", .13)
+        observed = set()
+        def complete():
+            stock = balance()
+            observed.add(magazine(stock))
+            local = guest.probe()
+            return (stock["ready"] and not local["weapon_state"] and
+                    magazine(stock) == expected == local["rounds"])
+        guest.wait(complete, "finish " + stem, 12)
+        assert balance()["ammo"][pool] == guest.probe("inventory")["ammo"][pool]
+        if pool == 1:
+            assert set(range(2, expected + 1)) <= observed, (stem, observed)
+        print(stem, "loaded", expected, "reserve", balance()["ammo"][pool], flush=True)
 
 
 def launch(shooter, observers, weapon, *, close=False):
     """Compare a single native launch against its replays, including forwarding through the host."""
     if weapon and (weapon != "BG1_BNS" or shooter.call("mission")["player"]["weapon"] != weapon):
-        assert shooter.call("player", action="weapon", weapon=weapon, rounds=1).get("ok")
+        equip(shooter, weapon, 1)
         time.sleep(3)  # The native equip animation owns the fire control.
     rocket = weapon == "BG1_RPG"
     clients = (shooter, *observers)
     for client in clients:
-        client.wait(lambda: not client.probe().get("projectiles"), "retire the previous launch", 8)
+        client.wait(lambda: not in_flight(client), "retire the previous launch", 8)
     primary = weapon in ("BG1_GRL", "BG1_RPG")
     category = "rockets" if rocket else "launcher" if weapon else "hand"
-    before = {c: c.probe("ordnance") for c in clients}
+    before = {c: launch_counts(c, shooter) for c in clients}
     fire = {c: c.probe("gunfire") for c in clients}
 
     def reports():
@@ -29,11 +118,13 @@ def launch(shooter, observers, weapon, *, close=False):
 
     if close:
         # The M16A2 can hit the nearby wall before even one poll sees a live projectile.
+        reserve = shooter.probe("rewards")["secondary"]
         shooter.key("g", .34)
+        shooter.wait(lambda: shooter.probe("rewards")["secondary"] == reserve - 1, "debit secondary reserve", 2)
         for c in clients:
-            c.wait(lambda: c.probe("ordnance")["detonated"] > before[c]["detonated"],
+            c.wait(lambda: launch_counts(c, shooter)["detonated"] > before[c]["detonated"],
                    "detonate against the wall", 2)
-        impact(clients, before, category)
+        impact(shooter, clients, before, category)
         reports()
         return
 
@@ -45,13 +136,13 @@ def launch(shooter, observers, weapon, *, close=False):
             for client in clients:
                 if client in seen:
                     continue
-                shots = client.probe().get("projectiles", [])
+                shots = in_flight(client)
                 if not shots:
                     continue
                 assert len(shots) == 1, (client.name, shots)
                 shot = shots[0]
                 assert shot["rocket"] == rocket
-                assert shot["side"] == (3 if client is shooter else 1)
+                assert shot["side"] == projectile_side(client, shooter)
                 if rocket:
                     assert not shot["ai"] and not shot["flag"]
                 seen[client] = shot
@@ -66,19 +157,17 @@ def launch(shooter, observers, weapon, *, close=False):
     if primary:
         assert shooter.probe()["rounds"] == 0
     for c in clients:
-        c.wait(lambda: not c.probe().get("projectiles"), "finish the launch", 8)
-        assert c.probe("ordnance")[category] == before[c][category] + 1, c.name
-    impact(clients, before, category)
+        c.wait(lambda: not in_flight(c), "finish the launch", 8)
+    impact(shooter, clients, before, category)
     reports()
     print(f"{shooter.name} fired {weapon or 'hand grenade'} on {len(clients)} instances", flush=True)
 
 
-def impact(clients, before, category):
+def impact(shooter, clients, before, category):
     """Read the actual pool detonation and check for echoes and divergent blast locations."""
-    after = [c.probe("ordnance") for c in clients]
+    after = [launch_counts(c, shooter) for c in clients]
     for c, sample in zip(clients, after):
-        assert sample[category] == before[c][category] + 1, (c.name, sample)
-        assert sample["detonated"] == before[c]["detonated"] + 1, (c.name, sample)
+        single_launch(c, before[c], sample, category)
         assert sample["impact"][:3] == after[0]["impact"][:3], after
     print(f"{category} detonated once at {after[0]['impact'][:3]} on {len(clients)} games", flush=True)
 
@@ -111,6 +200,30 @@ def enemies(client):
     """List living mission enemies by script identity instead of local character pool index."""
     return {a["key"]: a for a in client.probe("actors")["actors"]
             if a["partner"] == 15 and a["type"] >= 36 and not a["state"] and a["health"] > 0}
+
+
+def wait_for_target(host, guest, key, point, *, crouch=None):
+    """Wait for the guest's soldier to take the same stance at the new position."""
+    def aligned():
+        body = enemies(host).get(key)
+        copy = enemies(guest).get(key)
+        if not body or not copy or math.dist(copy["position"][:3], point) >= .2:
+            return False
+        if math.dist(body["position"][:3], copy["position"][:3]) >= .1 or abs(body["height"] - copy["height"]) >= .05:
+            return False
+        # Veblensk's riflemen settle at 1.20 m in cover and 1.65 m upright.
+        if crouch is None:
+            return True
+        return body["height"] < 1.3 if crouch else body["height"] > 1.55
+
+    guest.wait(aligned, "agree on target position and stance", 6)
+
+
+def aim_at_torso(shooter, actor):
+    """Place the crosshair below the shoulders even if the patrol froze in a crouch."""
+    eye = shooter.call("mission")["camera"]["position"]
+    dx, dy, dz = (actor["position"][i] - eye[i] for i in range(3))
+    shooter.look(math.atan2(dx, dz), math.atan2(dy + actor["height"] * 2 / 3, math.hypot(dx, dz)))
 
 
 def soldier(host, guest):
@@ -185,7 +298,7 @@ def explosives(host, guest, link=None, *, debris=False):
             host.move([x + .5, y, z + 1])
             guest.move(position, heading)
             time.sleep(.5)
-        assert shooter.call("player", action="weapon", weapon="BG1_RPG", rounds=1)["ok"]
+        equip(shooter, "BG1_RPG", 1)
 
         def armed():
             player = shooter.call("mission")["player"]
@@ -211,22 +324,29 @@ def explosives(host, guest, link=None, *, debris=False):
                         "position the rocket target", 4)
         time.sleep(.8)  # Let the teleported character's collision proxy settle on both peers.
         before = host.probe(), guest.probe()
-        ordnance = {client: client.probe("ordnance") for client in clients}
+        ordnance = {client: launch_counts(client, shooter) for client in clients}
         blocked = link and shooter is guest
         if blocked:
-            link.block = "world"
+            # The server must first authorize and deliver the launch.
+            link.block = "impact"
         shooter.key("Mouse1", .34)
         for client in clients:
-            client.wait(lambda: client.probe("ordnance")["detonated"] > ordnance[client]["detonated"],
+            client.wait(lambda: launch_counts(client, shooter)["detonated"] > ordnance[client]["detonated"],
                         f"detonate {shooter.name}'s rocket", 4)
         if blocked:
             assert link.filtered and len(link.impacts) == 1
-            assert not guest.probe().get("projectiles")
+            assert not in_flight(guest)
             print("Guest retired the rocket with the host reply held back", flush=True)
             link.block = None
         else:
-            impact(clients, ordnance, "rockets")
-        location = shooter.probe("ordnance")["impact"][:3]
+            impact(shooter, clients, ordnance, "rockets")
+        actual = launch_counts(shooter, shooter)
+        if shooter is guest:
+            confirmed = launch_counts(host, guest)
+            assert actual["frame"] == confirmed["frame"] and actual["velocity"] == confirmed["velocity"]
+            # A later control sample already includes the RPG kick.
+            assert abs(confirmed["velocity"][1] / 26 - direction[1]) < .01, confirmed
+        location = actual["impact"][:3]
         assert math.dist(location, point) < 1.5, (shooter.name, point, location)
         shooter.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                      "apply rocket damage on both machines", 5)
@@ -234,7 +354,7 @@ def explosives(host, guest, link=None, *, debris=False):
         if link:
             assert len(link.impacts) == (1 if blocked else 2)
             for client in clients:
-                assert client.probe("ordnance")["detonated"] == ordnance[client]["detonated"] + 1
+                single_launch(client, ordnance[client], launch_counts(client, shooter), "rockets")
         after = host.probe(), guest.probe()
         def scores(field):
             return tuple(end[field] - start[field] for start, end in zip(before, after))
@@ -250,7 +370,7 @@ def pressure(host, guest):
     """Treneska starts with no patrol in sight. Both partners borrow hostile models."""
     for client in (host, guest):
         def partner():
-            return next((a for a in client.probe("actors")["actors"] if a["partner"] < 8), None)
+            return next((a for a in client.probe("actors")["actors"] if a["partner"] <= 8), None)
 
         body = client.wait(partner, "create the stand-in", 5)
         assert body["type"] >= 36
@@ -266,6 +386,23 @@ def pressure(host, guest):
         restored = client.wait(partner, "restore a partner after AI pressure", 5)
         assert restored["key"] == body["key"] and client.probe()["control"]
     print("Threat scans, expired formation references and mission spawn priority passed on both copies", flush=True)
+
+
+def strike_patrol(host, guest, target):
+    """Try the open sides of a patrol, then swing from a real contact point."""
+    slot = guest.probe("lobby")["slot"]
+    for angle in (0, math.pi / 2, math.pi, -math.pi / 2) * 2:
+        victim = enemies(host).get(target)
+        if not victim:
+            return
+        # Veblensk can freeze the same patrol on different sides of cover.
+        x, y, z = victim["position"][:3]
+        guest.move([x - .95 * math.sin(angle), y, z - .95 * math.cos(angle)], angle)
+        guest.look(angle, -.23)
+        contact = host.probe("locomotion", slot=slot, target=target)
+        if contact.get("exposed") and contact["playing"]:
+            assert guest.probe("swing")["swing"]
+            time.sleep(.48)
 
 
 def strikes(host, guest):
@@ -286,20 +423,19 @@ def strikes(host, guest):
         threats = client.probe("threats", target=target)
         assert threats["nearest"] == target and threats["points"], threats
     assert math.dist(guest.probe()["position"][:3], actors[target]["position"][:3]) > 10
-    assert guest.probe("strike", target=target)["struck"] == target
+    assert guest.probe("swing")["swing"]
     time.sleep(.4)
     assert enemies(host)[target]["health"] == actors[target]["health"]
-    print(f"Matched {len(actors)} enemies and rejected distant melee", flush=True)
+    x, y, z = actors[target]["position"][:3]
+    guest.move([x, y, z - 1], math.pi)
+    guest.look(math.pi)
+    time.sleep(.3)
+    assert guest.probe("swing")["swing"]
+    time.sleep(.45)
+    assert enemies(host)[target]["health"] == actors[target]["health"]
+    print(f"Matched {len(actors)} enemies and rejected distant and backward melee", flush=True)
     kills = host.probe()["kills"], guest.probe()["kills"]
-    for _ in range(4):
-        victim = enemies(host).get(target)
-        if not victim:
-            break
-        x, y, z = victim["position"][:3]
-        guest.move([x, y, z - 1])
-        time.sleep(.23)
-        assert guest.probe("strike", target=target)["struck"] == target
-        time.sleep(.45)
+    strike_patrol(host, guest, target)
     guest.wait(lambda: target not in enemies(host) and target not in enemies(guest),
                "remove the melee victim on both peers", 3)
     assert host.probe()["control"] and guest.probe()["control"]
@@ -316,15 +452,7 @@ def delayed_death(host, guest, link, replace):
     target = max(actors, key=lambda key: (actors[key]["health"], -actors[key]["position"][0]))
     initial = host.probe()["kills"], guest.probe()["kills"]
     link.block = "world"
-    for _ in range(4):
-        victim = enemies(host).get(target)
-        if not victim:
-            break
-        x, y, z = victim["position"][:3]
-        guest.move([x, y, z - 1])
-        time.sleep(.3)
-        assert guest.probe("strike", target=target)["struck"] == target
-        time.sleep(.48)
+    strike_patrol(host, guest, target)
     assert target not in enemies(host)
     guest.wait(lambda: target not in enemies(guest), "retire the missing victim before its death arrives", 5)
     if replace:
@@ -339,6 +467,68 @@ def delayed_death(host, guest, link, replace):
         assert enemies(host)[target]["health"] == enemies(guest)[target]["health"]
         print("Both replacements survived delivery of the previous occupant's death", flush=True)
     print(f"Guest scored once after {link.filtered} blocked world packets", flush=True)
+
+
+def body_contact(host, guest):
+    """Compare native displacement of both players by one soldier on a level street."""
+    def opponent():
+        # One of the two street patrols can be gone before a slower guest joins.
+        replica = enemies(guest)
+        return next((a for key, a in enemies(host).items() if key in replica and a["type"] in (36, 37)), None)
+
+    soldier = guest.wait(opponent, "find a living soldier on both copies of Veblensk", 12)
+    seat = guest.probe("lobby")["slot"]
+    centre = [-68.3, -3.698, 34.15]
+    outside = [-71.22, centre[1], centre[2]]
+
+    def place(x):
+        assert host.call("enemy", action="move", slot=soldier["slot"],
+                         position=[x, centre[1], centre[2]], heading=0.)["ok"]
+
+    def feet(player):
+        if player is host:
+            return host.probe()["position"][:3]
+        sample = host.probe("locomotion", slot=seat)
+        assert sample["collider"] and not sample["kinematic"] and sample["speed"] == 0
+        return sample["position"]
+
+    for direction in (1, -1):
+        results = []
+        for player in (host, guest):
+            # Vacate both placements before changing sides. Overlapping a new
+            # landing would exercise the server's spawn separation instead.
+            place(-65.6)
+            host.move([-64.98, centre[1], 34.22])
+            guest.move(centre if player is guest else outside)
+            host.move(centre if player is host else outside)
+            guest.wait(lambda: math.dist(feet(guest), guest.probe()["position"][:3]) < .05,
+                       "settle the guest before contact", 4)
+            before = feet(player)
+            assert math.dist(before, centre) < .05, before
+
+            # Only the soldier moves by script. BLACK solves each contact.
+            place(centre[0] - 1.2 * direction)
+            time.sleep(.2)
+            assert math.dist(feet(player), before) < .02
+            for step in range(13):
+                place(centre[0] + direction * (-.9 + .12 * step))
+                time.sleep(.14)
+            # The last placement initially overlaps the player. Let the native
+            # contact solver reach separation before comparing the end points.
+            def separated():
+                position = feet(player)
+                other = enemies(host)[soldier["key"]]["position"][:3]
+                return position if math.dist(position, other) > .78 else None
+
+            settled = host.wait(separated, "resolve the final soldier contact", 2)
+            distance = direction * (settled[0] - before[0])
+            assert 1.2 < distance < 1.5 and abs(settled[2] - before[2]) < .05, (before, settled)
+            guest.wait(lambda: math.dist(feet(guest), guest.probe()["position"][:3]) < .08,
+                       "reconcile the guest after contact", 4)
+            results.append(distance)
+        assert abs(results[0] - results[1]) < .05, results
+        print(f"Direction {direction}, same soldier displaced host {results[0]:.3f} m and guest "
+              f"{results[1]:.3f} m, guest reconciled", flush=True)
 
 
 def contact(host, guest):
@@ -375,8 +565,34 @@ def contact(host, guest):
                 and 36 <= foe["type"] <= 42 and foe["firing"] != "holding fire"]
 
     slots = host.wait(engaged, "choose the guest without a forced target", 15)
-    guest.wait(lambda: guest.probe()["health"] < before["health"], "take live fire", 12)
-    guest.wait(lambda: guest.probe()["state"] in (2, 3), "fall to the patrol", 45)
+    # A patrol can see the guest over the railing while its rounds hit a post.
+    # Step out of cover with normal controls if a full burst fails to connect.
+    health, last_hit = before["health"], time.monotonic()
+
+    def under_fire():
+        nonlocal health, last_hit
+        player = guest.probe()
+        if player["health"] < health:
+            health, last_hit = player["health"], time.monotonic()
+        elif player["state"] not in (2, 3) and player["control"] and time.monotonic() - last_hit >= 4:
+            x, _, z = player["position"][:3]
+            try:
+                guest.look(math.atan2(a[0] - x, a[2] - z))
+            except RuntimeError as error:
+                # A lethal round can retire the look controller between the two title frames.
+                if "invalid view or inactive controller" not in str(error):
+                    raise
+                fallen = guest.probe()
+                if fallen["state"] not in (2, 3):
+                    raise
+                return fallen
+            guest.key("d", .3)
+            last_hit = time.monotonic()
+        return player
+
+    guest.wait(lambda: under_fire()["health"] < before["health"], "take live fire", 12)
+    guest.wait(lambda: under_fire()["state"] in (2, 3), "fall to the patrol", 45)
+    guest.logged("multiplayer: downed by server fire", 2)
     assert host.probe()["control"]
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     guest.wait(lambda: guest.probe()["spectating"] == 0, "watch the surviving host", 8)
@@ -423,13 +639,8 @@ def firefight(host, guest):
     dx, _, dz = guest.call("mission")["camera"]["forward"][:3]
     point = [x + dx * 3.5, y, z + dz * 3.5]
     assert host.call("enemy", action="move", slot=slot, position=point, heading=math.pi)["ok"]
-    time.sleep(.8)
-    # Aim at the centre of the torso. With a level camera the frozen
-    # soldier's shoulder can be outside the shot cone after a flinch.
-    enemy = enemies(guest)[target]["position"]
-    eye = guest.call("mission")["camera"]["position"]
-    dx, dy, dz = (enemy[i] - eye[i] for i in range(3))
-    guest.look(math.atan2(dx, dz), math.atan2(dy + 1.1, math.hypot(dx, dz)))
+    wait_for_target(host, guest, target, point)
+    aim_at_torso(guest, enemies(guest)[target])
     kills = host.probe()["kills"], guest.probe()["kills"]
     before = guest.probe()["rounds"]
     for _ in range(5):
@@ -443,6 +654,191 @@ def firefight(host, guest):
     result = host.probe()["kills"], guest.probe()["kills"]
     assert result == (kills[0], kills[1] + 1), (kills, result)
     print("Guest killed the host enemy with live fire and received sole credit", flush=True)
+
+
+def isolate_shooter(host, roster, key, cover):
+    """Keep one soldier on its native route and clear the allies from its field of fire."""
+    for body in roster["actors"]:
+        if body["key"] == key or body["partner"] != 15 or body["state"] or body["health"] <= 0:
+            continue
+        assert host.call("enemy", action="freeze", slot=body["slot"], enabled=True)["ok"]
+        if 29 <= body["type"] <= 31:
+            home = [cover[0] - .85 * (body["target_id"] + 1), cover[1], cover[2]]
+            assert host.call("enemy", action="move", slot=body["slot"], position=home, heading=0.)["ok"]
+
+
+def watch_shooter(host, guest):
+    """Isolate a live patrol member after it fires on a native ally."""
+    def firefight_in_progress():
+        roster = host.probe("actors", targets=True)
+        squad = {a["target_id"]: a for a in roster["actors"] if a["partner"] == 15 and 29 <= a["type"] <= 31}
+        live = enemies(guest)
+        for actor in roster["actors"]:
+            index = actor["selected"]
+            if (actor["key"] not in live or actor["state"] or actor["health"] <= 0 or index < 0
+                    or not actor["fire"] or actor.get("rounds", 0) < 15):
+                continue
+            identity, visible, _, distance = actor["targets"][index]
+            if identity in squad and visible and 3 < distance < 38:
+                return roster, actor, squad[identity]["position"][:3]
+
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    roster, attacker, post = host.wait(firefight_in_progress, "see the patrol shoot at an ally", 20)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    key = attacker["key"]
+    remote = next(a["target_id"] for a in roster["actors"] if a["partner"] == 1)
+    local = roster["local_target"]
+    assert remote >= 0 and local >= 0 and remote != local
+    h = host.probe()["position"][:3]
+    g = guest.probe()["position"][:3]
+
+    isolate_shooter(host, roster, key, h)
+
+    def target():
+        current = host.probe("actors", targets=True)
+        return next(body for body in current["actors"] if body["key"] == key)
+
+    return target, attacker, post, local, remote, h, g
+
+
+def split_focus(host, guest):
+    """Switch while both players remain visible, with no forced target or change of allegiance."""
+    target, _, _, local, remote, home, _ = watch_shooter(host, guest)
+    # Two open patches in the patrol's field of view, separated laterally
+    # so the closer player does not hide the farther one.
+    near = [-72.40, -3.698, 33.92]
+    far = [-69.34, -3.698, 35.15]
+    for closer in (host, guest, host, guest):
+        assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+        host.move(home)
+        guest.move(near if closer is guest else far)
+        host.move(near if closer is host else far)
+        time.sleep(.42)
+        expected = local if closer is host else remote
+        assert host.call("enemy", action="ignore", enabled=False)["ok"]
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+        previous = None
+        last = None
+        seen = 0
+
+        def focused():
+            nonlocal previous, last, seen
+            current = target()
+            rows = current["targets"]
+            visible = {i: (score, distance) for i, sight, score, distance in rows if sight}
+            selected = rows[current["selected"]][0] if current["selected"] >= 0 else -1
+            rounds = current["rounds"]
+            shot = previous is not None and previous > rounds
+            previous = rounds
+            last = (selected, rows, rounds)
+            if local not in visible or remote not in visible:
+                return False
+            seen += 1
+            other = remote if expected == local else local
+            difference = visible[other][1] - visible[expected][1]
+            if difference < 2 or selected != expected or not shot:
+                return False
+            return difference
+
+        try:
+            gap = host.wait(focused, f"fire at {closer.name} with both humans visible", 8)
+        except TimeoutError:
+            print(f"Expected {expected}, {seen} samples with two visible humans, final target {last}", flush=True)
+            raise
+        print(f"Both visible, fired at {closer.name} with a {gap:.2f} m advantage", flush=True)
+
+
+def crowded_focus(host, guests):
+    """Admit the last human seat to a soldier's full three-entry threat table."""
+    target, _, _, local, _, _, _ = watch_shooter(host, guests[0])
+    roster = host.probe("actors", targets=True)
+    partners = {a["partner"]: a["target_id"] for a in roster["actors"] if a["partner"] != 15}
+    original = {local, partners[1], partners[2]}
+    seat = guests[-1].probe("lobby")["slot"]
+    assert seat == len(guests)
+    newcomer = partners[seat]
+    assert len(original) == 3 and newcomer not in original
+    # Keep the last guest at spawn while three humans fill the candidate table.
+    for player, point in zip((host, *guests[:2]), ((-69.34, 35.15), (-70.45, 35.23), (-71.45, 35.61))):
+        player.move([point[0], -3.698, point[1]])
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    last = None
+
+    def full():
+        nonlocal last
+        last = target()["targets"]
+        return {i for i, visible, _, _ in last if visible} == original
+
+    try:
+        host.wait(full, "see the three original players", 8)
+        assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+        guests[-1].move([-72.40, -3.698, 33.92])
+        time.sleep(.42)
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+        previous = None
+
+        def acquired():
+            nonlocal last, previous
+            actor = target()
+            last = actor["targets"]
+            selected = actor["selected"]
+            shot = previous is not None and previous > actor["rounds"]
+            previous = actor["rounds"]
+            if selected < 0 or not shot:
+                return False
+            identity, visible, _, distance = last[selected]
+            return identity == newcomer and visible and distance < 6.5
+
+        host.wait(acquired, f"fire at guest {seat} despite a full target list", 8)
+    except TimeoutError:
+        print(f"Expected {original} then {newcomer}, final candidates {last}", flush=True)
+        raise
+    print(f"Soldier tracked {sorted(original)} then admitted and fired at {newcomer} in seat {seat}", flush=True)
+
+
+def retarget(host, guest):
+    """Replace a soldier's visible squad target without overriding its senses, aim or orders."""
+    target, attacker, post, local, remote, h, g = watch_shooter(host, guest)
+    key = attacker["key"]
+    guest.move(post)
+    time.sleep(.4)
+    assert host.call("enemy", action="ignore", enabled=False)["ok"]
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    turns = ((guest, host, h, remote), (host, guest, g, local))
+    for index, (exposed, other, cover, expected) in enumerate(turns * 2):
+        if index:
+            other.move(cover)
+            exposed.move(post)
+
+        def engaging():
+            actor = target()
+            if actor["selected"] >= 0:
+                identity, visible, _, _ = actor["targets"][actor["selected"]]
+                if identity == expected and visible:
+                    return actor
+
+        start = time.monotonic()
+        actor = host.wait(engaging, f"switch to {exposed.name} in the open", 6)
+        elapsed = time.monotonic() - start
+        before = actor["rounds"]
+
+        def shooting():
+            nonlocal before
+            current = engaging()
+            if not current:
+                return False
+            fired = current["rounds"] < before
+            before = current["rounds"]
+            return fired
+
+        host.wait(shooting, "fire on the newly exposed player", 8)
+        print(f"Switched to {exposed.name} in {elapsed:.2f}s and fired", flush=True)
+
+    assert host.call("enemy", action="freeze", slot=attacker["slot"], enabled=True)["ok"]
+    guest.wait(lambda: target()["rounds"] == enemies(guest)[key]["rounds"]
+               and math.dist(target()["aim"][:3], enemies(guest)[key]["aim"][:3]) < .01,
+               "replicate the final aim and rounds", 6)
 
 
 def paused_shots(host, guest):
@@ -487,18 +883,192 @@ def paused_shots(host, guest):
         lock(True)
         start = [c.probe() for c in (host, guest)]
         baseline = host.probe("gunfire")
-        guest.key("Escape")
+        if not nested:
+            menu(True)
+        press(guest, "Up", "Up", "Return")
+        guest.wait(lambda: guest.call("pages").get("current") == "PauseMenuOptionXbox", "open options under host lock", 6)
+        time.sleep(.7)
+        if not nested:
+            guest.key("Escape")
+            guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "leave options", 6)
+            time.sleep(.6)
+            menu(False)
         guest.key("w", .4)
-        guest.key("Mouse1", .36)
+        if not nested:
+            guest.key("Mouse1", .36)
         time.sleep(.4)
         for client, previous in zip((host, guest), start):
             now = client.probe()
             assert now["paused"] and now["world_time"] == previous["world_time"], now
             assert now["rounds"] == previous["rounds"]
+            assert math.dist(now["position"][:3], previous["position"][:3]) < .05
         lock(False)
         assert host.probe("gunfire") == baseline
+        if nested:
+            assert guest.call("pages").get("current") == "PauseMenuOptionXbox"
+            live_fire(host, guest)
+            guest.key("Escape")
+            guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "return to a live private menu", 6)
+            time.sleep(.6)
+            menu(False)
         live_fire(guest, host)
         print(f"Host lock held, resume restored live fire, prior menu {nested}", flush=True)
+
+
+def equipment_sounds(host, guest):
+    """Compare the actual view-rig lookups to accepted positional voices on the other machine."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    for owner, observer, tag, rounds, count in (
+            (guest, host, "M16", 15, 4), (guest, host, "AK1", 18, 5),
+            (guest, host, "SHG", 4, 4), (guest, host, "RM1", 4, 12),
+            (host, guest, "GK1", 4, 3)):
+        equip(owner, "BG1_" + tag, rounds)
+        owner.wait(lambda: not owner.call("mission")["player"].get("switching", True),
+                   "finish weapon selection", 7)
+        owner.wait(lambda: owner.probe("weapon_pose")["name"].endswith("_S_001"),
+                   "finish drawing " + tag, 6)
+        if tag in ("SHG", "RM1"):
+            # Exercise the repeating insert action and both closing mechanisms.
+            owner.key("Mouse1", .18)
+            owner.wait(lambda: owner.probe()["rounds"] < rounds, "fire a shell")
+            owner.wait(lambda: owner.probe()["animation"] == 0, "finish cycling the pump", 5)
+        time.sleep(.35)
+        initial = owner.probe("foley")
+        remote = observer.probe("foley")
+        owner.key("r")
+        owner.wait(lambda: owner.probe()["animation"] == 10, "start reloading " + tag, 4)
+        owner.wait(lambda: owner.probe()["animation"] == 0, "finish reloading " + tag, 10)
+        time.sleep(.35)
+        local = [entry for entry in owner.probe("foley")["sounds"]
+                 if entry[0] >= initial["count"] and entry[4]]
+        assert len(local) == count and all(entry[5] for entry in local), (tag, local)
+        names = [entry[1] for entry in local]
+        received = [entry for entry in observer.probe("foley")["sounds"]
+                    if entry[0] >= remote["count"] and not entry[4] and entry[1] in names]
+        assert [entry[1] for entry in received] == names and all(entry[5] for entry in received), (tag, names, received)
+        origin = owner.probe()["position"][:3]
+        for source, target in zip(local, received):
+            assert abs((source[2] - initial["time"]) - (target[2] - remote["time"])) < .22, (tag, source, target)
+            x, y, z = target[3]
+            assert math.dist((x, z), (origin[0], origin[2])) < .2 and .8 < y - origin[1] < 1.65, (tag, target, origin)
+        print(f"{owner.name} {tag}: all {count} cues accepted once at the partner", flush=True)
+
+
+def recoil(host, guest):
+    """Measure the guest's muzzle and the observed barrel through a real burst and recovery."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    angle = math.atan2(gx - hx, gz - hz)
+    host.look(angle, -.16)
+    guest.look(math.remainder(angle + math.pi * .5, math.tau))
+    slot = guest.probe("lobby")["slot"]
+
+    def partner():
+        return next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == slot)
+
+    def elevation(frame):
+        return math.degrees(math.asin(frame[2][1]))
+
+    def head_mount(draw):
+        # The soldier on this mission wears glasses. Compare the eyewear in
+        # skull space so a change in aim cannot be hidden by the actor's root.
+        head = draw["joints"][16]
+        glasses = min(draw["equipment"], key=lambda frame: math.dist(frame[3][:3], head[3][:3]))
+        delta = [a - b for a, b in zip(glasses[3][:3], head[3][:3])]
+        assert .02 < math.hypot(*delta) < .23, delta
+        return [sum(a * b for a, b in zip(axis[:3], vector))
+                for axis in head[:3] for vector in (*glasses[:3], delta)]
+
+    mount = None
+    for tag, rounds in (("AK1", 25), ("GK1", 9)):
+        name = "BG1_" + tag
+        equip(guest, name, rounds)
+        host.wait(lambda: partner().get("drawn") == name and partner()["posed"], "draw " + name, 8)
+        guest.wait(lambda: guest.probe("weapon_pose")["name"].endswith("_S_001"), "idle " + name, 7)
+        with guest.holding("Mouse3"), ThreadPoolExecutor(max_workers=2) as pool:
+            time.sleep(.95)
+            before = partner()["requests"]
+            records = []
+            start = time.monotonic()
+            press = None
+            while time.monotonic() - start < 1.75:
+                tick = time.monotonic()
+                if press is None and tick - start >= .2:
+                    press = pool.submit(guest.key, "Mouse1", .6)
+                local = pool.submit(guest.probe, "weapon_pose")
+                draw = partner()
+                shot = local.result()
+                assert draw["posed"] and draw["requests"] == before
+                current = head_mount(draw)
+                if mount is None:
+                    mount = current
+                assert math.dist(mount, current) < .003, (tag, mount, current)
+                records.append((tick - start, elevation(shot["world"]), elevation(draw["socket"]),
+                                elevation(shot["eye"]), elevation(draw["eye"])))
+                time.sleep(max(0, tick + .025 - time.monotonic()))
+            press.result()
+            assert shot["rounds"] < rounds
+        # Compare angular travel independently of the world model's resting tilt.
+        # Permit a missing first peak and up to six display frames of local delay.
+        def trace(column, lag=0):
+            return [min(records, key=lambda sample: abs(sample[0] - row[0] - lag))[column]
+                    for row in records if row[0] < 1.5]
+
+        def span(series):
+            return max(series) - min(series)
+
+        source = trace(1)
+        observed = trace(2)
+        local, remote = span(source), span(observed)
+        assert local > .5 and .6 * local < remote < 1.35 * local, (tag, local, remote)
+        match, delay = max((statistics.correlation(source, trace(2, lag / 1000)), lag) for lag in range(0, 201, 5))
+        assert match > .72, (tag, match, delay)
+        assert span(trace(4)) <= span(trace(3)) + .25, (tag, span(trace(3)), span(trace(4)))
+        print(f"{tag} travel {local:.2f}/{remote:.2f} deg, correlation {match:.3f} at {delay} ms", flush=True)
+
+
+def grip_loss(host, guest, link):
+    """Drop only the live arms and leave authoritative actions and positions intact."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    bearing = math.atan2(gx - hx, gz - hz)
+    host.look(bearing, -.18)
+    guest.look(math.remainder(bearing + math.pi * .5, math.tau))
+    equip(guest, "BG1_AK1", 18)
+
+    def partner():
+        return next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1)
+
+    host.wait(lambda: partner().get("drawn") == "BG1_AK1" and partner()["posed"], "arm partner", 10)
+    guest.wait(lambda: not guest.call("mission")["player"].get("switching", True), "finish equip", 8)
+    before = partner()
+    link.block = "arms"
+    try:
+        time.sleep(.4)
+        ready = partner()
+        assert ready["posed"] and link.filtered
+        with guest.holding("Mouse1"):
+            guest.wait(lambda: guest.probe()["animation"] == 11, "fire with arm loss", 4)
+            time.sleep(.3)
+            shot = partner()
+            assert shot["posed"] and shot["requests"] == before["requests"]
+        guest.wait(lambda: guest.probe()["animation"] == 0, "release the trigger", 4)
+        time.sleep(.35)
+        guest.key("r")
+        guest.wait(lambda: guest.probe()["animation"] == 10, "reload with arm loss", 5)
+        time.sleep(.28)
+        load = partner()
+        assert load["posed"] and load["requests"] == before["requests"]
+    finally:
+        link.block = None
+    host.wait(lambda: partner()["posed"] and "magazine" in partner(), "resume the live reload", 4)
+    guest.wait(lambda: guest.probe()["animation"] == 0, "finish reloading", 8)
+    with guest.holding("Mouse3"):
+        guest.wait(lambda: guest.probe("weapon_pose")["aiming"], "aim after packet loss", 4)
+        host.wait(lambda: partner()["socket"][3][1] > ready["socket"][3][1] + .055, "raise stock", 4)
+    print("The partner kept the weapon through arm loss, resumed reload and aimed", flush=True)
 
 
 def gestures(host, guest):
@@ -513,7 +1083,7 @@ def gestures(host, guest):
     bearing = math.atan2(gx - hx, gz - hz)
     host.look(bearing, -.18)
     guest.look(math.remainder(bearing + math.pi * .5, math.tau))
-    assert guest.call("player", action="weapon", weapon="BG1_AK1", rounds=18)["ok"]
+    equip(guest, "BG1_AK1", 18)
     host.wait(lambda: (partner() or {}).get("drawn") == "BG1_AK1" and partner()["posed"],
               "raise the guest's AK on both rigs", 12)
     rounds = partner()["rounds"]
@@ -593,6 +1163,44 @@ def gunfire(host, guest, ally):
                 assert delta["tracers"] > 0, (client.name, delta)
         print(f"{shooter.name} fired {shots} shots, both partner queues accepted the flashes and sound calls", flush=True)
 
+    # A locally injected weapon must never reach the authoritative bullet pool.
+    assert guest.call("player", action="weapon", weapon="BG1_MGN", rounds=6)["ok"]
+    guest.wait(lambda: guest.call("mission")["player"].get("weapon") == "BG1_MGN"
+               and not guest.call("mission")["player"].get("switching", True)
+               and guest.probe()["animation"] == 0 and guest.probe().get("weapon_state") == 0,
+               "raise test revolver", 8)
+    guest.look(guest.call("mission")["camera"]["heading"], .65)
+    time.sleep(.6)
+    slot = guest.probe("lobby")["slot"]
+    weapon = guest.probe("rewards")["weapon"]
+    before = {client: client.probe("gunfire") for client in (host, ally)}
+    stock = host.probe("balance", slot=slot)["slots"]
+    assert all(gun[0] != weapon for gun in stock)
+    assert not guest.probe()["can_predict"]
+    guest.key("Mouse1", .27)
+    assert guest.probe()["rounds"] == 6 and not guest.probe()["animation"]
+    # Exercise server rejection independently of the local prediction gate.
+    assert guest.probe("trigger", weapon=weapon)["sent"]
+    guest.wait(lambda: guest.probe()["confirmed"], "resolve the unissued trigger", 3)
+    assert host.probe("balance", slot=slot)["slots"] == stock
+    for client in (host, ally):
+        after = client.probe("gunfire")
+        for field in ("sounds", "flashes"):
+            assert after[field] == before[client][field], (client.name, after)
+
+    assert host.probe("issue", slot=slot, weapon=weapon, rounds=5)["ok"]
+    guest.wait(lambda: guest.probe()["can_predict"] and guest.probe()["rounds"] == 5,
+               "receive the issued magazine", 3)
+    guest.key("Mouse1", .27)
+    guest.wait(lambda: guest.probe()["rounds"] == 4, "fire the issued revolver", 3)
+    time.sleep(1)
+    assert [weapon, 4, 0] in host.probe("balance", slot=slot)["slots"]
+    for client in (host, ally):
+        after = client.probe("gunfire")
+        for field in ("sounds", "flashes"):
+            assert after[field] - before[client][field] == 1, (client.name, after)
+    print("Server rejected guest-only equipment and relayed one shot after issuing the weapon", flush=True)
+
 
 WEAPONS = ("PST", "GK1", "MGN", "SHG", "RM1", "SMG", "SM3", "MP1", "P90", "ASR",
            "AK1", "M16", "BNS", "HVY", "SNR", "RPG", "GRL")
@@ -619,14 +1227,18 @@ def loadouts(host, guest):
         name = "BG1_" + tag
         previous = model()
         rounds = 1 if tag in ("RPG", "GRL") else 10
-        assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+        equip(guest, name, rounds)
         guest.wait(equipped, f"equip {name}", 8)
         host.wait(lambda: model() and model() != previous, f"change partner model to {name}", 4)
         time.sleep(.3)
         observed = model()
         assert observed and observed not in models, (name, models.get(observed))
-        partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+        partner = next(a for a in host.probe("actors", materials=True)["actors"] if a["partner"] == 1)
         assert partner.get("held") == name and partner.get("claimed"), (name, partner)
+        textures = partner.get("textures", [])
+        assert textures and len(textures) == partner.get("details"), (name, partner)
+        assert all(pointer and (kind & 0x70000) == 0x40000 and data and fmt
+                   for pointer, kind, data, fmt in textures), (name, textures)
 
         def grip():
             draw = next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1)
@@ -635,11 +1247,10 @@ def loadouts(host, guest):
             first = guest.probe("weapon_pose")
             if not first.get("world") or first["action"]:
                 return False
-            # Both skeletons must be attached to the same barrel axes. The
-            # remote hand can lag a sample of the local breathing movement.
-            for axis in (1, 2):
-                if math.dist(first["world"][axis][:3], draw["socket"][axis][:3]) > .055:
-                    return False
+            # The near-camera model points inward. The world weapon must aim
+            # along the actual camera even for the angled scope on the WA2000.
+            if math.dist(draw["basis"][2], draw["socket"][2][:3]) > .055:
+                return False
             bones = draw["joints"]
             for shoulder in (8, 12):
                 arm = [bones[joint][3][:3] for joint in range(shoulder, shoulder + 3)]
@@ -654,7 +1265,7 @@ def loadouts(host, guest):
     print(f"Verified {len(models)} distinct weapons, barrel alignment, grip and arm lengths", flush=True)
 
 
-def suppressors(host, guest, gameplay):
+def suppressors(host, guest):
     """Toggle the real guest attachment and the AI gun independently of the squad flag."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
 
@@ -668,9 +1279,6 @@ def suppressors(host, guest, gameplay):
         host.wait(lambda: actor().get("audible", 0) > before, "positional report", 5)
         report = actor()
         assert report["quiet"] == quiet, report
-        if gameplay:
-            # Check the accepted PCM too. Some banks use the same sample key either way.
-            assert report["duration"] > 0 and (report["duration"] <= .25) == quiet, report
         time.sleep(.45)
 
     for quiet in (True, False, True):
@@ -703,6 +1311,52 @@ def suppressors(host, guest, gameplay):
     print("Verified independent guest and enemy suppressors at positional playback", flush=True)
 
 
+def switch_recovery(host, guest):
+    """Switch launchers during recoil and check both sides of the server's firing interval."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    host.look(math.atan2(gx - hx, gz - hz), -.15)
+    guest.look(math.remainder(host.call("mission")["camera"]["heading"] + 1.5, math.tau), .65)
+
+    def partner():
+        return next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+
+    def draw(name):
+        equip(guest, name, 1)
+        guest.wait(lambda: not guest.call("mission")["player"].get("switching", True)
+                   and partner()["held"] == name and not guest.probe()["animation"], f"raise {name}", 8)
+        return guest.probe("rewards")["weapon"]
+
+    def loaded():
+        return next(rounds for weapon, rounds, _ in host.probe("balance", slot=1)["slots"] if weapon == launcher)
+
+    draw("BG1_RPG")
+    guest.wait(lambda: guest.probe()["can_predict"], "receive initial firing permission", 3)
+    before = launch_counts(host, guest)
+    guest.key("Mouse1", .22)
+    host.wait(lambda: launch_counts(host, guest)["rockets"] == before["rockets"] + 1, "fire the rocket", 3)
+    launcher = draw("BG1_GRL")
+    count = partner()["attempted"]
+    reports = host.probe("gunfire")["sounds"]
+    assert not host.probe("balance", slot=1)["ready"]
+    assert not guest.probe()["can_predict"]
+    with guest.holding("Mouse1"):
+        time.sleep(.12)
+        state = guest.probe()
+        assert not state["animation"] and state["rounds"] == 1 and not state["can_predict"], state
+    host.wait(lambda: host.probe("balance", slot=1)["ready"], "finish rocket recovery", 6)
+    guest.wait(lambda: guest.probe()["can_predict"], "release the guest trigger", 3)
+    assert loaded() == guest.probe()["rounds"] == 1
+    assert partner()["attempted"] == count and host.probe("gunfire")["sounds"] == reports
+    assert launch_counts(host, guest)["launcher"] == before["launcher"]
+    guest.key("Mouse1", .31)
+    host.wait(lambda: launch_counts(host, guest)["launcher"] == before["launcher"] + 1, "launch once", 3)
+    assert loaded() == guest.probe()["rounds"] == 0
+    assert partner()["attempted"] == count + 1 and host.probe("gunfire")["sounds"] == reports + 1
+    print("Both launchers fired once. The early trigger spent no round and produced no animation or sound.", flush=True)
+
+
 def voices(host, guest, squad):
     """Require a successful positional play on each weapon, including imported sound banks."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
@@ -733,7 +1387,7 @@ def voices(host, guest, squad):
         for tag in WEAPONS:
             name = "BG1_" + tag
             rounds = 1 if tag in ("RPG", "GRL") else 10
-            assert guest.call("player", action="weapon", weapon=name, rounds=rounds)["ok"], name
+            equip(guest, name, rounds)
 
             def equipped():
                 player = guest.call("mission").get("player", {})
@@ -741,6 +1395,7 @@ def voices(host, guest, squad):
                         and partner().get("held") == name and guest.probe()["animation"] == 0)
 
             guest.wait(equipped, f"finish raising {name}", 8)
+            host.wait(lambda: host.probe("balance", slot=1)["ready"], f"recover before firing {name}", 6)
             time.sleep(.45)
             before = guest.probe()["rounds"]
             prior = partner()

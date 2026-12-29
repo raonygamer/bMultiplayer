@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <foundry/HookGroup.hpp>
@@ -8,7 +10,7 @@
 namespace multiplayer::campaign
 {
     /// Private controllers for squad members. The title retains all sixteen mission brains.
-    class PartnerPool
+    class MULTIPLAYER_API PartnerPool
     {
     public:
         /// @param hooks Installed before the title constructs its character managers.
@@ -51,7 +53,7 @@ namespace multiplayer::campaign
         void Reset(black::CharacterPool& pool);
 
         static constexpr unsigned Native = std::tuple_size_v<decltype(black::AIManager::Brains)>; ///< Stock mission slots.
-        static constexpr unsigned Extra = Capacity - 1;                                           ///< Remote participants at full occupancy.
+        static constexpr unsigned Extra = PlayerLimit;                                            ///< Remote participants at full occupancy.
         static constexpr unsigned Total = Native + Extra;                                         ///< Living and behaviour entries.
         foundry::GPointer<black::CharacterCollider> colliders;                                    ///< One slot per private controller.
         foundry::GPointer<black::AIBrain> controllers;                                            ///< Title allocation, aligned and reused across missions.

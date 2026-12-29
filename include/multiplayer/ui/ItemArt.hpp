@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Inventory.hpp>
 
 namespace multiplayer::ui
 {
     /// Immutable icons made on first use from the current game's resident pickup meshes.
-    class ItemArt
+    class MULTIPLAYER_API ItemArt
     {
     public:
         /// @param item Carried item whose world mesh should be shown.

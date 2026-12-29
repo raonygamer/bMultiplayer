@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 namespace multiplayer::campaign
 {
     /// Geometry shared by script sweeps and a pending streaming boundary.
-    class Volume
+    class MULTIPLAYER_API Volume
     {
     public:
         /// @param inverse World-to-area transform, translation in the final row.
@@ -14,8 +16,12 @@ namespace multiplayer::campaign
 
         /// @param start Previous feet.
         /// @param end Current feet.
-        /// @return True when the segment could touch the area. BLACK does the exact sweep.
-        bool Near(const Vector& start, const Vector& end) const noexcept;
+        /// @param minimum Lower extents in the local frame.
+        /// @param height Current height of the actor.
+        /// @param pointOnly This area tests the final position even during a step.
+        /// @return True when this actor's centre intersects the local box.
+        /// @note USA 0x1C92E6 transforms each endpoint before lifting its local Y by half the height.
+        bool Crosses(const Vector& start, const Vector& end, const Vector& minimum, float height, bool pointOnly) const noexcept;
 
         /// @param start Previous feet.
         /// @param end Current feet.
@@ -31,6 +37,16 @@ namespace multiplayer::campaign
         /// @param end Latest feet.
         /// @return False for jumps, which are tested only at the destination.
         static bool Continuous(const Vector& start, const Vector& end) noexcept;
+
+        /// @param leader Current server-controlled player waiting at an observed boundary.
+        /// @param member Newly placed teammate in the same resident unit.
+        /// @return True within one of the native rally rings at that boundary.
+        static bool Together(const Player& leader, const Player& member) noexcept;
+
+        /// @param path Positions received since the last sweep.
+        /// @param next Sequence of the first position the walker has yet to consume.
+        /// @return True if the last swept position is still connected to the current one.
+        static bool Continues(const Path& path, std::uint64_t next) noexcept;
 
     private:
         /// @param point World position.

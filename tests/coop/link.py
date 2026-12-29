@@ -4,25 +4,30 @@ import heapq
 import math
 import random
 import select
-import socket
 import threading
 import time
+
+from party import room_sockets
+from stream import ARMS, CONTROLS, POPULATION, accept
 
 
 class Link:
     """A bounded, one-guest loopback link with jitter, loss, reordering and duplication."""
 
-    def __init__(self, port):
+    def __init__(self, port, *, protected=False):
         self.host = ("127.0.0.1", port)
+        self.protected = protected
         self.guest = None
-        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.socket.bind(("127.0.0.1", 0))
+        self.listener, self.socket = room_sockets(port)
         self.port = self.socket.getsockname()[1]
+        self.listener.listen(1)
         self.done = threading.Event()
         self.thread = threading.Thread(target=self.forward)
         self.error = None
         self.block = None
         self.impacts = set()
+        self.pickups = set()
+        self.grants = set()
         self.dropped = self.duplicates = self.filtered = 0
 
     def __enter__(self):
@@ -33,11 +38,18 @@ class Link:
         self.done.set()
         self.thread.join(2)
         self.socket.close()
+        self.listener.close()
         assert not self.thread.is_alive()
         if self.error:
             raise self.error
 
+    def tickets(self, action, kind):
+        """Guest item messages observed on the impaired connection, without retransmissions."""
+        return {ticket for op, item, ticket in self.pickups.copy() if (op, item) == (action, kind)}
+
     def forward(self):
+        """Interrupt datagrams independently while preserving reliable stream order."""
+        pipes = []
         try:
             rng = random.Random(1771)
             pending = []
@@ -45,49 +57,62 @@ class Link:
                 now = time.monotonic()
                 while pending and pending[0][0] <= now:
                     _, target, data = heapq.heappop(pending)
-                    # BKCO v19's kind is byte 6. Block a stream independently
-                    # of the session's state and membership traffic.
-                    if target == self.guest and data[6] == 6:
-                        # The world stream batches 46-byte records, except for launches.
-                        offset = 28
-                        for _ in range(data[24]):
-                            kind = data[offset + 8]
-                            if kind == 8:
-                                self.impacts.add(data[offset + 14:offset + 22])
-                            offset += 138 if kind == 3 else 46
-                    if self.block == "both":
-                        self.filtered += 1
-                        continue
-                    if target == self.guest and (self.block == "down" or (self.block == "world" and data[6] == 6)
-                                                 or (self.block == "npc" and data[6] == 7)
-                                                 or (self.block == "value" and data[6] == 128)):
-                        self.filtered += 1
-                        continue
-                    if target == self.host and self.block == "up":
+                    down = target == self.guest
+                    if self.block in ("both", "down" if down else "up") or (
+                            down and self.block == "npc" and data[8:16] == POPULATION) or (
+                            not down and self.block == "controls" and data[8:16] == CONTROLS) or (
+                            not down and self.block == "arms" and data[8:16] == ARMS):
                         self.filtered += 1
                         continue
                     self.socket.sendto(data, target)
-                wait = min(.025, pending[0][0] - now) if pending else .025
-                if not select.select([self.socket], [], [], wait)[0]:
+                wait = min(.01, pending[0][0] - now) if pending else .01
+                reads = [self.listener, self.socket] + [pipe.source for pipe in pipes if pipe.readable()]
+                writes = [pipe.target for pipe in pipes if pipe.writable(self.block)]
+                readable, writable, _ = select.select(reads, writes, [], wait)
+                if self.listener in readable:
+                    for pipe in pipes:
+                        pipe.source.close()
+                    pipes = accept(self.listener, self.host)
+                    pending.clear()
+                    self.guest = None
                     continue
-                data, address = self.socket.recvfrom(2048)
-                if address[0] != "127.0.0.1" or len(data) < 20 or data[:4] != b"BKCO":
+                try:
+                    for pipe in pipes:
+                        if pipe.source in readable:
+                            pipe.receive(self)
+                        if pipe.target in writable and pipe.writable(self.block):
+                            pipe.send()
+                except BlockingIOError:
+                    pass
+                except ConnectionError:
+                    for pipe in pipes:
+                        pipe.source.close()
+                    pipes.clear()
+                if self.socket not in readable:
+                    continue
+                data, address = self.socket.recvfrom(65535 if self.protected else 2048)
+                if address[0] != "127.0.0.1" or (not self.protected and len(data) < 18):
                     continue
                 if self.guest is None and address != self.host:
                     self.guest = address
                 if address not in (self.host, self.guest) or not self.guest:
                     continue
-                if rng.random() < .09 or len(pending) >= 512:
+                # DTLS records are opaque. Apply the same loss to the handshake as to play.
+                control = not self.protected and data[:8] == bytes(8)
+                if len(pending) >= 512 or (not control and rng.random() < .09):
                     self.dropped += 1
                     continue
                 target = self.host if address == self.guest else self.guest
                 now = time.monotonic()
                 heapq.heappush(pending, (now + rng.uniform(.012, .079), target, data))
-                if rng.random() < .07:
+                if not control and rng.random() < .07:
                     self.duplicates += 1
                     heapq.heappush(pending, (now + rng.uniform(.012, .1), target, data))
         except Exception as error:
             self.error = error
+        finally:
+            for pipe in pipes:
+                pipe.source.close()
 
 
 def body(client, slot):
@@ -177,9 +202,22 @@ def silence(host, guest, link):
     assert link.block == "npc" and link.filtered
     held("Admission without actor packets")
     pause()
+    guest.wait(lambda: guest.probe()["paused"], "stop the guest's AI tick before the first snapshot", 6)
+    guest.key("Escape")
+    guest.wait(lambda: guest.call("pages").get("current") == "PauseMenu", "open the guest menu", 6)
+    before = population(guest)
+    frozen = guest.probe()["world_time"]
     link.block = None
     guest.wait(match, "catch the first actor snapshot", 7)
+    added = population(guest).keys() - before.keys()
+    assert added, "expected the host's patrol to arrive while the guest was paused"
     held("Host pause")
+    assert guest.probe()["world_time"] == frozen
+    assert guest.call("pages").get("current") == "PauseMenu"
+    guest.key("Escape")
+    guest.wait(lambda: guest.call("pages").get("current") != "PauseMenu", "dismiss only the guest menu", 6)
+    assert guest.probe()["paused"]
+    print(f"Guest took control of {len(added)} new replicas while paused", flush=True)
     resume()
     for direction in ("npc", "down"):
         time.sleep(.8)
@@ -206,13 +244,32 @@ def reconnect(host, guest, link):
     for direction in ("down", "up"):
         saves = guest.lines().count("multiplayer: restored ")
         moves = guest.lines().count("multiplayer: regrouped ")
+        health = guest.probe()["health"]
         link.block = direction
-        receiver, slot = (guest, 0) if direction == "down" else (host, 1)
-        receiver.wait(lambda: not body(receiver, slot), "retire the stale body", 6)
+        receiver = guest if direction == "down" else host
         if direction == "down":
+            guest.wait(lambda: not body(guest, 0), "retire the stale host projection", 6)
             guest.probe("complete")
             time.sleep(.4)
             assert not guest.probe()["ending"], "a missing pose must not transfer mission authority"
+        else:
+            # Blocking a player's uplink must not remove that player from
+            # the world while the connection is still admitted.
+            host.wait(lambda: host.probe("locomotion", slot=1).get("age", 0) >= 2000,
+                      "expire stale controls", 6)
+            frozen = host.probe("locomotion", slot=1)
+            assert frozen["speed"] == 0 and frozen["placement"]
+            guest.key("w", .7)
+            after = host.probe("locomotion", slot=1)
+            assert after["placement"] == frozen["placement"] and after["speed"] == 0
+            assert math.dist(after["position"], frozen["position"]) < .1
+            bodies = [a for a in host.probe("actors")["actors"] if a["partner"] == 1]
+            assert len(bodies) == 1 and "assembly" in bodies[0] and not bodies[0]["kinematic"]
+            key = bodies[0]["key"]
+            assert host.probe("shock", target=key)["queued"] == 0, "friendly fire is disabled"
+            assert host.probe("shock", target=key, hostile=True)["queued"] == 125
+            health -= 100
+            guest.wait(lambda: guest.probe()["health"] == health, "take server blast damage while silent", 4)
         receiver.wait(lambda: receiver.probe()["members"] in (0, 1), "expire the silent peer", 18)
         link.block = None
         restored = time.monotonic()
@@ -224,6 +281,7 @@ def reconnect(host, guest, link):
         assert guest.lines().count("multiplayer: joining level ") == loads
         elapsed = time.monotonic() - restored
         time.sleep(1)
+        assert guest.probe()["health"] == health, "a reconnect changed the guest's health"
         burst(guest, host)
         print(f"Rejoined {elapsed:.2f}s after {direction} resumed with one body and exact shot counts", flush=True)
 
@@ -249,6 +307,8 @@ def reconnect(host, guest, link):
     dropped = link.filtered
     link.block = "world"
     host.probe("victory")
+    guest.wait(lambda: link.filtered > dropped, "hold the ordered victory report", 5)
+    link.block = None
     stats = host.probe("objectives")["counts"]
     assert stats[0] == 1
     guest.wait(lambda: guest.probe("objectives").get("counts") == stats, "restore the retained report", 9)

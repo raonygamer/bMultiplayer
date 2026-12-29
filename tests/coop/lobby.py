@@ -11,6 +11,8 @@ def press(client, *keys):
 
 def regroup(host, guest):
     """Check both player controllers after the real pause button requests a landing."""
+    from inventory import collect_kit
+
     def heading(client, partner):
         here = client.probe()["position"]
         there = partner.probe()["position"]
@@ -21,26 +23,46 @@ def regroup(host, guest):
         return abs(math.remainder(yaw - heading(client, partner), math.tau)) < .04
 
     guest.wait(lambda: facing(guest, host), "face the host after the first landing", 5)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     for client, other in ((guest, host), (host, guest)):
-        before = client.lines().count("multiplayer: regrouped ")
-        # Mod actions consume a key on press, even before their hold completes.
-        # H must still reach BLACK while a teammate is available for regroup.
-        assert client.call("player", action="health", fraction=.35)["ok"]
-        wounded = client.probe("health_pack")
+        collect_kit(host, client)
+        full = client.probe()["health"]
+        if client is guest:
+            slot = guest.probe("lobby")["slot"]
+            assert host.probe("hurt", slot=slot, amount=full * .65)["ok"]
+        else:
+            assert host.call("player", action="health", fraction=.35)["ok"]
+        client.wait(lambda: client.probe()["health"] < full, "receive the server wound", 4)
+        wounded = client.probe()
         assert wounded["health_packs"] > 0
+        before = client.lines().count("multiplayer: regrouped ")
+        local = client.probe("kit-effects")["calls"]
+        remote = other.probe("kit-effects")["calls"]
+        # H must still reach BLACK while a teammate is available for regroup.
         press(client, "h")
-        client.wait(lambda: client.probe()["health_packs"] == wounded["health_packs"] - 1,
+        remaining = wounded["health_packs"] - 1
+        client.wait(lambda: client.probe()["health_packs"] == remaining,
                     "spend one health pack with H while regroup is available", 4)
-        assert client.probe()["health"] > wounded["health"]
+        if client is guest:
+            host.wait(lambda: host.probe("balance", slot=slot)["packs"] == remaining,
+                      "charge the guest for treatment", 4)
+        expected = min(full, math.sqrt(wounded["health"] ** 2 + .5 * full ** 2))
+        client.wait(lambda: abs(client.probe()["health"] - expected) < .001,
+                    "apply the same carried kit as BLACK", 4)
+        assert client.probe("kit-effects")["calls"] == [local[0], *(value + 1 for value in local[1:4]), *local[4:]]
+        assert other.probe("kit-effects")["calls"] == remote
         assert client.lines().count("multiplayer: regrouped ") == before
         client.look(math.remainder(heading(client, other) + math.pi, math.tau))
         assert not facing(client, other)
         press(client, "Escape")
         client.wait(lambda: client.call("pages")["current"] == "PauseMenu", "open pause")
         time.sleep(.9)
-        press(client, "Down", "Down", "Return")
+        press(client, "Down", "Down")
+        start = time.monotonic()
+        press(client, "Return")
         client.wait(lambda: client.lines().count("multiplayer: regrouped ") > before,
                     "request regroup from the pause menu", 8)
+        assert time.monotonic() - start >= 1.0
         client.wait(lambda: not client.probe()["paused"] and facing(client, other),
                     "face the teammate after resuming", 5)
         before = client.lines().count("multiplayer: regrouped ")
@@ -89,21 +111,20 @@ def start_mission(host, guest):
     assert host.probe()["level"] == guest.probe()["level"]
 
 
-def host_room(host, port=None):
+def host_room(host, port):
     """Host a campaign using the native room editor."""
     open_lobby(host)
     press(host, "Return")
     time.sleep(1.6)
-    if port is not None:
-        press(host, "Return", *str(port), "Return")
-    press(host, "Down", "Return")
+    press(host, "Down", "Down", "Return", *str(port), "Return", "Up", "Up")
+    press(host, "Return")
     host.wait(lambda: host.probe()["members"] == 1, "create the room", 6)
-    assert host.probe("lobby")["port"] == (port or 45410)
+    assert host.probe("lobby")["port"] == port
 
 
 def create(party):
     host = party.add("Host", host=True, lobby=True)
-    host_room(host)
+    host_room(host, party.port)
     return host
 
 
@@ -112,7 +133,7 @@ def revision(party, other):
     host = create(party)
     guest = party.add("Guest", lobby=True, disc=other)
     open_lobby(guest)
-    press(guest, "Down", "Return")
+    browse(guest)
     offers = guest.wait(lambda: guest.probe("lobby")["offers"], "discover the other release", 7)
     assert len(offers) == 1 and offers[0]["different"], offers
     time.sleep(2)
@@ -123,6 +144,15 @@ def revision(party, other):
     host.close()
     guest.wait(lambda: guest.probe("lobby").get("admission") == "NO RESPONSE", "age out the reply", 9)
     print("Different release identified on LAN and direct join, seat free, stale response expired", flush=True)
+
+
+def browse(guest):
+    """Use the room's own discovery port without contacting an unrelated game."""
+    press(guest, "Down", "Down", "Return")
+    time.sleep(1.8)
+    press(guest, "Down", "Return", *str(guest.party.port), "Return", "Escape")
+    time.sleep(.5)
+    press(guest, "Down", "Return")
 
 
 def direct(guest, port=None):
@@ -148,12 +178,12 @@ def discover(party):
     host = create(party)
     guest = party.add("Guest", lobby=True)
     open_lobby(guest)
-    press(guest, "Down", "Return")
+    browse(guest)
     guest.wait(lambda: guest.probe("lobby")["offers"], "discover the room", 7)
     time.sleep(3.2)  # Exercise multiple LAN and loopback discovery rounds.
     offers = guest.probe("lobby")["offers"]
     assert len(offers) == 1 and not offers[0]["full"], offers
-    press(guest, "Down", "Down", "Return")
+    press(guest, "Return")
     guest.wait(lambda: guest.probe()["members"] == 3, "connect by discovery", 6)
     time.sleep(3.5)
     return host, guest
@@ -196,6 +226,70 @@ def idle(party):
                "restore the idle film after leaving MULTIPLAYER", 65)
     assert host.call("pages")["current"].lower().startswith("blacktitlemenu")
     print("Room stayed open and the title demo resumed only after leaving", flush=True)
+
+
+def protected_room(party, public):
+    """Create a loopback room through the menus and copy its server link or private invite."""
+    from clipboard import copied
+
+    host = party.add("Host", host=True, lobby=True)
+    open_lobby(host)
+    press(host, "Return", "Down", "Left" if public else "Right")
+    press(host, "Down", "Return", *str(party.port), "Return", "Down")
+    press(host, "Return", *"127", "period", "0", "period", "0", "period", "1", "Return")
+    press(host, "Down", "Return")
+    host.wait(lambda: host.probe()["members"] == 1, "open a protected room", 6)
+    press(host, "Down", "Down", "Return")
+    time.sleep(.35)
+    link = copied(host)
+    kind = "server" if public else "invite"
+    assert link.startswith(f"black://{kind}/127.0.0.1:{party.port}/")
+    key, marker, secret = link.rsplit("/", 1)[1].partition("#")
+    assert len(key) == 64 and bool(marker) == bool(secret) == (not public)
+    return host, link
+
+
+def link_entry(party, name):
+    """Open the paste action on an independent installation."""
+    guest = party.add(name, lobby=True)
+    open_lobby(guest)
+    press(guest, "Down", "Down", "Down")
+    return guest
+
+
+def invitations(party, public=False):
+    """Use the real menu, clipboard and two installations without a session file."""
+    from clipboard import paste
+
+    host, link = protected_room(party, public)
+    secret = link.partition("#")[2]
+    guest = link_entry(party, "Guest")
+    for bad in (link[:-1], "x" * 161):
+        paste(guest, bad)
+        assert not guest.probe()["members"] and host.probe()["members"] == 1
+    paste(guest, link)
+
+    def together():
+        return guest.probe()["members"] == host.probe()["members"] == 3
+
+    guest.wait(together, "join by clipboard", 8)
+    label = "a public server link" if public else "a private invite"
+    print(f"Copied {label}, rejected two invalid pastes and admitted the guest", flush=True)
+
+    press(host, "Down", "Return", "Return", "Down", "Down", "Return")
+    guest.wait(lambda: guest.probe("lobby").get("admission") == "BANNED BY HOST", "display a ban", 7)
+    bans = host.root / "mods/data/bmultiplayer/bans.txt"
+    assert host.probe()["members"] == 1 and len(bans.read_text().split("\t")[0]) == 64
+    press(host, "Return", "Return", "Down", "Return")
+    assert not bans.read_text()
+    press(guest, "Return")
+    paste(guest, link, ("Control_L", "v"))
+    guest.wait(together, "rejoin after the ban was lifted", 8)
+    for client in (host, guest):
+        assert link not in client.lines()
+        if secret:
+            assert secret not in client.lines()
+    print("Banned the guest, lifted the ban and rejoined with Ctrl+V", flush=True)
 
 
 def lobby(party):

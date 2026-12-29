@@ -17,7 +17,6 @@ namespace multiplayer::campaign
         switch (Type())
         {
         case Operation::Item:
-        case Operation::Crossing:
         case Operation::Impact:
             Data[9] = load;
             break;
@@ -27,7 +26,6 @@ namespace multiplayer::campaign
             break;
         case Operation::Prop:
         case Operation::Projectile:
-        case Operation::Melee:
             Data[9] = load;
             Data[21] = 1;
             break;
@@ -44,26 +42,33 @@ namespace multiplayer::campaign
 
     bool Event::Targets(std::uint8_t load) const noexcept
     {
-        // Original BKCO records do not always specify a recipient generation.
         switch (Type())
         {
         case Operation::Item:
-        case Operation::Crossing:
         case Operation::Impact:
             return Data[9] == load;
         case Operation::Objective:
-        case Operation::Flow: {
-            const auto target = protocol::Read<std::uint16_t>(Data, 18);
-            return target == 0xFFFF || target == load;
-        }
+        case Operation::Flow:
+            return protocol::Read<std::uint16_t>(Data, 18) == load;
         case Operation::Prop:
         case Operation::Projectile:
-        case Operation::Melee:
-            return !Data[21] || Data[9] == load;
+            return Data[21] == 1 && Data[9] == load;
         case Operation::Death:
-            return !(Data[20] & Stamped) || Data[18] == load;
+            return (Data[20] & Stamped) && Data[18] == load;
         }
         return false;
+    }
+
+    bool Event::Authorized(std::uint8_t source, std::uint8_t receiver) const noexcept
+    {
+        if (source >= Capacity || receiver >= Capacity || source == receiver || Actor() >= Capacity || (Actor() == receiver && Type() != Operation::Projectile))
+            return false;
+        if (source)
+            return false;
+        if (Type() == Operation::Projectile)
+            return true;
+        return !Actor() && (Type() == Operation::Death || Type() == Operation::Prop || Type() == Operation::Flow ||
+                            Type() == Operation::Objective || Type() == Operation::Impact || Type() == Operation::Item);
     }
 
     std::uint8_t Event::Actor() const noexcept

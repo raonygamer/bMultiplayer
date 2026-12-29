@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/campaign/ArmPose.hpp>
@@ -11,7 +13,8 @@
 #include <multiplayer/campaign/PlayerTrack.hpp>
 #include <multiplayer/campaign/RoomSettings.hpp>
 #include <multiplayer/campaign/SoldierMotion.hpp>
-#include <multiplayer/campaign/SpawnRate.hpp>
+#include <multiplayer/campaign/WaveSchedule.hpp>
+#include <multiplayer/campaign/WeaponFoley.hpp>
 #include <multiplayer/campaign/WeaponLibrary.hpp>
 #include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
@@ -42,36 +45,38 @@ namespace multiplayer::campaign
         }
     };
 
-    /// Fixed actor sample in BKCO v19 order.
-    struct Pose
+    /// Fixed actor sample in campaign wire order.
+    struct MULTIPLAYER_API Pose
     {
-        Identity Key;          ///< Spawn key, independent of the local brain index.
-        std::uint8_t Life;     ///< Native life state.
-        std::uint8_t Crouch;   ///< Lower stance.
-        std::uint8_t Fire;     ///< Trigger.
-        std::uint8_t Actions;  ///< Melee in bit zero and the primary magazine in bits one through seven.
-        Vector Feet;           ///< World coordinates.
-        black::Vector4 Angles; ///< Body, torso, aim and pitch angles in degrees.
-        Vector Movement;       ///< Locomotion direction.
-        float Rate;            ///< Animation speed.
-        float Health;          ///< Host hit points.
-        Vector Aim;            ///< Aim vector.
-        Reaction Hit;          ///< Hit animation sequence and parameters.
+        Identity Key;                  ///< Spawn key, independent of the local brain index.
+        std::uint8_t Life;             ///< Native life state.
+        std::uint8_t Crouch;           ///< Lower stance.
+        std::uint8_t Fire;             ///< Trigger.
+        std::uint8_t Actions;          ///< Melee in bit zero and the primary magazine in bits one through seven.
+        Vector Feet;                   ///< World coordinates.
+        black::Vector4 Angles;         ///< Body, torso, aim and pitch angles in degrees.
+        std::array<float, 2> Movement; ///< Horizontal direction. The native controller always sets Y to zero.
+        float Rate;                    ///< Animation speed.
+        float Health;                  ///< Host hit points.
+        Vector Aim;                    ///< Aim vector.
+        Reaction Hit;                  ///< Hit animation sequence and parameters.
 
         /// @return Whether this sample can be used by a native actor.
         bool IsValid() const noexcept;
     };
 
-    static_assert(offsetof(Pose, Hit) == 72 && sizeof(Pose) == protocol::NPCSize);
+    static_assert(offsetof(Pose, Hit) == 68 && sizeof(Pose) == protocol::NPCSize);
     static_assert(std::tuple_size_v<decltype(black::AIManager::Brains)> == protocol::NPCCount);
 
     /// Owns session partners and applies the host's character samples on the title thread.
-    class Actors
+    class MULTIPLAYER_API Actors
     {
     public:
         /// @param network Borrowed campaign service.
         /// @param settings Rules received before processing the title frame.
         Actors(API& network, const RoomSettings& settings);
+        /// Releases the shared position argument after the last update.
+        ~Actors();
 
         /// @return Whether partner attacks may injure the local player.
         bool FriendlyFire() const noexcept
@@ -88,6 +93,10 @@ namespace multiplayer::campaign
         /// @param body Character whose role is being checked.
         /// @return Whether the native enemy is independent of the connected squad.
         static bool IsEnemy(const black::Character& body) noexcept;
+        /// @param objects Both resident script tables.
+        /// @param key Actor or reinforcement identity.
+        /// @return The native spawn to use, or null while its unit is absent.
+        static foundry::GPointer<black::CharacterSpawn> FindSpawn(const black::MissionObjects& objects, Identity key);
         /// Registers controller, animation and targeting callbacks once at startup.
         /// @param hooks Runtime lifetime group.
         /// @param life Spectator target for drawing partners.
@@ -110,6 +119,16 @@ namespace multiplayer::campaign
         /// @param slot Member slot.
         /// @return A live partner or null during transitions.
         black::Character* Partner(std::uint8_t slot) const noexcept;
+        /// @param slot Teammate with a live model in this unit.
+        /// @param position World point just above the helmet. Unchanged if the skeleton is unavailable.
+        /// @return Whether the point came from the current soldier pose.
+        bool Helmet(std::uint8_t slot, Vector& position) const noexcept;
+        /// @param slot Teammate whose rendered camera is needed on the title thread.
+        /// @return Interpolated body and aim until the next update, or null before a living body exists.
+        const PlayerFrame* Presentation(std::uint8_t slot) const noexcept;
+        /// @param slot Guest seat active on the server.
+        /// @return Body after applying the latest server placement, null during a handoff.
+        const black::Character* Simulated(std::uint8_t slot) const noexcept;
         /// @param key Script identity.
         /// @return Current body for the supplied key or null.
         static black::Character* Find(Identity key) noexcept;
@@ -122,6 +141,10 @@ namespace multiplayer::campaign
             return suspended && lastUpdate - lastReceived >= 1000 && IsFollowing();
         }
 
+        /// @param slot Confirmed remote shooter.
+        /// @param id Zero-based weapon ID in the server's shot record.
+        void PartnerShot(std::uint8_t slot, std::uint8_t id) noexcept;
+
         /// @param body Actual shooter in the current world.
         /// @param time Simulation time of the discharge.
         /// @param interval Current fire mode's interval in seconds.
@@ -131,23 +154,51 @@ namespace multiplayer::campaign
         /// @return True for a partner or an AI whose damage belongs to the host.
         bool IsRemote(const black::Character& body) const noexcept;
 
-    private:
-        /// Chase a point by its script identity, never by a pointer across a unit change.
-        struct Wave
+        /// @return Authored actions shared by the animation and server equipment systems.
+        const WeaponLibrary& GetWeaponLibrary() const noexcept
         {
-            Identity Source = {};   ///< Mission-owned point.
-            float Ends = 0;         ///< Expiry in simulation seconds.
-            unsigned Remaining = 0; ///< Companions which have not yet found space.
-        };
+            return library;
+        }
 
+    private:
         /// @param hooks Permanent lifetime group.
         void InstallWaves(foundry::HookGroup& hooks);
+        /// @param hooks Permanent sensing and target scoring callbacks.
+        /// @return Whether the movement action handles a lost target.
+        bool InstallPerception(foundry::HookGroup& hooks);
+        /// @param body Candidate in the AI manager's squad.
+        /// @param world Current mission.
+        /// @param room Authoritative seats and server type.
+        /// @return Whether a player body can be targeted, leaving story characters to BLACK.
+        bool CanTarget(const black::Character& body, const black::World& world, const Room& room) const noexcept;
+        /// @param world Resident mission with the local character still in its target slot.
+        /// @param room Authoritative seats and server type.
+        void ForgetFallen(const black::World& world, const Room& room) const;
+        /// @param id Native target ID used by an observing enemy.
+        /// @param world Current mission.
+        /// @param room Authoritative seats and server type.
+        /// @return A live player in this room, excluding the dedicated streaming anchor.
+        const black::Character* TargetPlayer(std::int32_t id, const black::World& world, const Room& room) const noexcept;
+        /// @param brain Enemy that completed a native sight test.
+        /// @param seen Bit mask of candidate IDs that passed the full visibility check.
+        /// @param room Authoritative human membership.
+        void RememberPlayers(black::AIBrain& brain, std::uint32_t seen, const Room& room) const;
         /// @param world Resident mission.
         void Reinforce(black::World& world);
+        /// Choose a clear authored position for a scheduled extra.
+        /// @param world Resident mission.
+        /// @param pool Native actors that can occupy an entrance.
+        /// @param objects Script objects from the loaded units.
+        /// @param entry Reservation being filled.
+        /// @param point Original mission entrance.
+        /// @return The original or a cleared neighbouring entrance in this attack, or null to wait.
+        const black::CharacterSpawn* Entrance(const black::World& world, const black::CharacterPool& pool, const black::MissionObjects& objects, const WaveSchedule::Entry& entry, const black::CharacterSpawn& point);
+
         /// @param point Verified, resident enemy template.
         /// @param key Unique network identity for this extra actor.
+        /// @param placement Initial feet and heading, or null at the original entrance.
         /// @return Whether a new, independent enemy was created.
-        bool Recruit(const black::CharacterSpawn& point, Identity key);
+        bool Recruit(const black::CharacterSpawn& point, Identity key, const black::Vector4* placement);
         /// @param world Resident mission.
         /// @param pool Character allocator.
         /// @param point Source recovered from the current mission object lists.
@@ -155,8 +206,9 @@ namespace multiplayer::campaign
         static bool Resident(const black::World& world, const black::CharacterPool& pool, const black::CharacterSpawn& point);
         /// @param pool Active character table.
         /// @param incoming Body currently under construction, if any.
+        /// @param staleOnly Keep every living reinforcement still present on the host.
         /// @return Whether an extra relinquished a slot to the native campaign.
-        static bool YieldReinforcement(black::CharacterPool& pool, const black::Character* incoming = nullptr);
+        bool YieldReinforcement(black::CharacterPool& pool, const black::Character* incoming = nullptr, bool staleOnly = false);
 
         /// @param hooks Lifetime of the campaign hooks.
         /// @return False if the pool and enemy scan instructions do not match.
@@ -200,10 +252,6 @@ namespace multiplayer::campaign
         /// @param manager Loaded character controllers.
         /// @return Remaining behaviour slots, independent of the character pool.
         static unsigned FreeBehaviours(const black::AIManager& manager);
-        /// @param objects Both resident script tables.
-        /// @param key Name of the missing actor.
-        /// @return The native spawn to use, or null while its unit is absent.
-        static foundry::GPointer<black::CharacterSpawn> FindSpawn(const black::MissionObjects& objects, Identity key);
         /// @param world Current level.
         /// @param slot Member slot.
         /// @param player Last peer sample, null on timeout.
@@ -213,13 +261,16 @@ namespace multiplayer::campaign
         /// @return Whether this actor's controller was replaced.
         bool Drive(black::AIBrain& brain);
         bool directional = false; ///< Can drive the directional gait at an independent stride rate.
+        /// @return Whether the aligned scratch position is ready for a title call.
+        bool PrepareTarget();
         /// @param body Character to move.
         /// @param feet Authoritative position.
         /// @param yaw Heading in degrees for large displacements.
         /// @param weight Fraction of distance to advance. One for an already interpolated player.
         void Move(black::Character& body, Vector feet, float yaw, float weight);
         /// Stops queued motion and attacks while keeping the last authoritative poses.
-        void Suspend() noexcept;
+        /// @param reconciled The latest packet could have added actors while Think is stopped.
+        void Suspend(bool reconciled = false);
         /// Hands the guest's characters back to the local AI after a disconnect.
         void Restore();
         /// @param world Ready world with a fresh snapshot.
@@ -238,6 +289,9 @@ namespace multiplayer::campaign
         /// Per-player state independent of the addresses recycled by BLACK's pool.
         struct PartnerState
         {
+            float Diameter = 0;                       ///< Original collision width to restore before pool reuse.
+            std::uint32_t Participant = 0;            ///< Occupant owning this body.
+            std::uint32_t Placement = 0;              ///< Last applied spawn or server placement.
             foundry::GPointer<black::Character> Body; ///< Verified against Key before use.
             std::uint64_t Retry = 0;                  ///< Next spawn attempt.
             std::uint64_t NextModel = 0;              ///< Retry time if the stage model is still unavailable.
@@ -247,6 +301,7 @@ namespace multiplayer::campaign
             PlayerTrack Movement;                     ///< Time-aligned remote body and viewpoint.
             std::array<LegTrack, 2> Legs;             ///< Independent leg transitions between native gait samples.
             ArmTrack Arms;                            ///< First-person pose timeline.
+            CueTrack Cues;                            ///< Per-occupant equipment playhead.
             SupportPath Reach;                        ///< Last rendered path to and from the magazine.
             bool Sidearm = false;                     ///< Weapon model needs the two-handed pistol grip.
         };
@@ -263,22 +318,35 @@ namespace multiplayer::campaign
 
         static constexpr unsigned Joints = black::WeaponBones::SoldierJoints; ///< Skeleton shared by BLACK's humanoid models.
 
+        /// Rigid equipment follows the same palette as the submitted skin.
+        struct alignas(16) Accessory
+        {
+            black::WeaponFrame Frame;          ///< Local and world transforms for this socket.
+            black::CharacterAttachments Model; ///< Draw descriptor referencing the new frame.
+        };
+
         /// Model-space matrices retained for a queued character draw.
         /// @note The soldier skin's first joint maps to -1. The uploader at
         ///       0x16F474 reads it unconditionally, one matrix before Current.
         ///       Keep that unused entry addressable on both alternating frames.
         struct alignas(16) Palette
         {
-            black::MuzzleTransform Unused;                         ///< Entry -1 in the skin map.
-            std::array<black::MuzzleTransform, Joints> Transforms; ///< Entries 0 through 24.
-            WeaponParts::Attachment Split;                         ///< Temporary extensions for a moving magazine.
+            black::MuzzleTransform Unused;                                                               ///< Entry -1 in the skin map.
+            std::array<black::MuzzleTransform, Joints> Transforms;                                       ///< Entries 0 through 24.
+            WeaponParts::Attachment Split;                                                               ///< Temporary extensions for a moving magazine.
+            std::array<Accessory, std::tuple_size_v<decltype(black::Character::Accessories)>> Equipment; ///< Other attached models.
         };
+
+        /// @param body Soldier being submitted, with temporary attachment slots.
+        /// @param palette This draw's pose and storage for rigid equipment.
+        static void AttachModels(black::Character& body, Palette& palette) noexcept;
 
         static_assert(offsetof(Palette, Transforms) == sizeof(black::MuzzleTransform));
         std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per soldier on the title heap.
 
         std::array<foundry::GPointer<black::MuzzleTransform>, Capacity + protocol::NPCCount> prepared{}; ///< Matching skin buffer for the updated weapon socket.
         WeaponLibrary library;                                                                           ///< Native first-person actions from the mounted game.
+        WeaponFoley foley;                                                                               ///< Title-owned positional samples, shared by all partners.
         std::array<WeaponParts, 256> parts{};                                                            ///< Per-weapon stage geometry shared between soldiers.
         std::array<SoldierMotion, protocol::NPCCount> soldiers{};                                        ///< Same time base as the title weapon simulation.
         std::array<Joint, Capacity + protocol::NPCCount> magazines{};                                    ///< Animated magazine transforms at the current weapon sample.
@@ -340,25 +408,25 @@ namespace multiplayer::campaign
         /// @param pose Latest host instructions.
         void Act(black::AIBrain& brain, Control& control, const Pose& pose);
 
-        std::array<Wound, protocol::NPCCount> wounds = {};          ///< Last animation per host actor.
-        foundry::GPointer<black::AnimationRequest> reaction;        ///< Title scratch for a hit request.
-        std::array<Control, protocol::NPCCount> controls = {};      ///< Indexed by native brain slot.
-        std::uint8_t nextGeneration = 0;                            ///< Next character wave on the host.
-        std::array<Casualty, protocol::NPCCount> retired = {};      ///< Suppress resurrection by packets already in flight.
-        std::size_t nextRetired = 0;                                ///< Next death entry.
-        std::uint64_t lastUpdate = 0;                               ///< Monotonic time for deferring replacement bodies.
-        std::uint64_t nextSpawn = 0;                                ///< Deadline to retry missing spawn lookups.
-        static constexpr std::uint64_t InputLifetime = 250;         ///< Stop acting on old input after a quarter second.
-        std::uint32_t authority = 0;                                ///< Host incarnation owning the AI in this unit.
-        bool suspended = false;                                     ///< A host pause or a missing stream holds positions without running local AI.
-        PartnerPool reserve;                                        ///< Extra slots for players outside the mission AI roster.
-        bool spawning = false;                                      ///< A partner is checking native collision headroom.
-        SpawnRate spawnRate;                                        ///< Carry fractional count between successful points.
-        std::array<Wave, protocol::NPCCount> waves{};               ///< Fixed backlog bounded by the native population.
-        std::uint64_t nextWave = 0;                                 ///< Earliest retry in milliseconds.
-        std::uint8_t waveSerial = 0;                                ///< Separate successive cohorts using one origin.
-        bool pendingWaves = false;                                  ///< Avoid inspecting the queue on ordinary frames.
-        const RoomSettings& settings;                               ///< Host authority for combat and spawns.
+        std::array<Wound, protocol::NPCCount> wounds = {};     ///< Last animation per host actor.
+        foundry::GPointer<black::AnimationRequest> reaction;   ///< Title scratch for a hit request.
+        std::array<Control, protocol::NPCCount> controls = {}; ///< Indexed by native brain slot.
+        std::uint8_t nextGeneration = 0;                       ///< Next character wave on the host.
+        std::array<Casualty, protocol::NPCCount> retired = {}; ///< Suppress resurrection by packets already in flight.
+        std::size_t nextRetired = 0;                           ///< Next death entry.
+        std::uint64_t lastUpdate = 0;                          ///< Monotonic time for deferring replacement bodies.
+        std::uint64_t nextSpawn = 0;                           ///< Deadline to retry missing spawn lookups.
+        static constexpr std::uint64_t InputLifetime = 250;    ///< Stop acting on old input after a quarter second.
+        std::uint32_t authority = 0;                           ///< Host incarnation owning the AI in this unit.
+        bool suspended = false;                                ///< A host pause or a missing stream holds positions without running local AI.
+        PartnerPool reserve;                                   ///< Extra slots for players outside the mission AI roster.
+        bool spawning = false;                                 ///< A partner is checking native collision headroom.
+        WaveSchedule waves;                                    ///< Additional passes before the linked mission wave.
+        std::uint64_t nextWave = 0;                            ///< Earliest retry in milliseconds.
+        std::uint8_t waveSerial = 0;                           ///< Separate successive cohorts using one origin.
+        const RoomSettings& settings;                          ///< Host authority for combat and spawns.
+        struct Sightings;
+        Sightings* scan = nullptr;                                  ///< Current title-thread sight check, scoped to a single enemy.
         API& network;                                               ///< Title-thread session.
         std::array<foundry::GPointer<void>, Capacity> placements{}; ///< Title-owned placement blocks retained across missions.
         std::array<PartnerState, Capacity> partners{};              ///< Slot to living character mapping.
@@ -366,6 +434,7 @@ namespace multiplayer::campaign
         std::size_t count = 0;                                      ///< Populated entries.
         std::uint64_t lastReceived = 0;                             ///< Staleness deadline origin.
         std::uint8_t load = 0;                                      ///< Local mission incarnation.
+        foundry::GPointer<void> targetBlock;                        ///< Alignment backing for target.
         foundry::GPointer<black::Vector4> target;                   ///< Reused aligned title vector.
         bool active = false;                                        ///< Between world setup and teardown.
     };

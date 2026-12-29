@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Travel.hpp>
 
 #include <foundry/black/Collision.hpp>
@@ -10,39 +12,47 @@
 namespace multiplayer::campaign
 {
     /// Safe placement after late joins, checkpoints and revives.
-    class Rally
+    class MULTIPLAYER_API Rally
     {
     public:
         /// @param party Current session.
         /// @param movement Streaming state when the player changes side.
         Rally(API& party, Travel& movement);
 
-        /// @param local Latest player state.
-        /// @param world Ready mission.
-        /// @param now Monotonic milliseconds.
-        void Update(const Player& local, black::World& world, std::uint64_t now);
+        /// Release the collision argument block.
+        ~Rally();
+        /// @param local Current host sample for the active unit.
+        void Observe(const Player& local);
 
         /// @param world Ready mission.
         /// @param helper Player to rejoin in this unit.
-        /// @param now Monotonic milliseconds.
         /// @return True after placing the local character.
-        bool Place(black::World& world, const Player& helper, std::uint64_t now);
+        bool Place(black::World& world, const Player& helper);
 
         /// @param world Active collision scene.
         /// @param helper Partner whose position is the reference.
+        /// @param seat Seat being moved, excluded from occupancy tests.
         /// @return Safe feet and heading towards the helper in degrees, empty while the destination is blocked or streaming.
-        std::optional<black::Vector4> Landing(black::World& world, const Player& helper);
+        std::optional<black::Vector4> Landing(black::World& world, const Player& helper, std::uint8_t seat);
+
+        /// @param world Loaded collision scene.
+        /// @param seat Returning player, excluded from occupancy tests.
+        /// @param feet Last position resolved by the server.
+        /// @return The same landing adjusted to the floor, or no value if it is obstructed.
+        std::optional<Vector> Reenter(black::World& world, std::uint8_t seat, const Vector& feet);
 
         /// @param world Loaded world after restoring control.
         /// @param helper Teammate being joined.
         /// @param start Position returned by Landing during the same update.
-        /// @param now Monotonic milliseconds.
-        void Move(black::World& world, const Player& helper, const black::Vector4& start, std::uint64_t now);
+        void Move(black::World& world, const Player& helper, const black::Vector4& start);
 
         /// Forgets pending placement and the old level's trail.
         void Reset() noexcept;
 
     private:
+        /// @return Whether collision queries can use the reusable title argument block.
+        bool Prepare();
+
         /// Reused title arguments for the aligned collision and placement routines.
         struct Arguments
         {
@@ -59,21 +69,17 @@ namespace multiplayer::campaign
         /// @param world Active mission.
         /// @param reference Standing player.
         /// @param target Candidate feet, adjusted to the ground on success.
+        /// @param seat Seat being moved.
         /// @return True for an unoccupied position reachable from the player.
-        bool Clear(black::World& world, const Vector& reference, Vector& target);
+        bool Clear(black::World& world, const Vector& reference, Vector& target, std::uint8_t seat);
 
         Travel& travel;                         ///< Current boundary.
         API& network;                           ///< Borrowed party state.
+        foundry::GPointer<void> allocation;     ///< Collision scratch backing store.
         foundry::GPointer<Arguments> arguments; ///< One aligned block for the title lifetime.
         std::array<Vector, 12> trail = {};      ///< Recent walkable positions of the host.
-        Vector origin = {};                     ///< Last proposed landing. Never move the guest again after they walk away.
         std::size_t points = 0;                 ///< Next trail entry.
-        std::uint32_t owner = 0;                ///< Host incarnation.
-        std::uint64_t retry = 0;                ///< Rate limit for blocked landings.
-        std::uint8_t generation = 0;            ///< Last observed host mission load.
-        std::uint8_t unit = 0;                  ///< Unit occupied by the trail.
-        std::uint8_t attempts = 0;              ///< Stop searching once the guest has had time to move.
-        std::uint64_t settleUntil = 0;          ///< Recheck simultaneous placements while new poses arrive.
-        bool pending = false;                   ///< Awaiting local mission readiness.
+        std::uint8_t generation = 0;            ///< Host attempt.
+        std::uint8_t unit = 0;                  ///< Active unit.
     };
 }

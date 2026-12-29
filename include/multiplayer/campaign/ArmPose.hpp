@@ -1,17 +1,26 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
+#include <multiplayer/campaign/WeaponCue.hpp>
 #include <multiplayer/protocol/Packet.hpp>
+
+#include <array>
 
 /// Retargeting of first-person hands to a campaign soldier.
 namespace multiplayer::campaign
 {
     /// One rigid transform, expressed in the parent's axes.
-    struct Joint
+    struct MULTIPLAYER_API Joint
     {
         Vector Right{ 1, 0, 0 };   ///< Positive local X.
         Vector Up{ 0, 1, 0 };      ///< Positive local Y.
         Vector Forward{ 0, 0, 1 }; ///< Positive local Z.
         Vector Position{};         ///< Origin in metres.
+
+        /// @param value Local XYZW quaternion from a skeleton socket or animation key.
+        /// @return Whether the basis could be set. The origin is preserved.
+        bool Orient(const std::array<float, 4>& value) noexcept;
 
         /// @param local Direction expressed in these axes.
         /// @return Direction expressed in the parent.
@@ -25,10 +34,24 @@ namespace multiplayer::campaign
         /// @return Child in parent space.
         Joint Transform(const Joint& child) const noexcept;
 
+        /// @return Rotation removing the view model's resting tilt about its trigger wrist.
+        Joint Straighten() const noexcept;
+
         /// @param yaw Heading in degrees, positive toward world X.
         /// @param pitch Elevation in degrees.
         /// @return Upright view looking along the indicated axis.
         static Joint View(float yaw, float pitch) noexcept;
+
+        /// @param yaw Sampled heading in degrees.
+        /// @param pitch Sampled elevation in degrees.
+        /// @param eye Current server eye, independent of the client's prediction.
+        /// @return View for resolving a discrete action.
+        static ViewFrame Sight(float yaw, float pitch, const Vector& eye) noexcept;
+
+        /// Apply a server view adjustment without changing the accepted line of aim.
+        /// @param view Original sight frame, replaced only on success.
+        /// @return Whether the adjusted eye is nearby and the basis is still rigid.
+        bool Adjust(ViewFrame& view) const noexcept;
 
         /// @param from First orientation and position.
         /// @param to Second orientation and position.
@@ -47,10 +70,12 @@ namespace multiplayer::campaign
         float Raised = 0;        ///< Shoulder lift as the player takes aim.
         float Released = 0;      ///< Free hand released for a weapon action.
         Joint Magazine{};        ///< Detachable part relative to its latched pose.
+        ActionTime Clock{};      ///< Equipment sound time, interpolated with the pose.
+        Joint View{};            ///< World-space eye rotation sampled with the first-person rig.
     };
 
     /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
-    struct PackedBasis
+    struct MULTIPLAYER_API PackedBasis
     {
         using Axis = std::array<std::int16_t, 3>; ///< Signed fixed-point components.
         Axis Up{ 0, 32767, 0 };                   ///< Vertical axis.
@@ -78,7 +103,7 @@ namespace multiplayer::campaign
     };
 
     /// Unreliable arm sample. A late packet must never carry over to a different gun or spawn.
-    struct ArmSample
+    struct MULTIPLAYER_API ArmSample
     {
         std::uint8_t Level = 0;                     ///< Campaign level.
         std::uint8_t Unit = 0;                      ///< Streaming unit.
@@ -92,6 +117,8 @@ namespace multiplayer::campaign
         PackedJoint Gun;                            ///< Camera-relative weapon pose.
         PackedJoint Support;                        ///< Camera-relative support hand.
         PackedJoint Magazine;                       ///< Relative magazine motion, identity when seated.
+        ActionTime Clock{};                         ///< First-person clip and cursor, never a sample key.
+        PackedBasis View;                           ///< Rotation only. The simulation always supplies the position.
 
         /// @param player Local campaign snapshot.
         /// @param pose Live first-person joints.
@@ -108,7 +135,7 @@ namespace multiplayer::campaign
     static_assert(sizeof(ArmSample) == protocol::ArmsSize);
 
     /// Two consecutive first-person samples. Delivery and rendering have independent clocks.
-    class ArmTrack
+    class MULTIPLAYER_API ArmTrack
     {
     public:
         /// @param player Sender's latest campaign state.
@@ -119,8 +146,14 @@ namespace multiplayer::campaign
 
         /// @param now Local render time in milliseconds.
         /// @param pose Interpolated joints.
-        /// @return False when the original animation should take over.
+        /// @return False if the track has expired or has no samples.
         bool Read(std::uint64_t now, ArmPose& pose) const noexcept;
+
+        /// @param now Local render time in milliseconds.
+        /// @param facing Campaign view at the soldier's current playback time.
+        /// @param pose Display joints and matching view, bounded by the campaign view.
+        /// @return Whether a live pose is available for display.
+        bool Present(std::uint64_t now, const Joint& facing, ArmPose& pose) const noexcept;
 
     private:
         ArmPose previous;           ///< Source of the current blend.

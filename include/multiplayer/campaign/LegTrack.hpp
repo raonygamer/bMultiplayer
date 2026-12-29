@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/ArmPose.hpp>
 
 namespace multiplayer::campaign
 {
     /// Retains the planted foot while BLACK switches between directional gait clips.
-    class LegTrack
+    class MULTIPLAYER_API LegTrack
     {
     public:
         /// One leg in the soldier's model space, in skeletal order.

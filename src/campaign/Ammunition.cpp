@@ -46,23 +46,15 @@ namespace multiplayer::campaign
         }
     }
 
-    void Ammunition::SetDefaults(RuleMode player, RuleMode soldiers) noexcept
-    {
-        profile.store(player, std::memory_order_relaxed);
-        ai.store(soldiers, std::memory_order_relaxed);
-    }
-
     void Ammunition::SetOverride(std::optional<bool> rule) noexcept
     {
-        server.store(!rule ? RuleMode::Campaign : *rule ? RuleMode::On
-                                                        : RuleMode::Off,
-                     std::memory_order_relaxed);
+        const auto value = rule.value_or(false) ? RuleMode::On : RuleMode::Off;
+        server.store(rule ? value : RuleMode::Campaign, std::memory_order_relaxed);
     }
 
     RuleMode Ammunition::PlayerRule() const noexcept
     {
-        const auto forced = server.load(std::memory_order_relaxed);
-        return forced == RuleMode::Campaign ? profile.load(std::memory_order_relaxed) : forced;
+        return server.load(std::memory_order_relaxed);
     }
 
     bool Ammunition::Install(foundry::HookGroup& hooks)
@@ -74,7 +66,7 @@ namespace multiplayer::campaign
         {
             const GPointer<const black::WeaponInstance> weapon(cpu.GetRegister(Register::EBP));
             if (!weapon || !weapon->Owner || weapon->Owner->Type != black::Character::Player)
-                return Decide(cpu, reg, ai.load(std::memory_order_relaxed));
+                return;
             auto rule = PlayerRule();
             if (rule == RuleMode::On && (!weapon->Optics || !CanSupply(weapon->Owner->Carried, *weapon->Optics)))
                 rule = RuleMode::Off;

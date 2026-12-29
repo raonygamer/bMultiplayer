@@ -58,8 +58,8 @@ namespace multiplayer::ui
             const auto contents = campaign::Inventory::Read(world->Local);
             if (show)
                 page = &scenes.Push<InventoryScene>(art, contents);
-            else if (contents.Count && contents.Items[0].Equipped && contents.Items[0].Kind == campaign::ItemKind::Weapon)
-                return contents.Items[0];
+            else if (contents.Count && contents.Items[0].Held.Equipped && contents.Items[0].Held.Kind == campaign::ItemKind::Weapon)
+                return contents.Items[0].Held;
         }
         return {};
     }

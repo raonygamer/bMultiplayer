@@ -3,68 +3,30 @@
 #include <multiplayer/session/Session.hpp>
 
 #include <algorithm>
-#include <charconv>
-#include <random>
 
 namespace multiplayer::session
 {
     using namespace protocol;
-    using platform::Endpoint;
-
-    Session::Session(std::string_view image) :
-        identity(image)
-    {
-    }
-
-    Session::~Session()
-    {
-        Stop();
-    }
-
-    bool Session::Start(Role mode, std::string_view address, std::uint16_t port, std::string_view name)
-    {
-        if (room.Mode != Role::Offline || (mode != Role::Host && mode != Role::Guest && mode != Role::Discover) || identity.size() != 40 ||
-            name.empty() || name.size() >= nickname.size() || name.find('\0') != name.npos)
-            return false;
-        Endpoint target = {};
-        if (!target.Parse(address) || (mode == Role::Discover && !port) || (mode == Role::Guest && (!port || !target.IsUnicast())))
-            return false;
-        target.Port = port;
-        Endpoint local = mode == Role::Host ? target : Endpoint{};
-        incarnation = std::random_device{}() | 1u;
-        if (!socket.Open(local, mode == Role::Discover))
-            return false;
-        server = target;
-        nickname.fill(0);
-        std::copy(name.begin(), name.end(), nickname.begin());
-        room.Mode = mode;
-        room.Port = local.Port;
-        Reset();
-        return true;
-    }
 
     std::span<const Offer> Session::GetOffers() const noexcept
     {
         return { offers.data(), offerCount };
     }
 
-    void Session::RecordOffer(Endpoint from, std::uint32_t id, Bytes body) noexcept
+    void Session::RecordOffer(const net::Endpoint& from, const Listing& listing)
     {
-        if (from.Port != server.Port || body[104] > 1)
+        if (from.Address.size() > 15)
             return;
         Offer entry = {};
-        auto* cursor = entry.Address.data();
-        for (unsigned i = 0; i < 4; ++i)
-        {
-            if (i)
-                *cursor++ = '.';
-            cursor = std::to_chars(cursor, entry.Address.data() + 15, from.Address[i]).ptr;
-        }
+        const auto id = listing.Server;
+        std::ranges::copy(from.Address, entry.Address.begin());
         entry.Port = from.Port;
-        entry.Full = body[104] != 0;
-        entry.Different = std::memcmp(body.data(), identity.data(), 40) != 0;
-        for (unsigned i = 0; i < 63 && body[40 + i]; ++i)
-            entry.Name[i] = body[40 + i] >= 32 ? static_cast<char>(body[40 + i]) : ' ';
+        entry.Full = listing.Full;
+        entry.Different = listing.Image != installation.Image;
+        std::ranges::transform(listing.Title, entry.Name.begin(), [](char c)
+        {
+            return c < 32 ? ' ' : c;
+        });
         for (std::size_t i = 0; i < offerCount; ++i)
             if (sources[i].ID == id || offers[i].Address == entry.Address)
             {
@@ -85,6 +47,12 @@ namespace multiplayer::session
 
     void Session::Clear(std::uint8_t index) noexcept
     {
+        const auto record = peers[index].Record;
+        if (record.ID && history[record.Index].ID == record.ID)
+        {
+            history[record.Index].Present = false;
+            history[record.Index].Last = now;
+        }
         room.Members &= ~(1u << index);
         peers[index] = {};
         traffic[index].Reset();
@@ -94,37 +62,33 @@ namespace multiplayer::session
     {
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
-        if (room.Mode == Role::Guest && room.Local != Unassigned)
-        {
-            // A one-way timeout may leave our old receipts alive at the host.
-            incarnation += 2;
-        }
+        chat = {};
+        pending = {};
+        feedback.reset();
+        prediction = {};
+        controls = {};
+        attempt = feedbackSerial = 0;
+        receivedFeedback = sentName = false;
+        mismatch.clear();
+        attempted = retry = 0;
+        matched = false;
+        contextDirty = true;
+        if (room.Mode != Role::Host)
+            room.Dedicated = false;
         offerCount = 0;
         room.Local = Unassigned;
         room.Error = JoinError::None;
+        room.Control = {};
+        adminLoad = 0;
         if (room.Mode == Role::Host)
         {
             room.Local = 0;
-            room.Members = 1;
+            room.Members = room.Dedicated ? 0 : 1;
             peers[0].ID = incarnation;
         }
+        rosterPending = 0;
         values = {};
         nextControl = nextSend = rosterSerial = 0;
-    }
-
-    void Session::Stop() noexcept
-    {
-        if (room.Mode == Role::Offline)
-            return;
-        if (room.Local < Capacity)
-        {
-            for (std::uint8_t i = 0; i < Capacity; ++i)
-                if (i != room.Local && peers[i].ID && (!i || room.Mode == Role::Host))
-                    Transmit(i, Kind::Bye, 0);
-        }
-        socket.Close();
-        room = {};
-        Reset();
     }
 
     Room Session::GetRoom() const noexcept
@@ -142,9 +106,14 @@ namespace multiplayer::session
         return slot < Capacity ? peers[slot].ID : 0;
     }
 
-    const Player* Session::GetPlayer(std::uint8_t slot) const noexcept
+    Member Session::GetMember(std::uint8_t slot) const noexcept
     {
-        if (slot >= Capacity || !peers[slot].Sample || now - peers[slot].Sampled > Stale)
+        return room.Mode == Role::Host && slot < Capacity ? peers[slot].Record : Member{};
+    }
+
+    const Player* Session::GetSample(std::uint8_t slot) const noexcept
+    {
+        if (slot >= Capacity || !peers[slot].Sample || (room.Mode != Role::Host && now - peers[slot].Sampled > Stale))
             return nullptr;
         return &peers[slot].Pose;
     }
@@ -159,28 +128,18 @@ namespace multiplayer::session
         if (!channel)
             return nullptr;
         if (channel == AreaSequence::Channel(0) || channel == AreaSequence::Channel(1))
-            return &values[ModChannels + (channel & 1)];
+            return &values[(channel & 1)];
         if (channel == FlowChannel)
-            return &values[ModChannels + 2];
-        if (channel == CrossingChannel)
-            return &values[ModChannels + 3];
+            return &values[2];
         if (channel == GrenadeChannel)
-            return &values[ModChannels + 4];
+            return &values[3];
         if (channel == LoadoutChannel)
-            return &values[ModChannels + 5];
+            return &values[4];
         if (channel == PauseChannel)
-            return &values[ModChannels + 6];
+            return &values[5];
         if (channel == ServerRules::Channel)
-            return &values[ModChannels + 7];
-        Value* empty = nullptr;
-        for (auto& value : std::span(values).first(ModChannels))
-        {
-            if (value.ID == channel)
-                return &value;
-            if (!empty && !value.ID)
-                empty = &value;
-        }
-        return empty;
+            return &values[6];
+        return nullptr;
     }
 
     bool Session::Publish(std::uint32_t channel, Bytes data) noexcept
@@ -195,14 +154,14 @@ namespace multiplayer::session
         value->ID = channel;
         value->Size = data.size();
         std::copy(data.begin(), data.end(), value->Data.begin());
-        nextControl = 0;
+        value->Pending = room.Guests();
         return true;
     }
 
     Bytes Session::GetValue(std::uint32_t channel) const noexcept
     {
         for (const auto& value : values)
-            if (value.ID == channel && (room.Mode == Role::Host || now - value.Updated <= Stale))
+            if (value.ID == channel && (room.Mode == Role::Host || now - peers[0].Heard <= Stale))
                 return Bytes(value.Data).first(value.Size);
         return {};
     }
@@ -210,6 +169,8 @@ namespace multiplayer::session
     bool Session::Send(std::uint8_t slot, Stream stream, Bytes data)
     {
         if (slot >= Capacity || slot == room.Local || !peers[slot].ID)
+            return false;
+        if (room.Mode == Role::Guest && (slot || stream != Stream::Arms))
             return false;
         if (stream == Stream::Mission || stream == Stream::NPC)
         {
@@ -228,29 +189,25 @@ namespace multiplayer::session
         return traffic[slot].Receive(stream, output, now);
     }
 
-    void Session::Transmit(std::uint8_t index, Kind type, std::size_t size, Endpoint endpoint) noexcept
-    {
-        const auto route = static_cast<std::uint8_t>((index << 4) | room.Local);
-        const Header header = { Magic, Version, type, route, incarnation, ++sequence, static_cast<std::uint32_t>(now) };
-        Write(outgoing, 0, header);
-        if (!endpoint.Port)
-            endpoint = room.Mode == Role::Host ? peers[index].Address : server;
-        socket.Send(endpoint, Bytes(outgoing).first(HeaderSize + size));
-    }
-
     void Session::Control(const Header& header, Bytes body)
     {
         if (header.Type == Kind::Roster)
         {
-            if ((rosterSerial && !IsNewer(header.Sequence, rosterSerial)) || !(body[32] & (1 << room.Local)) ||
+            if ((rosterSerial && !IsNewer(header.Sequence, rosterSerial)) || room.Local >= room.RouteLimit() ||
                 Read<std::uint32_t>(body, room.Local * 4) != incarnation || Read<std::uint32_t>(body, 0) != peers[0].ID)
                 return;
-            rosterSerial = header.Sequence;
+            // The server identity is always present. Dedicated status determines whether it plays.
+            const auto ids = Read<std::array<std::uint32_t, Capacity>>(body, 0);
             for (std::uint8_t i = 1; i < Capacity; ++i)
+                if (ids[i] && (i >= room.RouteLimit() || std::find(ids.begin(), ids.begin() + i, ids[i]) != ids.begin() + i))
+                    return;
+            rosterSerial = header.Sequence;
+            for (std::uint8_t i = 1; i < room.RouteLimit(); ++i)
             {
-                const auto id = body[32] & (1 << i) ? Read<std::uint32_t>(body, 4 * i) : 0;
+                const auto id = ids[i];
                 if (id == peers[i].ID)
                     continue;
+                contextDirty = true;
                 Clear(i);
                 if (id)
                 {
@@ -269,7 +226,6 @@ namespace multiplayer::session
             return;
         value->ID = channel;
         value->Serial = header.Sequence;
-        value->Updated = now;
         value->Size = body.size() - 8;
         std::copy(body.begin() + 8, body.end(), value->Data.begin());
     }

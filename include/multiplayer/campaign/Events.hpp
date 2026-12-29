@@ -1,25 +1,15 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/protocol/Packet.hpp>
 
 namespace multiplayer::campaign
 {
-    /// Reliable BKCO world operations.
-    enum class Operation : std::uint8_t
-    {
-        Death = 1,  ///< Host-confirmed death.
-        Prop,       ///< Destroyed scenery.
-        Projectile, ///< Launched grenade or rocket.
-        Melee,      ///< Strike against an enemy or another player.
-        Flow,       ///< Mission outcome.
-        Objective,  ///< Secondary objective collected.
-        Crossing,   ///< Guest step through a shared one-shot area.
-        Impact,     ///< Host decision for one launch. Only sent to peers advertising ImpactReports.
-        Item,       ///< Host-arbitrated pickup and drop requests.
-    };
+    using protocol::Operation;
 
     /// A record after transport sequence removal. The first four bytes are reserved for the in-band receipt.
-    struct Event
+    struct MULTIPLAYER_API Event
     {
         static constexpr std::uint8_t Hit = 1;     ///< Death includes the killing hit and its sound class.
         static constexpr std::uint8_t Credit = 2;  ///< The recipient owns this kill.
@@ -41,6 +31,11 @@ namespace multiplayer::campaign
         /// @return Whether the operation is still valid for this attempt.
         bool Targets(std::uint8_t load) const noexcept;
 
+        /// @param source Transport-assigned sender slot, zero for the server.
+        /// @param receiver Local route.
+        /// @return Whether this route can originate the operation and claim its actor.
+        bool Authorized(std::uint8_t source, std::uint8_t receiver) const noexcept;
+
         /// @param generation Occupant of the target spawn at the time of a death or strike.
         void SetGeneration(std::uint8_t generation) noexcept
         {
@@ -61,15 +56,11 @@ namespace multiplayer::campaign
     };
 
     /// Routes guest requests through slot zero and tags them with each recipient's current mission.
-    class Events
+    class MULTIPLAYER_API Events
     {
     public:
         /// @param service Session used by the campaign.
         explicit Events(API& service);
-
-        /// Retain the last confirmed host load while samples are missing.
-        /// @param local Latest mission sample after baseline preparation.
-        void Prepare(const Player& local);
 
         /// @param event Completed payload.
         /// @param relay Keeps the original actor on an accepted guest request.
@@ -87,11 +78,6 @@ namespace multiplayer::campaign
         bool Take(std::uint8_t source, const Player& local, Event& event);
 
     private:
-        API& network;                  ///< Room and peer queues.
-        std::uint32_t participant = 0; ///< Session advertising shared area support.
-        std::uint8_t load = 0;         ///< Local generation paired with the host's.
-        std::uint8_t hostLoad = 0;     ///< Host generation for durable guest actions.
-        bool attached = false;         ///< Both loads were active in the same level.
-        bool crossings = false;        ///< Host understands crossing records.
+        API& network; ///< Room and peer queues.
     };
 }

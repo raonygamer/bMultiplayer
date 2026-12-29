@@ -1,10 +1,12 @@
 #include <multiplayer/campaign/SoldierMotion.hpp>
 #include <multiplayer/campaign/WeaponClips.hpp>
+#include <multiplayer/campaign/WeaponHold.hpp>
+#include <runner/tests/Suite.hpp>
 
 #include <foundry/black/FirstPersonFile.hpp>
 #include <foundry/black/ResourceKey.hpp>
 
-#include "../src/campaign/JointTrack.hpp"
+#include <multiplayer/campaign/JointTrack.hpp>
 
 #include <cmath>
 #include <cstdio>
@@ -24,7 +26,7 @@ namespace
         if (!condition)
         {
             std::fprintf(stderr, "weapon clip check failed at line %d\n", line);
-            std::exit(1);
+            throw runner::tests::Failure{};
         }
     }
 
@@ -226,6 +228,106 @@ namespace
         REQUIRE(!pose.Action && phase == 12.f);
     }
 
+    /// Parse only bounded weapon sound triggers, then handle pauses, shell wraps and dropped packets.
+    void EquipmentSounds()
+    {
+        using namespace black;
+        Bytes bank(0xC0);
+        AnimationTrigger insert{ 19.f, 64, 0, 96 };
+        AnimationArgument argument{};
+        argument.Format = 2;
+        argument.Text = 128;
+        Put(bank, 16, insert);
+        Put(bank, 64, "animtrigger:gunaudio");
+        Put(bank, 96, argument);
+        Put(bank, 128, "Shell");
+        WeaponSounds sounds;
+        sounds.Read(bank, 502, 16, 1, 36.f, .65f);
+        REQUIRE(sounds.Events.size() == 1 && sounds.Events[0].Time.Tick == 49);
+        REQUIRE(sounds.Events[0].Key == *ResourceKey::Encode("Shell") && !sounds.Events[0].Shared);
+        sounds.Read(bank, 502, 16, 500, 36.f, 1.f);
+        sounds.Read(bank, 502, 16, 1, 17.f, 1.f);
+        insert.Arguments = 0xFFFFFFFC;
+        Put(bank, 16, insert);
+        sounds.Read(bank, 502, 16, 1, 36.f, 1.f);
+        REQUIRE(sounds.Events.size() == 1);
+        REQUIRE(ActionTime::At("FP_SG_S_502", 11.f).Tick == 44);
+        REQUIRE(!ActionTime::At("FP_SG_S_5xx", 1.f).Clip);
+        REQUIRE(!ActionTime::At("FP_SG_S_502", -1.f).Clip);
+        REQUIRE(!ActionTime::At("FP_SG_S_502", 600.f).Clip);
+        CueTrack track;
+        REQUIRE(track.Advance(sounds.Events, { 502, 44 }, 100).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 58 }, 128).size() == 1);
+        REQUIRE(track.Advance(sounds.Events, { 502, 58 }, 144).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 8 }, 205).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 49 }, 330).size() == 1);
+        REQUIRE(track.Advance(sounds.Events, {}, 388).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 120 }, 701).empty());
+        REQUIRE(track.Advance(sounds.Events, { 502, 0xFFFF }, 710).empty());
+        REQUIRE(track.Advance(sounds.Events, { 101, 53 }, 781).empty());
+        unsigned played = 0;
+        for (unsigned i = 0; i < 100; ++i)
+        {
+            track.Advance(sounds.Events, {}, 1000);
+            played += static_cast<unsigned>(track.Advance(sounds.Events, { 502, 55 }, 1000).size());
+        }
+        REQUIRE(played == 4);
+
+        // A burst on INSANE crosses two pin triggers per shot. Each actual
+        // discharge covers its own animation without starving the next reload.
+        constexpr WeaponCue cycle[] = { { { 100, 4 }, 1, false }, { { 100, 12 }, 2, false }, { { 101, 4 }, 3, false } };
+        CueTrack burst;
+        for (unsigned i = 0; i < 20; ++i)
+        {
+            const auto now = 1000 + 60 * i;
+            burst.Discharge(now);
+            REQUIRE(burst.Advance(cycle, { 100, 4 }, now).size() == 1);
+            REQUIRE(burst.Advance(cycle, { 100, 12 }, now + 30).size() == 1);
+        }
+        REQUIRE(burst.Advance(cycle, { 101, 6 }, 2200).size() == 1);
+        track.Discharge(1000);
+        REQUIRE(track.Advance(cycle, { 101, 6 }, 1000).empty());
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1000).size() == 2);
+        track.Advance(cycle, {}, 1000);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1000).empty());
+        track.Discharge(1000);
+        track.Advance(cycle, {}, 1201);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1201).size() == 2);
+        track.Advance(cycle, {}, 1201);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1201).size() == 1);
+    }
+
+    /// The view weapon's skew and depth must not move the world stock or support palm.
+    void Contacts()
+    {
+        ClipPose rest;
+        rest.Gun = Joint::View(47, -19);
+        rest.Gun.Position = { -.185f, -.169f, .196f };
+        const auto aligned = rest.Gun.Straighten().Transform(rest.Gun);
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            REQUIRE(std::abs(aligned.Position[i] - rest.Gun.Position[i]) < .0001f);
+            REQUIRE(std::abs(aligned.Forward[i] - Joint{}.Forward[i]) < .0001f);
+        }
+        ArmPose pose{ aligned, rest.Gun.Straighten().Transform(rest.Support), true };
+        pose.Raised = 1.f;
+        for (auto key : { "BG1_GK1", "BG1_M16", "BG1_AK1", "BG1_MP1", "BG1_P90", "BG1_SNR", "BG1_RM1", "BG1_SHG" })
+        {
+            const auto hold = WeaponHold::For(*black::ResourceKey::Encode(key));
+            auto trigger = hold.Place(pose, rest);
+            const auto palm = hold.Grip(trigger, pose, rest);
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                REQUIRE(std::abs(trigger.Position[i] - hold.Sight[i] - WeaponHold::Trigger[i]) < .0001f);
+                REQUIRE(std::abs(palm.Position[i] - hold.Sight[i] - hold.Wrist[i]) < .0001f);
+            }
+        }
+        const auto pump = WeaponHold::For(*black::ResourceKey::Encode("BG1_RM1"));
+        pose.Gun = {};
+        pose.Support.Position[2] = -.09f;
+        REQUIRE(std::abs(pump.Grip({}, pose, {}).Position[2] - pump.Wrist[2] + WeaponHold::Trigger[2] + .09f) < .0001f);
+    }
+
     /// Malformed input must not leak a partial rig into the renderer.
     void Bundles()
     {
@@ -249,9 +351,14 @@ namespace
     }
 }
 
-int main()
+static int Run()
 {
     Channels();
     Bundles();
     Playback();
+    Contacts();
+    EquipmentSounds();
+    return 0;
 }
+
+static const runner::tests::Suite Test(BRUNNER_TEST_NAME, Run);

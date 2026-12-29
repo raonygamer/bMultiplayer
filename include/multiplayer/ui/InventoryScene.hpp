@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/ui/ItemArt.hpp>
 
 #include <foundry/ui/scene/Scene.hpp>
@@ -9,7 +11,7 @@
 namespace multiplayer::ui
 {
     /// Controller, keyboard and mouse view of the local player's carried items.
-    class InventoryScene final : public foundry::ui::scene::Scene
+    class MULTIPLAYER_API InventoryScene final : public foundry::ui::scene::Scene
     {
     public:
         /// @param cache Immutable item renders, shared between visits.
@@ -31,12 +33,14 @@ namespace multiplayer::ui
         /// Components of one item slot.
         struct Card
         {
-            NodeID Box;    ///< Pointer hit area.
-            NodeID Stripe; ///< Selection bar.
-            NodeID Name;   ///< Item name.
-            NodeID Count;  ///< Rounds or units.
-            NodeID Art;    ///< Shaded world model.
-            NodeID State;  ///< Slot assignment.
+            NodeID Box;      ///< Pointer hit area.
+            NodeID Stripe;   ///< Selection bar.
+            NodeID Magazine; ///< Quantity bar for the live capacity.
+            NodeID Level;    ///< Loaded portion of the magazine.
+            NodeID Name;     ///< Item name.
+            NodeID Count;    ///< Rounds or units.
+            NodeID Art;      ///< Shaded world model.
+            NodeID State;    ///< Slot assignment.
         };
 
         /// @param time Frame elapsed since the last input.
@@ -51,6 +55,7 @@ namespace multiplayer::ui
         std::array<NodeID, 2> prompts = {};           ///< Back and Drop.
         NodeID page;                                  ///< Current entry and total.
         std::string_view status;                      ///< Current transfer result.
+        float focusTime = 0;                          ///< Seconds into the selected model's short raise.
         NodeID detail;                                ///< Description of the selected stack.
         std::size_t first = 0;                        ///< First visible item.
         std::size_t selected = 0;                     ///< Focus in contents.

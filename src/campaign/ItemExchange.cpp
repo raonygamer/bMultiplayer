@@ -3,7 +3,6 @@
 #include <foundry/black/Weapon.hpp>
 
 #include <algorithm>
-#include <cmath>
 
 namespace multiplayer::campaign
 {
@@ -11,107 +10,51 @@ namespace multiplayer::campaign
     using black::World;
     using foundry::GPointer;
 
-    namespace
-    {
-        /// @param actor Latest position accepted by the host.
-        /// @param item Position of the pickup in the host's world.
-        /// @return Whether the actor is in reach, allowing for one-way latency.
-        bool Nearby(const Player& actor, const black::Pickup& item)
-        {
-            const auto x = actor.Feet[0] - item.Position[0];
-            const auto y = actor.Feet[1] - item.Position[1];
-            const auto z = actor.Feet[2] - item.Position[2];
-            return x * x + z * z < 9.f && std::abs(y) < 2.5f;
-        }
-    }
+    using protocol::ItemAction;
+    using protocol::ItemInput;
 
     void WorldItems::Send(std::uint8_t slot, const Transfer& message)
     {
         auto& pending = peers[slot].Outbox;
         if (pending.empty() && events.SendTo(slot, message.Encode()))
             return;
-        if (message.Action == Exchange::Move)
-        {
-            // Keep one unsent pose per item. A slow peer must still receive
-            // ownership changes and the final resting position.
-            const auto prior = std::find_if(pending.rbegin(), pending.rend(), [&](const Transfer& queued)
-            {
-                return queued.Action == Exchange::Move && queued.Item.Key == message.Item.Key;
-            });
-            if (prior != pending.rend())
-            {
-                *prior = message;
-                return;
-            }
-        }
-        // One full mission history plus all 64 world slots and pending decisions.
-        if (pending.size() < 2304)
+        if (message.Coalesce(pending))
+            return;
+        // Mission history, two pools of placements and poses, and pending decisions.
+        if (pending.size() < 2048 + ground.size() * 4 + 64)
             pending.push_back(message);
     }
 
     void WorldItems::Publish(Exchange action, const Parcel& item)
     {
+        auto* share = action == Exchange::Move ? Shares(item) : nullptr;
+        if (share)
+            share->Move(item);
         for (std::uint8_t i = 1; i < Capacity; ++i)
-            if (peers[i].Ready && peers[i].Identity && peers[i].Identity == network.GetParticipant(i))
+            if (peers[i].Ready && peers[i].Identity && peers[i].Identity == network.GetParticipant(i) &&
+                (!share || share->Portion(network.GetMember(i))))
                 Send(i, { action, 0, item });
     }
 
-    void WorldItems::Cancel(std::uint8_t slot)
+    void WorldItems::Begin(Exchange action, const Parcel& item)
     {
-        auto& peer = peers[slot];
-        if (peer.Held && peer.Held->Action == Exchange::Offer && Enabled())
-            Remove(peer.Held->Item);
-        peer.Held.reset();
-    }
-
-    void WorldItems::Request(std::uint8_t source, Transfer offer)
-    {
-        auto& peer = peers[source];
-        const auto* actor = network.GetPlayer(source);
-        if (!actor || !peer.Ready || !protocol::IsNewer(offer.Ticket, peer.Last))
-            return;
-        peer.Last = offer.Ticket;
-        const auto reject = [&]
+        if (!++sequence)
+            ++sequence;
+        auto verb = item.Dropped ? ItemAction::Recover : ItemAction::Take;
+        if (action == Exchange::Offer)
+            verb = ItemAction::Drop;
+        const ItemInput input = { .Key = item.Key, .Ticket = sequence, .Verb = verb, .Category = static_cast<std::uint8_t>(item.Kind), .Variant = item.Variant };
+        if (!network.RequestItem(input))
         {
-            Send(source, { Exchange::Reject, offer.Ticket, {} });
-        };
-        auto& item = offer.Item;
-        if (peer.Held || actor->Down || actor->Joining || !actor->InMission || !actor->Ready || !actor->Unit || item.Unit != actor->Unit)
-            return reject();
-        auto& manager = **PickupManager::Current;
-        if (offer.Action == Exchange::Claim)
-        {
-            const auto slot = Locate(item);
-            if (!slot || !Nearby(*actor, manager.Items[*slot]))
-                return reject();
-            const auto authoritative = Identify(manager.Items[*slot]);
-            if (!authoritative || !authoritative->Same(item) || (ground[*slot] && ground[*slot]->Reserved))
-                return reject();
-            for (const auto& other : peers)
-                if (other.Held && other.Held->Item.Same(item))
-                    return reject();
-            item = *authoritative;
-        }
-        else
-        {
-            if (!Supplies::Valid(manager, item) || actor->Unit != unit)
-                return reject();
-            if (offer.Action == Exchange::Swap)
+            if (selection)
             {
-                if (!peer.Replaced || item.Kind != ItemKind::Weapon || manager.Catalog->Equipment[item.Variant].Weapon != *peer.Replaced)
-                    return;
-                peer.Replaced.reset();
+                selection.reset();
+                Report("DROP CANCELLED");
             }
-            item.Key = ++serial;
-            item.Dropped = true;
-            item.Owner = source;
-            if (!Place(item, offer.Action == Exchange::Offer, actor))
-                return reject();
-            if (offer.Action == Exchange::Swap)
-                return Publish(Exchange::Place, item);
+            return;
         }
-        peer.Held = offer;
-        Send(source, { Exchange::Grant, offer.Ticket, item });
+        request = Transfer{ action, sequence, item };
+        until = clock + Transfer::ReplyTimeout;
     }
 
     void WorldItems::Reply(const Transfer& message)
@@ -131,6 +74,7 @@ namespace multiplayer::campaign
             const auto& item = message.Item;
             const auto& asked = request->Item;
             const bool matches = item.Dropped && item.Key && item.Kind == asked.Kind && item.Variant == asked.Variant && item.Amount == asked.Amount && item.Owner == network.GetRoom().Local;
+            request = message;
             return Finish(matches && selection && Supplies::Give(World::Get()->Local, *selection));
         }
         if (!request->Item.Same(message.Item))
@@ -147,7 +91,7 @@ namespace multiplayer::campaign
         auto& manager = **PickupManager::Current;
         auto& item = manager.Items[*index];
         const auto* actor = network.GetPlayer(network.GetRoom().Local);
-        if (!actor || !Nearby(*actor, item) || !Supplies::CanTake(manager, body, item))
+        if (!actor || !Transfer::InReach(actor->Feet, message.Item.Point, body.Diameter, body.Height) || !Supplies::CanTake(manager, body, item))
             return Finish(false);
         const auto previous = manager.Nearest;
         manager.Nearest = GPointer<black::Pickup>::Of(&item);
@@ -162,9 +106,9 @@ namespace multiplayer::campaign
 
     void WorldItems::Finish(bool committed)
     {
-        Send(0, { committed ? Exchange::Commit : Exchange::Cancel, request->Ticket, request->Item });
+        const bool sent = network.RequestItem({ .Ticket = request->Ticket, .Verb = committed ? ItemAction::Confirm : ItemAction::Cancel });
         if (selection)
-            Report(committed ? "DROPPED" : "DROP CANCELLED");
+            Report(committed && sent ? "DROPPED" : "DROP CANCELLED");
         request.reset();
         selection.reset();
     }
@@ -174,119 +118,53 @@ namespace multiplayer::campaign
         if (!Enabled() || source >= Capacity)
             return;
         const auto message = Transfer::Decode(event);
-        if (!message)
+        if (!message || !message->Allows(source))
             return;
         auto item = message->Item;
-        if (!source)
-        {
-            if (network.GetRoom().Mode != Role::Guest)
-                return;
-            switch (message->Action)
-            {
-            case Exchange::Synced:
-                synced = true;
-                break;
-            case Exchange::Move:
-                Move(item);
-                break;
-            case Exchange::Place:
-                if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
-                {
-                    if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < ground[*existing]->Item.Amount)
-                        ground[*existing]->Item.Amount = item.Amount;
-                    break;
-                }
-                if (item.Key && item.Dropped && waiting.size() < ground.size() && !std::ranges::any_of(waiting, [&](const Parcel& value)
-                {
-                    return value.Same(item);
-                }))
-                {
-                    if (item.Unit != unit || !Place(item, false))
-                        waiting.push_back(item);
-                }
-                break;
-            case Exchange::Remove:
-                if (item.Key)
-                {
-                    Remove(item);
-                    Remember(item);
-                }
-                break;
-            case Exchange::Grant:
-            case Exchange::Reject:
-                Reply(*message);
-                break;
-            default:
-                break;
-            }
+        if (network.GetRoom().Mode != Role::Guest)
             return;
-        }
-        if (network.GetRoom().Mode != Role::Host)
-            return;
-        auto& peer = peers[source];
         switch (message->Action)
         {
-        case Exchange::Ready:
-            if (peer.Ready)
+        case Exchange::Synced:
+            synced = true;
+            break;
+        case Exchange::Move:
+            Move(item);
+            break;
+        case Exchange::Place: {
+            if (const auto existing = Locate(item); item.Key && item.Dropped && existing)
+            {
+                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < ground[*existing]->Item.Amount)
+                    ground[*existing]->Item.Amount = item.Amount;
                 break;
-            peer.Ready = true;
-            for (const auto& prior : taken)
-                Send(source, { Exchange::Remove, 0, prior });
-            for (const auto& placed : ground)
-                if (placed && !placed->Reserved)
-                {
-                    Send(source, { Exchange::Place, 0, placed->Item });
-                    if (placed->Item.Basis != PackedBasis{})
-                        Send(source, { Exchange::Move, 0, placed->Item });
-                }
-            Send(source, { Exchange::Synced, 0, {} });
-            break;
-        case Exchange::Claim:
-        case Exchange::Offer:
-        case Exchange::Swap:
-            Request(source, *message);
-            break;
-        case Exchange::Cancel:
-            if (peer.Held && peer.Held->Ticket == message->Ticket)
-                Cancel(source);
-            break;
-        case Exchange::Commit: {
-            if (!peer.Held || peer.Held->Ticket != message->Ticket)
-                return;
-            const auto reserved = *peer.Held;
-            peer.Held.reset();
-            const auto& entry = reserved.Item;
-            if (reserved.Action == Exchange::Offer)
-            {
-                if (const auto slot = Locate(entry))
-                {
-                    ground[*slot]->Reserved = false;
-                    const auto& placed = ground[*slot]->Item;
-                    Publish(Exchange::Place, placed);
-                    if (placed.Basis != PackedBasis{})
-                        Publish(Exchange::Move, placed);
-                }
             }
-            else
+            if (!item.Key || !item.Dropped || !item.Unit)
+                break;
+            const auto queued = std::ranges::find_if(waiting, [&](const Parcel& value)
             {
-                if (entry.Dropped && entry.Kind == ItemKind::Ammo && item.Amount && item.Amount <= entry.Amount)
-                {
-                    if (const auto index = Locate(entry))
-                    {
-                        ground[*index]->Item.Amount = item.Amount;
-                        Publish(Exchange::Place, ground[*index]->Item);
-                    }
-                    break;
-                }
-                if (entry.Kind == ItemKind::Weapon)
-                    if (const auto* actor = network.GetPlayer(source); actor && actor->Weapon)
-                        peer.Replaced = actor->Weapon - 1;
-                Remove(entry);
-                Remember(entry);
-                Publish(Exchange::Remove, entry);
+                return value.Same(item);
+            });
+            if (queued != waiting.end())
+            {
+                if (item.Kind == ItemKind::Ammo && item.Amount && item.Amount < queued->Amount)
+                    queued->Amount = item.Amount;
+                break;
             }
+            if (waiting.size() < ground.size() && (!item.Available(unit) || !Place(item, false)))
+                waiting.push_back(item);
             break;
         }
+        case Exchange::Remove:
+            if (item.Key)
+            {
+                Remove(item);
+                Remember(item);
+            }
+            break;
+        case Exchange::Grant:
+        case Exchange::Reject:
+            Reply(*message);
+            break;
         default:
             break;
         }

@@ -33,7 +33,7 @@ namespace multiplayer::campaign
             sample.Actions = brain.Melee != 0;
             std::copy_n(actor.Position.begin(), 3, sample.Feet.begin());
             sample.Angles = brain.Angles;
-            std::copy_n(brain.Direction.begin(), 3, sample.Movement.begin());
+            sample.Movement = { brain.Direction[0], brain.Direction[2] };
             sample.Rate = brain.Rate;
             sample.Health = actor.Health;
             if (const auto weapon = actor.Carried.Weapon)
@@ -117,21 +117,29 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Actors::Suspend() noexcept
+    void Actors::Suspend(bool reconciled)
     {
-        if (!authority || suspended)
+        if (!authority || (suspended && !reconciled))
             return;
-        suspended = true;
-        for (auto& control : controls)
+        if (!suspended)
         {
+            suspended = true;
             // Resume with the next magazine and hit baselines, without
             // firing a delayed burst or replaying a previous attack.
-            control.Shots = {};
-            control.Pending = false;
-            control.Reloaded = control.Reloading = false;
-            control.Known = false;
-            control.Missing = 0;
+            for (auto& control : controls)
+            {
+                control.Shots = {};
+                control.Pending = false;
+                control.Reloaded = control.Reloading = false;
+                control.Known = false;
+                control.Missing = 0;
+            }
         }
+        // BLACK skips Think under a host pause. Take ownership of newly
+        // reconciled bodies now, before physics and weapon updates resume.
+        for (auto& brain : black::AIManager::Get()->Brains)
+            if (brain.IsRunning() && !brain.Remove && brain.Body->LifeState == black::Character::Alive && !IsPartner(brain.Body->Object.Key))
+                Drive(brain);
     }
 
     void Actors::Restore()
@@ -213,15 +221,23 @@ namespace multiplayer::campaign
             const bool extra = IsReinforcement(pose.Key);
             if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
             {
-                if (extra)
-                    continue;
-                if (!YieldReinforcement(*pool) && ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool)))
-                    return;
+                if (!YieldReinforcement(*pool, nullptr, extra))
+                {
+                    if (extra)
+                        continue;
+                    if ((!ai->Free && reserve.Extended(*pool)) || !YieldPartner(*pool))
+                        return;
+                }
                 if (!ai->Free || pool->Count >= pool->Capacity || !FreeBehaviours(*ai))
                     return;
             }
             if (extra)
-                Recruit(*point, pose.Key);
+            {
+                // Begin at the first authoritative sample. The original
+                // entrance may be blocked or far behind a late joiner.
+                const black::Vector4 placement{ pose.Feet[0], pose.Feet[1], pose.Feet[2], pose.Angles[0] };
+                Recruit(*point, pose.Key, &placement);
+            }
             else
                 black::CharacterSpawn::Spawn(point);
         }
@@ -265,7 +281,7 @@ namespace multiplayer::campaign
 
     void Actors::Receive(black::World& world, std::uint64_t now)
     {
-        auto* host = network.GetPlayer(0);
+        auto* host = network.GetSample(0);
         if (!host)
         {
             // Player samples expire before the session times out. Releasing
@@ -273,19 +289,26 @@ namespace multiplayer::campaign
             Suspend();
             return;
         }
-        if (!host->Ready || host->Level != world.Level || host->Unit != world.Unit)
+        if (!host->Ready || host->Level != world.Level)
         {
             if (authority)
                 Restore();
             return;
         }
-        if (!authority)
+        if (host->Unit != world.Unit)
+        {
+            // Client brains must stay passive while the native unit catches up.
+            count = 0;
+            Suspend();
+            return;
+        }
+        const bool entering = !authority;
+        if (entering)
         {
             // Take ownership on the matching unit's state. The larger actor
             // datagrams can be delayed or lost even while state arrives.
             authority = network.GetParticipant(0);
             lastReceived = now;
-            suspended = true;
         }
         const auto size = network.Receive(0, Stream::NPC, { reinterpret_cast<std::uint8_t*>(poses.data()), sizeof(poses) });
         const bool received = size && size <= sizeof(poses) && size % sizeof(Pose) == 0;
@@ -302,8 +325,8 @@ namespace multiplayer::campaign
             }
             Reconcile(world, now);
         }
-        if (!host->Playing || now - lastReceived > InputLifetime)
-            Suspend();
+        if (!host->Playing || now - lastReceived > InputLifetime || (entering && !received))
+            Suspend(received);
         else if (received)
             suspended = false;
         const auto equipment = received && !suspended ? Loadouts::Decode(network.GetValue(protocol::LoadoutChannel), *host) : Loadouts{};
@@ -319,7 +342,8 @@ namespace multiplayer::campaign
                 if (received && !suspended)
                     ApplyLoadout(*body, pose, equipment.Find(pose.Key, pose.Hit.Generation()), now);
             }
-            Move(*body, pose.Feet, pose.Angles[0], world.Timer.Delta * 18.f);
+            // The frozen simulation has no interpolation time left to spend.
+            Move(*body, pose.Feet, pose.Angles[0], suspended && received ? 1.f : world.Timer.Delta * 18.f);
         }
     }
 }

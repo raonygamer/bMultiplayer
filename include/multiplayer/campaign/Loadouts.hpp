@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/Partner.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -21,7 +23,7 @@ namespace multiplayer::campaign
     /// Optional host value sent on changes and on the ordinary room refresh.
     /// The full 16-character pose already occupies a path MTU. Leave it intact
     /// and match the less frequent equipment changes by lifetime, not array index.
-    struct Loadouts
+    struct MULTIPLAYER_API Loadouts
     {
         std::uint8_t Revision = 1;                               ///< Equipment record format.
         std::uint8_t Level = 0;                                  ///< Mission on disc.

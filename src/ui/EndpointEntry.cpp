@@ -1,6 +1,6 @@
 #include <multiplayer/ui/EndpointEntry.hpp>
 
-#include <multiplayer/platform/Socket.hpp>
+#include <multiplayer/platform/Endpoint.hpp>
 
 #include <algorithm>
 #include <charconv>

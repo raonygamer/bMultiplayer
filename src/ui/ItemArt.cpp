@@ -6,7 +6,7 @@
 #include <foundry/debug/MissionTools.hpp>
 #include <foundry/interface/artwork/PromptAtlas.hpp>
 
-#include <runner/nv2a/TextureFormat.hpp>
+#include <foundry/host/nv2a/TextureFormat.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -113,11 +113,11 @@ namespace multiplayer::ui
                 Lines = 1u << ((format >> 24) & 15);
                 if (Columns > 1024 || Lines > 1024 || (color != 0xC && color != 0xE && color != 0xF))
                     return;
-                if (auto info = runner::nv2a::GetTextureFormatInfo(color))
+                if (auto info = foundry::host::nv2a::GetTextureFormatInfo(color))
                 {
-                    const auto size = runner::nv2a::LevelBytes(*info, Columns, Lines, 1);
+                    const auto size = foundry::host::nv2a::LevelBytes(*info, Columns, Lines, 1);
                     const GPointer<const std::byte> data(texture->Data | 0x80000000u);
-                    runner::nv2a::DecodeLevel(*info, { data.Get(), size }, Columns, Lines, 1, 0, {}, Pixels);
+                    foundry::host::nv2a::DecodeLevel(*info, { data.Get(), size }, Columns, Lines, 1, 0, {}, Pixels);
                 }
             }
 

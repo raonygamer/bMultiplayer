@@ -7,10 +7,8 @@ namespace multiplayer::campaign
 {
     namespace
     {
-        constexpr std::uint8_t Detonate = 8;   ///< Bit following the three-bit shooter.
-        constexpr std::uint8_t Alternate = 16; ///< Second native impact effect.
-        constexpr float Timeout = .32f;        ///< Bound a missing report or a divergent trajectory.
-        static_assert(Capacity == Detonate);
+        using protocol::ImpactFlags;
+        constexpr float Timeout = .32f; ///< Bound a missing report or a divergent trajectory.
     }
 
     Flight::Flight(std::uint8_t actor, std::uint64_t id) noexcept :
@@ -27,7 +25,7 @@ namespace multiplayer::campaign
     Event Flight::Report(const ProjectileContact& hit) const noexcept
     {
         Event event(Operation::Impact);
-        event.Data[7] = shooter | (hit.Detonate ? Detonate : 0) | (hit.Alternate ? Alternate : 0);
+        event.Data[7] = shooter | (hit.Detonate ? ImpactFlags::Detonate : 0) | (hit.Alternate ? ImpactFlags::Alternate : 0);
         protocol::Write(event.Data, 10, tag);
         protocol::Write(event.Data, 18, hit.Position);
         protocol::Write(event.Data, 30, hit.Direction);
@@ -36,14 +34,14 @@ namespace multiplayer::campaign
 
     bool Flight::Confirm(const Event& event) noexcept
     {
-        if (!Active() || confirmed || event.Type() != Operation::Impact || event.Actor() || event.ID() != tag || (event.Data[7] & (Capacity - 1)) != shooter)
+        if (!Active() || confirmed || event.Type() != Operation::Impact || event.Actor() || event.ID() != tag || !ImpactFlags::Valid(event.Data[7]) || (event.Data[7] & ImpactFlags::Shooter) != shooter)
             return false;
         const auto position = protocol::Read<Vector>(event.Data, 18);
         const auto direction = protocol::Read<Vector>(event.Data, 30);
         for (unsigned i = 0; i < 3; ++i)
             if (!(std::abs(position[i]) < 32768 && std::abs(direction[i]) < 32768))
                 return false;
-        contact = { position, direction, (event.Data[7] & Detonate) != 0, (event.Data[7] & Alternate) != 0 };
+        contact = { position, direction, (event.Data[7] & ImpactFlags::Detonate) != 0, (event.Data[7] & ImpactFlags::Alternate) != 0 };
         confirmed = true;
         return true;
     }

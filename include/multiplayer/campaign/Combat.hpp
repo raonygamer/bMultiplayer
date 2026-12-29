@@ -1,26 +1,29 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Armory.hpp>
 #include <multiplayer/campaign/Launch.hpp>
 #include <multiplayer/campaign/Shot.hpp>
 
 namespace multiplayer::campaign
 {
-    /// Captures native shots and simulates partner bullets in a separate fixed pool per shooter.
-    class Combat
+    /// The server fires guest weapons from their own native controllers and publishes accepted rays.
+    class MULTIPLAYER_API Combat
     {
     public:
         /// @param service Session owned by this mod.
         /// @param characters Partner identities used for attribution.
-        Combat(API& service, Actors& characters);
+        /// @param supplies Host's equipment records for guest fire.
+        Combat(API& service, Actors& characters, Armory& supplies);
         /// @param hooks Permanent hook group.
         /// @return False if the retail bullet path is unavailable.
         bool Install(foundry::HookGroup& hooks);
         /// @param sample Latest local state.
-        /// @param now Current time in milliseconds.
-        void Update(const Player& sample, std::uint64_t now);
+        void Update(const Player& sample);
 
         /// Play an accepted partner launch through the actor's positional voice.
         /// @param slot Firing partner.
@@ -38,7 +41,7 @@ namespace multiplayer::campaign
         /// Weapon storage retained until the corresponding pellet lands.
         struct Source
         {
-            black::WeaponInstance Weapon; ///< Local player damage semantics.
+            black::WeaponInstance Weapon; ///< Partner-owned weapon retained through impact.
             black::FireMode Fire;         ///< Native pellet configuration.
         };
 
@@ -84,6 +87,9 @@ namespace multiplayer::campaign
         struct Shooter
         {
             foundry::GPointer<Replay> Block = {}; ///< Lazily allocated once for this slot.
+            std::uint64_t LastShot = 0;           ///< Last primary shot on the simulation clock.
+            std::uint64_t Burst = 0;              ///< First shot in this burst.
+            std::uint8_t Weapon = 0;              ///< One-based definition of the last trigger pull.
             Binding Voice = {};                   ///< Current partner weapon binding.
             std::uint32_t Participant = 0;        ///< Session identity or zero when vacant.
             std::uint8_t Load = 0;                ///< Shooter's mission epoch.
@@ -102,14 +108,23 @@ namespace multiplayer::campaign
         /// @param slot Originating member.
         /// @param world Live native world.
         void Step(std::uint8_t slot, black::World& world);
-        /// Forwards the current pull to members of this level.
-        void Send();
+        /// @param slot Admitted guest.
+        /// @param world Server simulation at the current bullet step.
+        void Trigger(std::uint8_t slot, black::World& world);
+
+        /// @param shot Captured host trigger or server-generated shot.
+        void Send(Shot& shot);
+        /// @param local Current simulation sample.
+        /// @param world Resident campaign world.
+        /// @param room Admitted participants.
+        void Receive(const Player& local, black::World& world, const Room& room);
 
         API& network;                                ///< Borrowed title-thread session.
         Actors& actors;                              ///< Native body ownership.
+        Armory& armory;                              ///< Shared balances for shots and world transfers.
         std::array<Shooter, Capacity> shooters = {}; ///< Reusable state for remote shooters.
         Shot pending{};                              ///< Pellets captured during a local fire call.
-        std::uint32_t clock = 0;                     ///< Timestamp of the current frame.
+        std::minstd_rand spread;                     ///< Only the server draws dispersion offsets.
         std::uint8_t load = 0;                       ///< Local mission epoch.
         std::uint8_t source = Unassigned;            ///< Shooter while stepping a remote projectile.
         bool enabled = false;                        ///< Active only with other peers in a mission.

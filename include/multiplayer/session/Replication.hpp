@@ -1,69 +1,16 @@
 #pragma once
 
-#include <multiplayer/protocol/Packet.hpp>
+#include <multiplayer/Export.hpp>
+
+#include <multiplayer/session/RecordQueue.hpp>
 
 #include <vector>
 
 /// Per-participant transport and campaign replication.
 namespace multiplayer::session
 {
-    /// Fixed-capacity in-order queue. A full receiver withholds the cumulative receipt.
-    class Records
-    {
-    public:
-        /// @param data Complete wire record.
-        /// @param assign Assign a sequence on the sending side.
-        /// @param now Monotonic time in milliseconds.
-        /// @return Whether the record was appended.
-        bool Push(Bytes data, bool assign, std::uint64_t now = 0) noexcept;
-        /// @param sequence Last contiguous record taken by the remote.
-        void Acknowledge(std::uint32_t sequence) noexcept;
-        /// @param output Destination including the eight-byte batch prefix.
-        /// @param now Monotonic send time.
-        /// @return Number of bytes in the batch or zero for no records.
-        std::size_t Pack(protocol::Output output, std::uint64_t now = 0) const noexcept;
-        /// @param output Destination without the sequence field.
-        /// @param now Monotonic delivery time.
-        /// @param earliest Discard records queued before this local timestamp, keeping the stream sequence.
-        /// @return Required byte count, consuming only if the record fits.
-        std::size_t Take(protocol::Output output, std::uint64_t now = 0, std::uint64_t earliest = 0) noexcept;
-
-        /// @return Number of additional records that can be accepted.
-        std::size_t Available() const noexcept
-        {
-            return entries.size() - count;
-        }
-
-        /// @return Last accepted sequence.
-        std::uint32_t GetSequence() const noexcept
-        {
-            return last;
-        }
-
-        /// Clears all records and restarts the sequence.
-        void Reset() noexcept;
-
-    private:
-        /// Largest shot has sixteen pellets.
-        struct Record
-        {
-            std::array<std::uint8_t, 544> Data; ///< Sequence and payload.
-            std::size_t Size;                   ///< Valid bytes.
-            std::uint64_t Queued;               ///< Local time of initial enqueue.
-
-            /// @param output Destination without the sequence number.
-            /// @param now Monotonic time, including any retries.
-            void Copy(protocol::Output output, std::uint64_t now) const noexcept;
-        };
-
-        std::array<Record, 32> entries; ///< Circular buffer.
-        std::size_t first = 0;          ///< Oldest record.
-        std::size_t count = 0;          ///< Pending records.
-        std::uint32_t last = 0;         ///< Last assigned or received serial.
-    };
-
     /// Bounded transfer in one direction between a host and one guest.
-    class Baseline
+    class MULTIPLAYER_API Baseline
     {
     public:
         /// @param data Host baseline.
@@ -83,6 +30,9 @@ namespace multiplayer::session
         /// @param output Destination of the reassembled snapshot.
         /// @return Bytes required or zero until complete.
         std::size_t Take(protocol::Output output) noexcept;
+        /// @param receipts Last acknowledgement received from the guest.
+        /// @return Whether the guest acknowledged exactly the current complete transfer.
+        bool Confirmed(const protocol::Receipts& receipts) const noexcept;
         /// Discards incomplete or obsolete transfers.
         void Reset() noexcept;
 
@@ -96,11 +46,12 @@ namespace multiplayer::session
     };
 
     /// Independent state for one peer, reset on a change of participant.
-    struct Replication
+    struct MULTIPLAYER_API Replication
     {
-        std::array<Records, 2> Outgoing;                                ///< Shots and world events awaiting receipts.
-        std::array<Records, 2> Incoming;                                ///< Shots and world events for the consumer.
-        protocol::Receipts Remote = {};                                 ///< Most recent remote receipts.
+        RecordStreams Outgoing;                                         ///< Shots and world events awaiting receipts.
+        RecordStreams Incoming;                                         ///< Shots and world events for the consumer.
+        bool NeedsResync = false;                                       ///< The peer must rejoin before more world changes can be delivered.
+        protocol::Receipts BaselineReceipt = {};                        ///< Progress validated against the current attempt, load and placement.
         Baseline Mission;                                               ///< Host-to-guest transfer.
         using ArmSample = std::array<std::uint8_t, protocol::ArmsSize>; ///< Payload of a single unreliable arm update.
         ArmSample OutgoingArms{};                                       ///< Staged local animation for the next state update.
@@ -127,8 +78,8 @@ namespace multiplayer::session
         /// @param body Batch including receipts.
         /// @param now Monotonic time in milliseconds.
         void Accept(protocol::Kind type, Bytes body, std::uint64_t now = 0) noexcept;
-        /// @param receipts Peer state acknowledgements.
-        void Acknowledge(protocol::Receipts receipts) noexcept;
+        /// @param receipts Connection-wide record serials. Mission progress requires separate validation.
+        void AcknowledgeRecords(protocol::Receipts receipts) noexcept;
         /// @return Acknowledgements for an outgoing state packet.
         protocol::Receipts GetReceipts() const noexcept;
         /// Clears all peer traffic.

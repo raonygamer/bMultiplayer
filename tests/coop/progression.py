@@ -28,6 +28,31 @@ def quit_mission(client, failed=False):
     title(client)
 
 
+def paused_join(party, host, guest):
+    """A late join can leave from the native page without dismissing another guest's options."""
+    host.key("Escape")
+    guest.wait(lambda: host.probe()["paused"] and guest.probe()["paused"], "suspend both copies", 8)
+    frozen = [client.probe()["world_time"] for client in (host, guest)]
+    time.sleep(.6)
+    guest.key("Escape")
+    guest.wait(lambda: page(guest) == "PauseMenu", "open a private page under host lock", 6)
+    time.sleep(1.2)
+    press(guest, "Up", "Up", "Return")
+    guest.wait(lambda: page(guest) == "PauseMenuOptionXbox", "open options", 6)
+    late = party.add("Late")
+    late.join()
+    late.wait(lambda: late.probe()["paused"], "inherit the pause after restoring the mission", 15)
+    time.sleep(1.5)
+    quit_mission(late)
+    host.wait(lambda: host.probe()["members"] == 3, "remove the departing guest", 12)
+    assert [client.probe()["world_time"] for client in (host, guest)] == frozen
+    assert page(guest) == "PauseMenuOptionXbox"
+    host.key("Escape")
+    guest.wait(lambda: guest.probe()["world_time"] > frozen[1], "restart the clock behind options", 8)
+    assert page(guest) == "PauseMenuOptionXbox"
+    print("Late guest joined and quit under host lock without moving the world or closing options", flush=True)
+
+
 def leave(host, guest, failed=False):
     """A host brings both copies back. A guest's quit only affects its own copy."""
     if failed:
@@ -88,15 +113,23 @@ def street(host, guest, host_leads, link=None):
         if crossing:
             link.block = "both"
             time.sleep(3)  # Expire the last pose without expiring the room.
-        leader.move(centre(areas[key]))
-        if crossing:
-            guest.wait(lambda: not triggers(guest, True)[key]["armed"], "enter the final area")
-            guest.move(centre(areas[route[-2]]))
+            # Exercise client prediction alone. A placement on the server
+            # would legitimately complete the objective during the outage.
+            for step in (key, route[-2]):
+                point = centre(areas[step])
+                assert guest.call("player", action="move", position=point, heading=0.0)["ok"]
+                guest.wait(lambda: math.dist(guest.probe()["position"][:3], point) < 1,
+                           "move the guest during the interruption", 3)
             time.sleep(.7)
             assert link.filtered and triggers(host, True)[key]["armed"]
             for client in (host, guest):
                 assert not client.probe()["ending"] and not client.probe("objectives")["counts"][0]
             link.block = None
+            host.wait(lambda: len(host.probe()["players"]) == 2, "restore the guest position", 6)
+            time.sleep(.65)
+            assert triggers(host, True)[key]["armed"], "unobserved area advanced the host"
+            assert not host.probe("objectives")["counts"][0]
+        leader.move(centre(areas[key]), script=key if key == route[-1] else None)
         for client in (host, guest):
             client.wait(lambda: not triggers(client, True)[key]["armed"], f"share script {key:x}", 5)
 
@@ -106,8 +139,7 @@ def street(host, guest, host_leads, link=None):
     position = leader.probe()["position"][:3]
     assert math.dist(start, position) > 140
     if link:
-        assert math.dist(centre(areas[route[-1]]), position) > 15
-        print(f"Recovered a crossing after losing {link.filtered} packets and leaving the volume", flush=True)
+        print(f"Host required a new observed crossing after losing {link.filtered} packets", flush=True)
     finish(host, guest, totals)
     print(f"{leader.name} finished Veblensk from the street scripts and both profiles saved", flush=True)
 

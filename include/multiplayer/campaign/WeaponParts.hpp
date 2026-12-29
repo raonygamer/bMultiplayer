@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/ArmPose.hpp>
 
 #include <foundry/black/Character.hpp>
@@ -12,7 +14,7 @@ namespace multiplayer::campaign
 
     /// Held gun and detachable magazine. The native renderer retains the
     /// mesh descriptors and world frame on its own frame list.
-    class WeaponParts
+    class MULTIPLAYER_API WeaponParts
     {
     public:
         /// Character-local instances pointing into the selected stage model.

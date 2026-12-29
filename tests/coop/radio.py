@@ -1,0 +1,247 @@
+"""Push-to-talk over real game sockets and the SDL file driver. No system microphone."""
+
+from array import array
+import json
+import math
+import time
+
+
+RATE = 48000
+BLOCK = RATE // 50
+TONES = {"One": 733, "Two": 1367, "Three": 1051}
+
+
+def synthetic(client):
+    """Give each participant a different mono signal and its own isolated stereo output."""
+    frequency = TONES[client.name]
+    source = client.root / "microphone.f32"
+    period = array("f", (.32 * math.sin(math.tau * frequency * i / RATE) for i in range(RATE)))
+    with source.open("wb") as f:
+        for _ in range(4):
+            period.tofile(f)
+    return {"SDL_AUDIO_DRIVER": "disk", "SDL_AUDIO_DISK_INPUT_FILE": str(source),
+            "SDL_AUDIO_DISK_OUTPUT_FILE": str(client.root / "radio.f32")}
+
+
+def measure(file, start, frequency, ear=0):
+    """Amplitude of the sender's carrier over successive 20 ms blocks of the final mix."""
+    with file.open("rb") as f:
+        f.seek(start)
+        samples = array("f")
+        samples.frombytes(f.read())
+    reference = [complex(math.cos(phase), math.sin(phase))
+                 for phase in (math.tau * frequency * i / RATE for i in range(BLOCK))]
+    for offset in range(0, len(samples) - 2 * BLOCK + 1, 2 * BLOCK):
+        channel = samples[offset + ear:offset + 2 * BLOCK:2]
+        yield 2 * abs(sum(a * b for a, b in zip(channel, reference))) / BLOCK
+
+
+def transmit(source, peer):
+    """Check intelligible continuity, no local monitor, no stuck tail and no audio after release."""
+    path = peer.root / "radio.f32"
+    own = source.root / "radio.f32"
+    start = path.stat().st_size
+    monitor = own.stat().st_size
+    source.key("k", 2.3)
+    time.sleep(.45)
+    frequency = TONES[source.name]
+    heard = [level > .065 for level in measure(path, start, frequency)]
+    echoed = [level > .065 for level in measure(own, monitor, frequency)]
+    print(f"{source.name} to {peer.name}: {sum(heard)} speech blocks, {sum(echoed)} looped back", flush=True)
+    assert 92 <= sum(heard) <= 121 and sum(echoed) <= 2
+    assert sum(heard[-10:]) == 0
+    first = heard.index(True)
+    last = len(heard) - heard[::-1].index(True)
+    assert last - first - sum(heard) < 9, "excessive dropouts in a local room"
+
+
+def activity_input(client):
+    """Alternate speech and a quiet carrier below the gate. Never open real devices."""
+    env = synthetic(client)
+    settings = client.root / "mods/data/bmultiplayer/settings.json"
+    settings.write_text(json.dumps({"bmultiplayer": {"voice_mode": 1 if client.name == "Two" else 2, "voice_threshold": -18}}))
+    if client.name == "Two":
+        with open(env["SDL_AUDIO_DISK_INPUT_FILE"], "wb") as f:
+            high = array("f", (.32 * math.sin(math.tau * TONES["Two"] * i / RATE) for i in range(RATE)))
+            low = array("f", (.07 * math.sin(math.tau * 2261 * i / RATE) for i in range(RATE)))
+            for _ in range(36):
+                high.tofile(f)
+                low.tofile(f)
+    return env
+
+
+def impulse_input(client):
+    """Follow every 220 ms tone with 280 ms of silence so the listener can measure the room."""
+    env = synthetic(client)
+    signal = array("f", (.32 * math.sin(math.tau * TONES[client.name] * i / RATE) if i < 11 * BLOCK else 0
+                         for i in range(25 * BLOCK)))
+    with open(env["SDL_AUDIO_DISK_INPUT_FILE"], "wb") as f:
+        for _ in range(10):
+            signal.tofile(f)
+    return env
+
+
+def reflections(host, guest):
+    """The sender never changes. Only the listener controls the room and long-distance routing."""
+    page = settings_path(host)
+    path = host.root / "radio.f32"
+
+    def tail(*controls):
+        changes = [{"row": row, "direction": 1 if n > 0 else -1} for row, n in controls for _ in range(abs(n))]
+        assert host.call("option", path=page, changes=changes)["ok"]
+        time.sleep(.3)
+        start = path.stat().st_size
+        guest.key("k", 3.2)
+        time.sleep(.5)
+        channels = (measure(path, start, TONES[guest.name], ear) for ear in (0, 1))
+        bursts = [max(left, right) for left, right in zip(*channels)]
+        # Anchor each burst to the first full-level frame. Ignore codec settling and room attack.
+        starts = [i for i in range(2, len(bursts) - 18)
+                  if bursts[i] > .16 and max(bursts[i - 2:i]) < .16]
+        assert len(starts) >= 5, starts
+        return sorted(max(bursts[i + 12:i + 16]) for i in starts)[len(starts) // 2]
+
+    dry = tail((5, -13))
+    local = tail((5, 20))
+    remote = tail((4, -10))
+    centered = tail((5, -20))
+    print(f"Listener tail, nearby dry/wet {dry:.4f}/{local:.4f}, radio dry/wet {centered:.4f}/{remote:.4f}")
+    assert local > 2 * dry and remote > 2 * centered
+
+
+def settings_path(client):
+    """Resolve visible menu rows instead of depending on a module's insertion order."""
+    category = next(entry["index"] for entry in client.call("settings") if entry["id"] == "sound")
+    rows = client.call("settings", path=[category])["rows"]
+    return [category, next(row["row"] for row in rows if row["label"] == "SQUAD RADIO")]
+
+
+def activity(host, guest):
+    """Turn the listener in the live scene. Check both ears, long-range fallback and local privacy."""
+    radio_page = settings_path(host)
+    page = host.call("settings", path=radio_page)["rows"]
+    assert page[0]["value"] == "LISTEN ONLY" and not page[1]["available"] and not page[2]["available"]
+    assert page[4]["value"] == "50 M"
+    assert guest.call("settings", path=radio_page)["rows"][2]["available"]
+
+    path = host.root / "radio.f32"
+    origin = path.stat().st_size
+    x, _, z = host.probe()["position"][:3]
+    a, _, b = guest.probe()["position"][:3]
+    toward = math.atan2(a - x, b - z)
+
+    def turn(angle):
+        host.look(toward + angle)
+        time.sleep(.5)
+        start = path.stat().st_size
+        time.sleep(2.45)
+        levels = [list(measure(path, start, TONES["Two"], ear)) for ear in (0, 1)]
+        # Both ears share the same Opus frames and transport jitter.
+        means = [sum(ear) / len(ear) for ear in levels]
+        assert min(means) > .029, means
+        return means
+
+    # Check the visible side of the speaker, independently of the audio coordinate conversion.
+    slot = guest.probe("lobby")["slot"]
+    directions = set()
+    for heading in (-math.pi / 2, math.pi / 2):
+        left, right = turn(heading)
+        side = host.probe("locomotion", slot=slot)["screen_side"]
+        assert abs(side) > .1
+        directions.add(side > 0)
+        near, far = (right, left) if side > 0 else (left, right)
+        assert near > 2 * far, (side, left, right)
+    assert len(directions) == 2
+    # Center the direct radio signal with the send off. Real reflections reach the ears at different times.
+    assert host.call("option", path=radio_page, changes=([{"row": 4, "direction": -1}] * 10 +
+                                                         [{"row": 5, "direction": -1}] * 13))["ok"]
+    left, right = turn(-math.pi / 2)
+    assert abs(left - right) < .01, (left, right)
+    # The 300 ms hangover and 40 ms pre-roll should preserve only the edges of each quiet second.
+    quiet = list(measure(path, origin, 2261))
+    windows = [sum(v > .019 for v in quiet[i:i + 100]) for i in range(0, len(quiet) - 99, 100)]
+    assert windows and min(windows) >= 6 and max(windows) < 31, windows
+    guest.key("i")
+    time.sleep(.55)
+    start = path.stat().st_size
+    listener = guest.root / "radio.f32"
+    monitor = listener.stat().st_size
+    host.key("k", 2.1)
+    assert max(measure(path, start, TONES["Two"])) < .065, "voice activation remained open in inventory"
+    assert max(measure(listener, monitor, TONES["One"])) < .065, "listen-only mode transmitted"
+    guest.key("Escape")
+    print("Near ear matches both screen sides, radio centered, gate closed on noise, inventory and listen-only silent", flush=True)
+
+
+def spectate(host, subject, speaker):
+    """Use one stationary talker, then turn the watched player without turning the listener's body."""
+    path = host.root / "radio.f32"
+    slot = speaker.probe("lobby")["slot"]
+    watched = subject.probe("lobby")["slot"]
+    x, _, z = subject.probe()["position"][:3]
+    a, _, b = speaker.probe()["position"][:3]
+    toward = math.atan2(a - x, b - z)
+    host.probe("down")
+    host.wait(lambda: host.probe()["spectating"] == watched, "spectate second player", 10)
+    host.key("Mouse1")
+    host.key("Mouse1")
+    host.wait(lambda: host.probe()["shoulder"] == 2, "switch to eye level", 3)
+
+    directions = set()
+    with speaker.holding("k"):
+        for angle in (-.7, .7):
+            subject.look(math.remainder(toward + angle, math.tau), -.14)
+            time.sleep(.7)
+            start = path.stat().st_size
+            time.sleep(.65)
+            side = host.probe("locomotion", slot=slot)["screen_side"]
+            channels = [list(measure(path, start, TONES[speaker.name], ear)) for ear in (0, 1)]
+            left, right = [sum(ear) / len(ear) for ear in channels]
+            near, far = (right, left) if side > 0 else (left, right)
+            assert abs(side) > .1 and near > max(.05, far * 1.2), (side, left, right)
+            directions.add(side > 0)
+            print(f"Spectator direction {side:.2f}, channels {left:.3f} / {right:.3f}", flush=True)
+    assert len(directions) == 2
+
+
+def radio(party, ready, scenario):
+    """Use the real binding and default audio backend, including while a menu owns input."""
+    party.audio = {"radio-activation": activity_input, "radio-room": impulse_input}.get(scenario, synthetic)
+    if scenario == "dedicated-radio":
+        server = party.add("Server", host=True, rules={"role": "dedicated", "start_mode": "automatic", "level": 3, "difficulty": 1})
+        server.logged("multiplayer: dedicated 127.")
+        first = party.add("One")
+        server.logged("multiplayer: dedicated mission 3 difficulty 1", 40)
+        first.join()
+        assert not (server.root / "radio.f32").exists()
+    else:
+        first = party.add("One", host=True)
+        first.enter(3)
+        server = first
+    second = party.add("Two")
+    second.join()
+    ready(first, second)
+    assert server.call("enemy", action="freeze_all", enabled=True)["ok"]
+    if scenario == "radio-spectator":
+        third = party.add("Three")
+        third.join()
+        ready(first, third)
+        spectate(first, second, third)
+        return
+    if scenario == "radio-room":
+        reflections(first, second)
+        return
+    if scenario == "radio-activation":
+        activity(first, second)
+        return
+    transmit(second, first)
+    transmit(first, second)
+    second.key("i")
+    time.sleep(.45)
+    path = first.root / "radio.f32"
+    start = path.stat().st_size
+    second.key("k", .6)
+    second.key("Escape")
+    time.sleep(.35)
+    assert max(measure(path, start, TONES[second.name])) < .065, "inventory leaked push-to-talk"
+    print("Inventory captured input without opening the microphone", flush=True)

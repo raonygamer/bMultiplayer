@@ -2,13 +2,15 @@
   "schema_version": 1,
   "api_version": @MOD_API_VERSION@,
   "id": "@MOD_ID@",
+  "namespace": "multiplayer",
   "uuid": "@MOD_UUID@",
   "name": "@MOD_NAME@",
   "version": "@MOD_VERSION@",
   "author": "@MOD_AUTHOR@",
   "description": "@MOD_DESCRIPTION@",
   "executables": @MOD_EXECUTABLES@,
-  "dependencies": [{ "id": "bfoundry", "version": "^1.1.369" }],
+  "dependencies": [{ "id": "bfoundry", "version": "^1.4.24" }],
+  "declared_dependencies": ["nlohmann/json", "opus"],
   "default_enabled": true,
   "reloadable": false
 }

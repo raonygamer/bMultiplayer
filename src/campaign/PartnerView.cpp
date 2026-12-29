@@ -2,6 +2,8 @@
 
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/campaign/Posture.hpp>
+#include <multiplayer/campaign/WeaponHold.hpp>
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/Display.hpp>
@@ -10,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace multiplayer::campaign
@@ -35,6 +38,17 @@ namespace multiplayer::campaign
             const float z = eye[2] - body.Position[2];
             const float height = body.Crouch ? 1.55f : 2.f;
             return y > -.15f && y < height && x * x + z * z < .42f * .42f;
+        }
+
+        /// @param view Follow camera while the usual visibility test still uses the downed player.
+        /// @param body Soldier whose firing arm alone would survive the offscreen mask.
+        /// @return Whether the camera could see the body, allowing for its extent at close range.
+        bool InFront(const ViewFrame& view, const Character& body) noexcept
+        {
+            float depth = 0.f;
+            for (std::size_t axis = 0; axis < 3; ++axis)
+                depth += (body.Position[axis] - view[3][axis]) * view[2][axis];
+            return depth > -2.f;
         }
 
         /// @param value Homogeneous point or axis in model space.
@@ -154,42 +168,14 @@ namespace multiplayer::campaign
             // idle glance which can turn the face away from the sights.
             const Joint native{ XYZ(head.Right), XYZ(head.Up), XYZ(head.Forward), XYZ(head.Position) };
             const Joint neutral{ { -1, 0, 0 }, { 0, .075f, -.99718f }, { 0, -.99718f, -.075f } };
-            auto gaze = view.Transform(neutral);
+            // Aiming with a shoulder stock brings the cheek to its edge.
+            // Tilt the head over the comb without driving the stock into the face.
+            constexpr Joint cheek{ { -.9781f, -.2079f, 0 }, { -.0156f, .0734f, -.99718f }, { .2073f, -.9754f, -.075f } };
+            const float lean = arms.Raised * (1.f - arms.Released) * std::clamp((-.04f - arms.Gun.Position[0]) * 12.f, 0.f, 1.f);
+            auto gaze = view.Transform(Joint::Blend(neutral, cheek, lean));
             gaze.Position = native.Position;
             const float watch = std::clamp((arms.Gun.Forward[1] - .32f) * 1.6f, 0.f, 1.f);
             WriteJoint(head, Joint::Blend(gaze, native, std::lerp(.18f - arms.Raised * .13f, .32f, watch)));
-        }
-
-        /// Measured offset between the first-person wrist and its seat on the
-        /// world mesh in the weapon's basis. Release the constraint while the
-        /// hand cycles the weapon, reloads or leaves the fore-end.
-        /// @param key Model key of the equipped gun.
-        /// @param gun Barrel orientation and trigger wrist, in soldier space.
-        /// @param hand First-person support joint in soldier space.
-        /// @param release Fraction of the weapon action taking control of the hand.
-        void Support(std::uint64_t key, const Joint& gun, Joint& hand, float release) noexcept
-        {
-            using black::ResourceKey;
-            const auto rest = gun.Transform({ .Position = { .101f, -.018f, .018f } });
-            const bool pistol = key == *ResourceKey::Encode("BG1_GK1") || key == *ResourceKey::Encode("BG1_PST") || key == *ResourceKey::Encode("BG1_MGN");
-            if (pistol || key == *ResourceKey::Encode("BG1_SMG"))
-            {
-                // The off-screen arm in the one-handed first-person clips
-                // points into space. Cup the grip with the soldier's palm.
-                constexpr Joint Brace{ { -.792f, .02f, .61f }, { .61f, .025f, .792f }, { 0, 1, -.032f } };
-                auto support = gun.Transform(Brace);
-                support.Position = rest.Position;
-                if (!pistol)
-                    support.Position = gun.Transform({ .Position = { .091f, .007f, .166f } }).Position;
-                hand = Joint::Blend(support, hand, release);
-                return;
-            }
-            // The AK's curved magazine reaches 30 cm forward of the socket.
-            // The world grip starts further along the barrel than in first person.
-            const float forward = key == *ResourceKey::Encode("BG1_AK1") ? .084f : 0.f;
-            const auto bias = gun.Rotate({ .044f, .002f, forward * (1.f - release) });
-            for (unsigned i = 0; i < 3; ++i)
-                hand.Position[i] += bias[i];
         }
 
         /// @param pose Soldier skin, in model space.
@@ -222,9 +208,10 @@ namespace multiplayer::campaign
         /// @param rig Living soldier with a held weapon.
         /// @param pose Destination palette used only by the renderer.
         /// @param arms First-person wrists in eye space and magazine corrected by the grip solver.
-        /// @param view Camera orientation relative to the animated root.
+        /// @param rest Native bind pose, before any first-person camera correction.
+        /// @param view Camera orientation and horizontal eye displacement relative to the animated root.
         /// @return True when the gun and both arms share one solved pose.
-        bool Retarget(SupportPath& reach, std::uint64_t now, std::uint64_t key, bool pistol, black::WeaponRig& rig, std::span<MuzzleTransform> pose, ArmPose& arms, Joint view) noexcept
+        bool Retarget(SupportPath& reach, std::uint64_t now, std::uint64_t key, bool pistol, black::WeaponRig& rig, std::span<MuzzleTransform> pose, ArmPose& arms, const ClipPose& rest, Joint view) noexcept
         {
             const auto* map = rig.Bones->Joints.Get();
             if (!map || !rig.Weapon || rig.Bones->Weapon < 0)
@@ -233,31 +220,15 @@ namespace multiplayer::campaign
                 if (static_cast<std::size_t>(map[i]) >= pose.size())
                     return false;
             std::copy_n(rig.Palette->Current.Get(), pose.size(), pose.begin());
+            Posture::Follow(pose, { map, WeaponBones::SoldierJoints }, view.Position);
             if (pistol)
                 SquareShoulders(pose, map, 1.f - .55f * arms.Released);
             const auto left = XYZ(pose[map[WeaponBones::LeftShoulder]].Position);
             const auto right = XYZ(pose[map[WeaponBones::RightShoulder]].Position);
             view.Position = Between(left, right, .5f);
 
-            // The first-person rig puts the trigger wrist near the eye plane.
-            // Place it in the soldier's reach and retain both hands' relative
-            // motion. Pitch rotates around the shoulders, including in a crouch.
-            Joint trigger = arms.Gun;
-            trigger.Position[0] -= .028f;
-            trigger.Position[1] += .026f + .108f * arms.Raised;
-            trigger.Position[2] = .267f + .53f * trigger.Position[2];
-            const float holding = 1.f - arms.Released;
-            if (pistol)
-            {
-                trigger.Position[0] += .033f * holding;
-                trigger.Position[2] += (.073f + .056f * arms.Raised) * holding;
-            }
-            else
-            {
-                trigger.Position[0] -= .066f * arms.Raised;
-                trigger.Position[1] -= .047f * arms.Raised;
-            }
-            auto gun = view.Transform(trigger);
+            const auto hold = WeaponHold::For(key);
+            auto gun = view.Transform(hold.Place(arms, rest));
 
             // Rest orientations measured in the common 25-joint soldier skin.
             // The sockets have different axes from the two first-person palms.
@@ -273,9 +244,8 @@ namespace multiplayer::campaign
             auto support = view;
             support.Position = firing.Position;
             auto hand = support.Transform(free).Transform(SupportPalm);
-            const bool brace = pistol || key == *black::ResourceKey::Encode("BG1_SMG");
-            if (!brace)
-                Support(key, gun, hand, arms.Released);
+            const bool brace = hold.Brace;
+            const auto grip = hold.Grip(gun, arms, rest);
             const auto requested = hand.Position;
             if (arms.Released > 0 && (arms.Action == Player::Reloading || !arms.Action))
             {
@@ -287,8 +257,7 @@ namespace multiplayer::campaign
                 const Vector belt{ left[0] + .065f, left[1] - .37f, left[2] + .027f };
                 hand.Position = Between(hand.Position, belt, (brace ? 1.f : arms.Released) * fraction * fraction * (3.f - 2.f * fraction));
             }
-            if (brace)
-                Support(key, gun, hand, arms.Released);
+            hand = Joint::Blend(grip, hand, arms.Released);
             hand.Position = reach.Follow(hand.Position, arms.Action == Player::Reloading || arms.Released > 0.f, now);
             if (!Bend(pose, map, WeaponBones::LeftShoulder, hand, view.Rotate({ .44f, -1.f, -.2f })))
                 return false;
@@ -303,9 +272,9 @@ namespace multiplayer::campaign
                 for (unsigned i = 0; i < 3; ++i)
                     arms.Magazine.Position[i] += delta[i] * moving;
             }
-            const auto socket = gun.Rotate({ .024f, .096f, .069f });
+            const auto wrist = gun.Rotate(WeaponHold::Trigger);
             for (unsigned i = 0; i < 3; ++i)
-                gun.Position[i] += socket[i];
+                gun.Position[i] -= wrist[i];
             Look(pose, map, view, arms);
             WriteJoint(rig.Weapon->Local, gun);
             return true;
@@ -372,13 +341,29 @@ namespace multiplayer::campaign
         const auto& socket = rig->Muzzle->Local;
         const auto& palm = palette.Current[wrists->Support];
         const auto& frame = body.WeaponView;
-        const Joint root{ frame.Right.Direction, frame.Up.Direction, frame.Forward.Direction, frame.Position.Direction };
+        Joint root{ frame.Right.Direction, frame.Up.Direction, frame.Forward.Direction, frame.Position.Direction };
+        if (const auto* clips = library.Find(held->ID, held->Definition->Name))
+        {
+            const Joint& rest = clips->Shots.front().Keys.front().Gun;
+            // View models point inward at rest. When an optic has already
+            // brought the model onto the eye axis, retain that alignment.
+            const float centring = std::clamp(std::abs(root.Position[0]) / std::max(std::abs(rest.Position[0]), .05f), 0.f, 1.f);
+            root = root.Transform(Joint::Blend(rest.Straighten(), {}, centring));
+            for (unsigned i = 0; i < 3; ++i)
+                root.Position[i] -= frame.Position.Direction[i] * centring;
+        }
         // The sight and recoil transform follows the animated wrists. A slide
         // moves independently of the trigger hand, so only take its axes.
         const auto gun = root.Transform({ XYZ(socket.Right), XYZ(socket.Up), XYZ(socket.Forward), XYZ(palette.Current[wrists->Trigger].Position) });
         const auto left = root.Transform({ XYZ(palm.Right), XYZ(palm.Up), XYZ(palm.Forward), XYZ(palm.Position) });
         ArmSample sample;
         ArmPose pose{ gun, left, held->Aiming != 0 };
+        pose.View = { body.View.Right.Direction, body.View.Up.Direction, body.View.Forward.Direction };
+        const auto& name = rig.As<black::AnimationController>()->Name;
+        const auto size = static_cast<std::size_t>(std::ranges::find(name, '\0') - std::begin(name));
+        // BLACK lets the shell counter run across repeated clips.
+        const auto phase = palette.Frames > 0.f && palette.Sampled >= palette.Frames ? std::fmod(palette.Sampled, palette.Frames) : palette.Sampled;
+        pose.Clock = ActionTime::At({ name, size }, phase);
         const auto action = local.Stance & Player::Action;
         pose.Released = (action && action != Player::Firing) ? 1.f : 0.f;
         if (action == Player::Reloading)
@@ -393,7 +378,7 @@ namespace multiplayer::campaign
         if (!sample.Encode(local, pose, lastUpdate))
             return;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
-            if (slot != room.Local && (room.Members & (1u << slot)))
+            if (room.Mode == Role::Guest ? slot == 0 : slot != room.Local && (room.Members & (1u << slot)))
                 network.Send(slot, Stream::Arms, { reinterpret_cast<const std::uint8_t*>(&sample), sizeof(sample) });
     }
 
@@ -439,6 +424,32 @@ namespace multiplayer::campaign
         motion.Fire(time, interval, held->Primary->Rounds);
     }
 
+    bool Actors::Helmet(std::uint8_t slot, Vector& position) const noexcept
+    {
+        const auto* body = Partner(slot);
+        const auto rig = body ? body->Rig : nullptr;
+        if (!rig || !rig->Bones || !rig->Bones->Joints || !rig->Palette ||
+            rig->Palette->Count != Joints || !rig->Palette->Current)
+            return false;
+        const auto head = static_cast<unsigned>(rig->Bones->Joints[WeaponBones::Head]);
+        if (head >= Joints)
+            return false;
+        // The two-handed pistol pose also pivots the neck about the spine.
+        // Read the same buffer as Character::Submit when the pose is ready.
+        const auto buffer = rig->Palette->GetBuffer();
+        const bool posed = buffer && palettes[slot] && prepared[slot] == rig->Palette->Current;
+        const auto& bone = posed ? palettes[slot][*buffer].Transforms[head] : rig->Palette->Current[head];
+        const auto point = XYZ(bone.Position);
+        const Joint root{ body->Basis[0].Direction, body->Basis[1].Direction, body->Basis[2].Direction };
+        auto offset = root.Rotate(point);
+        if (!(offset[1] > .3f && offset[1] < 2.f))
+            return false;
+        for (unsigned axis = 0; axis < 3; ++axis)
+            position[axis] = body->Position[axis] + offset[axis];
+        position[1] += .21f;
+        return true;
+    }
+
     bool Actors::ApplyArms(black::WeaponRig& rig, std::size_t slot)
     {
         const auto body = rig.Owner;
@@ -450,6 +461,10 @@ namespace multiplayer::campaign
             return false;
         const auto held = body->Carried.Weapon;
         const auto key = held->Definition->Name;
+        const auto* clips = library.Find(held->ID, key);
+        if (!clips)
+            return false;
+        const auto& rest = clips->Shots.front().Keys.front();
         Joint camera;
         ArmPose arms;
         SupportPath* path = nullptr;
@@ -457,17 +472,28 @@ namespace multiplayer::campaign
         {
             auto& partner = partners[slot];
             const auto* player = network.GetPlayer(static_cast<std::uint8_t>(slot));
-            if (partner.Body != body || !partner.Model || !player || player->Weapon != partner.Weapon || !partner.Arms.Read(lastUpdate, arms))
+            if (partner.Body != body || !partner.Model || !player || player->Weapon != partner.Weapon)
                 return false;
             camera = partner.Movement.GetFrame().View;
+            if (partner.Arms.Present(lastUpdate, camera, arms))
+                camera = arms.View;
+            else
+            {
+                // Keep a stable grip while the next pose is in flight. Never
+                // let the AI animation take over during a lost burst of packets.
+                const auto zero = rest.Gun.Straighten();
+                arms.Gun = zero.Transform(rest.Gun);
+                arms.Support = zero.Transform(rest.Support);
+                arms.Aiming = held->Aiming != 0;
+                arms.Raised = arms.Aiming ? 1.f : 0.f;
+            }
             path = &partner.Reach;
         }
         else
         {
             const auto brain = body->Brain;
             const auto* world = black::World::Get();
-            const auto* clips = library.Find(held->ID, key);
-            if (!world || !clips || !brain || !brain->IsRunning() || brain->Body != body || brain->Remove || !body->Attachments ||
+            if (!world || !brain || !brain->IsRunning() || brain->Body != body || brain->Remove || !body->Attachments ||
                 !body->Attachments->Weapon || body->Hit || brain->Melee || brain->Throw || held->State >= 0x1B ||
                 body->FireRequest == black::AnimationRequest::Throw || body->FireRequest == black::AnimationRequest::Strike ||
                 body->FireRequest == black::AnimationRequest::Hit)
@@ -495,9 +521,18 @@ namespace multiplayer::campaign
             camera = motion.Sight(time, angles, sightLine, arms.Aiming);
             path = &motion.Reach;
         }
-        const auto view = RelativeView(*body, camera.Right, camera.Up, camera.Forward);
+        auto view = RelativeView(*body, camera.Right, camera.Up, camera.Forward);
+        if (slot < Capacity)
+        {
+            // Use the sampled eye and feet together. Wrist samples carry only rotation,
+            // and the native actor can be one physics step ahead of the rendered pose.
+            const auto& player = partners[slot].Movement.GetFrame();
+            const auto& eye = player.View.Position;
+            const Joint root{ body->Basis[0].Direction, body->Basis[1].Direction, body->Basis[2].Direction };
+            view.Position = root.Inverse({ eye[0] - player.Feet[0], 0.f, eye[2] - player.Feet[2] });
+        }
         auto& pose = palettes[slot][*buffer].Transforms;
-        if (!Retarget(*path, lastUpdate, key, IsSidearm(key), rig, pose, arms, view))
+        if (!Retarget(*path, lastUpdate, key, IsSidearm(key), rig, pose, arms, rest, view))
             return false;
         if (slot < Capacity)
         {
@@ -510,10 +545,61 @@ namespace multiplayer::campaign
         return true;
     }
 
+    void Actors::AttachModels(Character& body, Palette& palette) noexcept
+    {
+        const Joint root{ body.Basis[0].Direction, body.Basis[1].Direction, body.Basis[2].Direction, XYZ(body.Position) };
+        for (std::size_t i = 0; i < body.Accessories.size(); ++i)
+        {
+            auto& mount = body.Accessories[i];
+            if (!mount || !mount->Frame)
+                continue;
+            const auto socket = body.Rig->GetSocket(mount->Frame);
+            if (!socket || socket->Parent >= palette.Transforms.size())
+                continue;
+            Joint offset;
+            if (!offset.Orient(socket->Rotation))
+                continue;
+            offset.Position = socket->Position;
+            const auto& bone = palette.Transforms[socket->Parent];
+            const Joint parent{ XYZ(bone.Right), XYZ(bone.Up), XYZ(bone.Forward), XYZ(bone.Position) };
+            const auto local = parent.Transform(offset);
+            auto& item = palette.Equipment[i];
+            item.Frame = *mount->Frame;
+            WriteJoint(item.Frame.Local, local);
+            WriteJoint(item.Frame.World, root.Transform(local));
+            item.Model = *mount;
+            item.Model.Frame = GPointer<black::WeaponFrame>::Of(&item.Frame);
+            mount = GPointer<black::CharacterAttachments>::Of(&item.Model);
+        }
+    }
+
     void Actors::InstallView(foundry::HookGroup& hooks, const Life& life)
     {
         if (!Character::Submit)
             return;
+        if (black::WeaponRig::SelectDetail)
+            hooks.HookFunction(black::WeaponRig::SelectDetail, [this, &life](auto& original, GPointer<black::WeaponRig> rig)
+            {
+                if (!active || !rig || rig->FullDetail || !rig->Owner || rig->Owner->Rig != rig)
+                    return original(rig);
+                const auto& body = *rig->Owner;
+                const auto* view = life.GetSpectator().GetView();
+                if (!IsPartner(body.Object.Key) && !(view && body.Brain && InFront(*view, body)))
+                    return original(rig);
+                // Both hands are needed for a partner's pose even when the local
+                // character looks away. Only override the native joint selection,
+                // never the actor's own perception, distance or playback controls.
+                struct RestoreDetail
+                {
+                    std::uint8_t& Value;
+                    ~RestoreDetail()
+                    {
+                        Value = 0;
+                    }
+                } restore{ rig->FullDetail };
+                rig->FullDetail = 1;
+                original(rig);
+            });
         if (black::WeaponRig::UpdateAttachments)
             hooks.HookFunction(black::WeaponRig::UpdateAttachments, [this](auto& original, GPointer<black::WeaponRig> rig)
             {
@@ -551,7 +637,7 @@ namespace multiplayer::campaign
             std::size_t slot = PartnerSlot(body->Object.Key);
             if (slot < Capacity)
             {
-                if (life.Watching() == slot || Inside(*body))
+                if ((life.Watching() == slot && !life.GetSpectator().Camera().ShowsBody()) || Inside(*body))
                     return;
                 const auto& partner = partners[slot];
                 if (partner.Body != body || !partner.Model)
@@ -580,29 +666,30 @@ namespace multiplayer::campaign
             if (prepared[slot] != animation.Current && (!sidearm || !PoseArm(*rig, pose)))
                 return original(body, flags);
             RestorePalette restore{ animation.Current, std::exchange(animation.Current, GPointer<MuzzleTransform>::Of(pose.data())) };
+            // BLACK queues the skin and rigid models separately. Give both the same
+            // pose for this draw, then restore the live actor before simulation resumes.
+            struct RestoreSlots
+            {
+                Character& Body;
+                GPointer<black::CharacterAttachments> Primary;
+                decltype(Character::Accessories) Accessories;
+                ~RestoreSlots()
+                {
+                    Body.Attachments = Primary;
+                    Body.Accessories = Accessories;
+                }
+            } slots{ *body, body->Attachments, body->Accessories };
+            auto& palette = palettes[slot][*buffer];
+            AttachModels(*body, palette);
             if (prepared[slot] == restore.Saved && body->Attachments)
             {
                 const auto free = std::ranges::find(body->Accessories, nullptr);
-                auto& split = palettes[slot][*buffer].Split;
+                auto& split = palette.Split;
                 const auto weapon = slot < Capacity ? partners[slot].Weapon : body->Carried.Weapon->ID + 1;
                 if (free != body->Accessories.end() && parts[weapon].Place(*body->Attachments, magazines[slot], split))
                 {
-                    // BLACK queues the mesh pointers and the two world frames
-                    // in Character::Submit. No other update sees extra equipment.
-                    struct RestoreSlots
-                    {
-                        GPointer<black::CharacterAttachments>& Primary;
-                        GPointer<black::CharacterAttachments>& Extra;
-                        GPointer<black::CharacterAttachments> Saved;
-                        ~RestoreSlots()
-                        {
-                            Primary = Saved;
-                            Extra = nullptr;
-                        }
-                    } slots{ body->Attachments, *free, body->Attachments };
                     body->Attachments = GPointer<black::CharacterAttachments>::Of(&split.Gun);
                     *free = GPointer<black::CharacterAttachments>::Of(&split.Clip);
-                    return original(body, flags);
                 }
             }
             original(body, flags);

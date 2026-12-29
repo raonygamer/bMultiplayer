@@ -1,10 +1,9 @@
 """Exercise deployed mods using menu input and read-only observations."""
 
-import json
 import math
 import time
 
-from lobby import direct, press
+from lobby import browse, direct, press
 from progression import page, quit_mission, title
 from story import select_mission
 
@@ -28,14 +27,9 @@ def connect(host, guest, by_address=False):
         press(guest, "Down", "Down", "Return")
         direct(guest, guest.party.port)
     else:
-        # Set the discovery port in the native editor. The user's room may be on the default port.
-        press(guest, "Down", "Down", "Return")
-        time.sleep(1.8)
-        press(guest, "Down", "Return", *str(guest.party.port), "Return", "Escape")
-        time.sleep(.5)
-        press(guest, "Down", "Return")
+        browse(guest)
         time.sleep(3.4)
-        press(guest, "Down", "Down", "Return")
+        press(guest, "Return")
     for client in (host, guest):
         client.wait(lambda: "members 0x03" in membership(client), "join through MULTIPLAYER", 8)
 
@@ -62,13 +56,17 @@ def release(party):
     for client in (host, guest):
         client.boot()
         assert not (client.root / "mods/data/bmultiplayer/session.json").exists()
-        for manifest in (client.root / "mods").glob("*/mod.json"):
-            name = json.loads(manifest.read_text())["name"]
-            assert "mods: started " + name + " " in client.lines(), name
+        if party.archives:
+            root = client.root / "mods"
+            assert {item.name for item in root.iterdir() if item.is_dir()} == {"data"}
+            for archive in party.archives:
+                assert (root / archive.name).stat().st_size == archive.stat().st_size
+        for info in party.manifests.values():
+            assert f"mods: started {info['name']} {info['version']}," in client.lines(), info["name"]
     multiplayer(host)
     press(host, "Return")
     time.sleep(1.9)
-    press(host, "Return", *str(party.port), "Return", "Down", "Return")
+    press(host, "Down", "Down", "Return", *str(party.port), "Return", "Up", "Up", "Return")
     host.wait(lambda: "members 0x01" in membership(host), "create a server", 7)
     connect(host, guest)
     time.sleep(3)
@@ -107,6 +105,8 @@ def release(party):
         assert math.dist(position(host), position(guest)) < 4
         play(guest)
         print("Guest rejoined the same live mission by " + ("address" if by_address else "discovery"), flush=True)
+    rejected = [line for line in host.lines().splitlines() if "multiplayer: world queue rejected" in line]
+    assert not rejected, rejected
     quit_mission(host)
     title(guest)
     time.sleep(3.5)
@@ -115,7 +115,7 @@ def release(party):
                                                    [s for s in client.lines().splitlines() if "multiplayer:" in s][-12:])
     press(guest, "Return")
     host.wait(lambda: "members 0x01" in membership(host), "leave the room as guest", 8)
-    press(host, "Down", "Down", "Return")
+    press(host, "Up", "Return")
     for client in (host, guest):
         client.wait(lambda: "members 0x00" in membership(client), "leave the room")
     print("The host brought both players back to the room and both left", flush=True)

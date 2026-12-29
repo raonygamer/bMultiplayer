@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 #include <multiplayer/ui/EndpointEntry.hpp>
 
@@ -22,24 +24,24 @@ namespace multiplayer::ui
     /// Visible part of the current menu.
     struct LobbyPanel
     {
-        static constexpr std::size_t Lines = 7; ///< Scroll longer server lists.
-        std::array<LobbyRow, Lines> Rows;       ///< First through last visible row.
-        std::size_t First = 0;                  ///< Index of the top row in the full list.
-        std::size_t Count = 0;                  ///< Number of visible rows.
-        std::size_t Selected = 0;               ///< Absolute menu index.
-        std::string Title;                      ///< Left column heading.
-        std::string Region;                     ///< Local game edition.
-        std::string Status;                     ///< Right column heading.
-        std::string Hint;                       ///< Context or validation feedback.
-        bool Alert = false;                     ///< Emphasize an error.
-        bool CompactValues = false;             ///< Leave room for rule names beside short values.
-        bool Roster = false;                    ///< Show occupied and available seats.
-        std::array<LobbyRow, Capacity> Details; ///< Settings or room members.
-        std::uint8_t Local = Unassigned;        ///< Highlight the local player.
+        static constexpr std::size_t Lines = 7;    ///< Scroll longer server lists.
+        std::array<LobbyRow, Lines> Rows;          ///< First through last visible row.
+        std::size_t First = 0;                     ///< Index of the top row in the full list.
+        std::size_t Count = 0;                     ///< Number of visible rows.
+        std::size_t Selected = 0;                  ///< Absolute menu index.
+        std::string Title;                         ///< Left column heading.
+        std::string Region;                        ///< Local game edition.
+        std::string Status;                        ///< Right column heading.
+        std::string Hint;                          ///< Context or validation feedback.
+        bool Alert = false;                        ///< Emphasize an error.
+        bool CompactValues = false;                ///< Leave room for rule names beside short values.
+        bool Roster = false;                       ///< Show occupied and available seats.
+        std::array<LobbyRow, PlayerLimit> Details; ///< Settings or room members.
+        std::uint8_t Local = Unassigned;           ///< Highlight the local player.
     };
 
     /// Grid of controller keys for one type of text field.
-    struct EntryPad
+    struct MULTIPLAYER_API EntryPad
     {
         std::string_view Keys; ///< One byte per key, including editing commands.
         std::size_t Columns;   ///< Buttons per row.
@@ -59,7 +61,7 @@ namespace multiplayer::ui
     };
 
     /// Layout, pointer picking and text metrics shared by all campaign pages.
-    class LobbyView
+    class MULTIPLAYER_API LobbyView
     {
     public:
         /// @param nodes Tree owned by the front-end page.
@@ -113,7 +115,7 @@ namespace multiplayer::ui
         NodeID keypad;                             ///< Entry controls.
         NodeID field;                              ///< Text node being edited.
         std::array<Line, LobbyPanel::Lines> rows;  ///< Menu.
-        std::array<Line, Capacity> info;           ///< Settings or seats.
+        std::array<Line, PlayerLimit> info;        ///< Settings or seats.
         std::array<NodeID, 7> keyRows;             ///< At most seven lines.
         std::array<std::array<NodeID, 6>, 7> keys; ///< At most six columns.
         std::array<NodeID, 2> prompts;             ///< Back and confirm.

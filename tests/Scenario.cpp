@@ -1,7 +1,11 @@
 #include "Scenario.hpp"
 
+#include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Player.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
 #include <multiplayer/protocol/Mission.hpp>
+#include <multiplayer/ui/ChatScene.hpp>
 #include <multiplayer/ui/Lobby.hpp>
 
 #include <foundry/Features.hpp>
@@ -15,38 +19,130 @@
 #include <foundry/black/AI.hpp>
 #include <foundry/black/AreaTrigger.hpp>
 #include <foundry/black/Collision.hpp>
+#include <foundry/black/CombatFrames.hpp>
+#include <foundry/black/Display.hpp>
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Objective.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/PickupModel.hpp>
+#include <foundry/black/Profile.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/SceneEffects.hpp>
 #include <foundry/black/Sound.hpp>
+#include <foundry/black/SoundQueue.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/ui/debug/DebugWorkspace.hpp>
 #include <foundry/ui/screens/DifficultyScene.hpp>
+#include <foundry/ui/screens/OperatorProfileScene.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace multiplayer::tests
 {
     using namespace black;
     using namespace foundry::debug::http;
 
-    Scenario::Scenario(API& service, const campaign::WorldEvents& campaign, foundry::HookGroup& hooks) :
+    Scenario::Scenario(session::Session& service, campaign::WorldEvents& campaign, campaign::Armory& supplies, foundry::HookGroup& hooks) :
+        profile(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::OperatorProfileBuilding>([this](const auto& event)
+    {
+        statistics.clear();
+        for (const auto& row : event.Stats)
+            statistics.emplace(row.ID, row.Value.Value);
+    })),
         preview(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::screens::DifficultyPreview>([this](const auto& event)
     {
         difficulty = event.Choice.Button.ID;
     })),
-        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign](const Command& request) -> JSON
+        command("bmultiplayer", "scenario", ModCommand::Effect::Change, "Exercise a native co-op transition or inspect the party on a disposable test profile.", [this, &service, &campaign, &supplies](const Command& request) -> JSON
     {
         const auto action = request.Arguments.value("action", "status");
         const auto room = service.GetRoom();
         auto* game = Game::Get();
         auto* world = game && game->IsInMission() ? World::Get() : nullptr;
-        JSON result = { { "slot", room.Local }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        JSON result = { { "slot", room.GetLocalPlayer() }, { "dedicated", room.Dedicated }, { "members", room.Members }, { "actions", campaign::PlayerSampler::Actions() } };
+        if (action == "kit-effects")
+            return { { "calls", kitEffects } };
+        if (action == "chat")
+        {
+            const auto& scenes = foundry::GetRuntime().GetScenes();
+            result["editing"] = dynamic_cast<const ui::ChatScene*>(scenes.GetTop()) != nullptr;
+            result["captured"] = scenes.CapturesInput();
+            result["history"] = JSON::array();
+            for (std::size_t i = 0; const auto* line = service.GetChat().Get(i); ++i)
+                result["history"].push_back({ { "name", line->Name }, { "text", line->Text }, { "style", line->Kind } });
+            return result;
+        }
+        if (action == "debug_menu")
+        {
+            auto& runtime = foundry::GetRuntime();
+            const auto& scenes = runtime.GetScenes();
+            const auto* menu = dynamic_cast<const foundry::ui::debug::DebugWorkspace*>(scenes.GetTop());
+            const auto& player = runtime.GetMissionTools().GetPlayer();
+            result["workspace"] = menu != nullptr;
+            result["editing"] = menu && menu->IsInteractive();
+            result["scenes"] = scenes.GetSize();
+            result["invulnerable"] = player.IsInvulnerable();
+            result["endless"] = player.HasEndlessAmmo();
+            result["guest"] = room.Mode == Role::Guest;
+            return result;
+        }
+        if (action == "career")
+        {
+            const auto* progress = CampaignProgress::Get();
+            const auto* weights = Completion::Weights.Get();
+            if (!progress || !weights)
+                return { { "error", "career data unavailable" } };
+            result["statistics"] = statistics;
+            result["results"] = JSON::array();
+            result["unlocked"] = JSON::array();
+            result["weights"] = *weights;
+            for (const auto& tier : progress->Missions)
+            {
+                for (const auto& mission : tier)
+                {
+                    result["results"].push_back(static_cast<int>(mission.Result));
+                    result["unlocked"].push_back(mission.Unlocked != 0);
+                }
+            }
+            return result;
+        }
+        if (action == "defence")
+        {
+            watching = request.Arguments.value("start", false);
+            interrupt = watching && room.Mode == Role::Host && request.Arguments.value("interrupt", false);
+            if (watching)
+            {
+                observed.clear();
+                interrupted = 0;
+                continued = false;
+                reacquired = false;
+                casualtyCount = 0;
+                return { { "watching", true } };
+            }
+            result["actors"] = JSON::array();
+            result["arrivals"] = JSON::array();
+            for (const auto& [key, arrival] : observed)
+            {
+                result["actors"].push_back({ key, arrival.Source });
+                result["arrivals"].push_back({ key, arrival.Feet });
+            }
+            result["interrupted"] = interrupted;
+            result["continued"] = continued;
+            result["reacquired"] = reacquired;
+            const auto count = std::min(casualtyCount, casualties.size());
+            result["total"] = casualtyCount;
+            result["deaths"] = JSON::array();
+            for (auto index = casualtyCount - count; index < casualtyCount; ++index)
+            {
+                const auto& death = casualties[index % casualties.size()];
+                result["deaths"].push_back({ { "key", death.Victim }, { "slot", death.Seat } });
+            }
+            return result;
+        }
         if (action == "rules")
         {
             const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));
@@ -57,6 +153,8 @@ namespace multiplayer::tests
         if (action == "lobby")
         {
             result["port"] = room.Port;
+            result["operator"] = room.Control.Operator;
+            result["waiting"] = room.Control.Waiting;
             if (const auto* front = FrontEnd::Get())
                 result["attract"] = front->AllowAttractMode != 0;
             result["callsigns"] = JSON::array();
@@ -72,9 +170,149 @@ namespace multiplayer::tests
             return result;
         }
         if (action == "ordnance")
-            return { { "hand", throws }, { "launcher", launched }, { "rockets", rockets }, { "detonated", detonated }, { "impact", impact } };
+        {
+            const auto report = [](const Ordnance& sample) -> JSON
+            {
+                return { { "hand", sample.Hand }, { "launcher", sample.Launcher }, { "rockets", sample.Rockets }, { "detonated", sample.Detonated }, { "impact", sample.Impact }, { "frame", sample.Frame }, { "velocity", sample.Velocity }, { "effect", sample.Effect } };
+            };
+            // Capture all sides on one title tick, including a replay that hit
+            // a wall and disappeared between two live projectile inspections.
+            Ordnance total;
+            auto sides = JSON::array();
+            for (const auto& entry : ordnance)
+            {
+                sides.push_back(report(entry));
+                total.Hand += entry.Hand;
+                total.Launcher += entry.Launcher;
+                total.Rockets += entry.Rockets;
+                total.Detonated += entry.Detonated;
+            }
+            total.Impact = ordnance[lastImpact].Impact;
+            result = report(total);
+            result["sides"] = std::move(sides);
+            return result;
+        }
         if (action == "gunfire")
             return { { "flashes", flashes }, { "tracers", tracers }, { "sounds", sounds }, { "noises", noises } };
+        if (action == "trigger")
+        {
+            const auto weapon = request.Arguments.value("weapon", unsigned(campaign::Inventory::WeaponCount));
+            return { { "sent", weapon < campaign::Inventory::WeaponCount &&
+                                   service.RequestAction(protocol::Action::Fire, static_cast<std::uint8_t>(weapon + 1)) } };
+        }
+        if (action == "balance")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            const auto* stock = slot < Capacity ? supplies.Balance(static_cast<std::uint8_t>(slot)) : nullptr;
+            if (!stock)
+                return { { "ok", false } };
+            result["slots"] = JSON::array();
+            for (std::uint8_t id = 0; id < campaign::Inventory::WeaponCount; ++id)
+                if (stock->Has({ campaign::ItemKind::Weapon, id, 0 }))
+                    result["slots"].push_back({ id, stock->Loaded(id), stock->Secondary(id) });
+            for (unsigned i = 0; i < campaign::Inventory::AmmoCount; ++i)
+                result["ammo"].push_back(stock->Reserve(i));
+            result["packs"] = stock->Packs();
+            result["time"] = supplies.Time();
+            result["ready"] = supplies.Ready(static_cast<std::uint8_t>(slot));
+            return result;
+        }
+        if (action == "issue")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            const auto id = request.Arguments.value("weapon", unsigned(campaign::Inventory::WeaponCount));
+            if (!slot || slot >= Capacity || room.Mode != Role::Host || !service.GetPlayer(slot) || id >= campaign::Inventory::WeaponCount)
+                return { { "ok", false } };
+            supplies.Issue(static_cast<std::uint8_t>(slot), { campaign::ItemKind::Weapon, static_cast<std::uint8_t>(id), request.Arguments.at("rounds").get<std::uint16_t>() }, request.Arguments.value("secondary", 0u));
+            return { { "ok", true } };
+        }
+        if (action == "locomotion")
+        {
+            const auto index = request.Arguments.value("slot", unsigned(Capacity));
+            if (!world || index >= Capacity)
+                return result;
+            const auto slot = static_cast<std::uint8_t>(index);
+            const auto* player = service.GetPlayer(slot);
+            if (!player)
+                return result;
+            result["position"] = player->Feet;
+            result["view"] = player->View;
+            const auto& shot = bullets[slot];
+            result["bullet"] = { { "sequence", shot.Sequence }, { "origin", shot.Origin }, { "direction", shot.Direction }, { "reach", shot.Reach } };
+            if (const auto* display = black::Display::Get(); display && display->Camera.Render)
+            {
+                const auto& projection = display->Camera.Render->Projection;
+                auto projected = projection[3].Direction;
+                for (unsigned i = 0; i < 3; ++i)
+                    for (unsigned axis = 0; axis < 3; ++axis)
+                        projected[axis] += player->View[3][i] * projection[i].Direction[axis];
+                result["screen_side"] = projected[0] - projected[2] * .5f;
+            }
+            result["yaw"] = player->Yaw;
+            result["pitch"] = player->Pitch;
+            result["speed"] = player->Speed;
+            result["placement"] = service.GetPlacement(slot);
+            result["spawning"] = service.NeedsSpawn(slot);
+            result["age"] = service.GetSampleAge(slot);
+            result["time"] = world->Timer.Time;
+            result["equipment"] = player->Weapon;
+            result["recovered"] = supplies.Ready(slot);
+            if (const auto target = request.Arguments.value("target", std::uint64_t{}))
+                if (const auto* body = campaign::Actors::Find(std::bit_cast<campaign::Identity>(target)))
+                {
+                    const auto& feet = body->Position;
+                    const auto hit = campaign::Melee::Contact(player->View[3], player->View[2], { feet[0], feet[1], feet[2] }, body->Diameter, body->Height);
+                    result["shape"] = { body->Diameter, body->Height };
+                    result["feet"] = feet;
+                    result["reaches"] = hit.has_value();
+                    if (hit)
+                    {
+                        campaign::Sightline sight;
+                        WorldHit block = {};
+                        const bool clear = sight.Clear(*world, player->View[3], *hit, &block);
+                        result["exposed"] = clear;
+                        if (!clear)
+                            result["obstacle"] = { block.Fraction, block.Sector, bool(block.Entity), block.Material, block.Flags, block.Point };
+                        result["point"] = *hit;
+                    }
+                }
+            result["joining"] = player->Joining;
+            result["ready"] = player->Ready;
+            result["down"] = player->Down;
+            result["playing"] = player->Playing;
+            if (const auto* pad = service.GetControls(slot))
+                result["pad"] = { pad->Strafe, pad->Forward, pad->Yaw, pad->Pitch, float(pad->Buttons) };
+            if (const auto* actor = campaign::Actors::Find(PartnerKey(slot)))
+            {
+                result["body"] = actor->Position;
+                result["height"] = actor->Height;
+                result["diameter"] = actor->Diameter;
+                result["vertical"] = actor->VerticalSpeed;
+                result["kinematic"] = actor->Kinematic;
+                result["collider"] = actor->Collider.GetAddress();
+                result["brainSpeed"] = actor->Brain->Speed;
+                result["move"] = actor->Brain->Move;
+            }
+            return result;
+        }
+        if (action == "defeat" || action == "hurt")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            if (room.Mode != Role::Host || !slot || slot >= Capacity || !service.GetPlacement(slot))
+                return { { "ok", false } };
+            if (action == "hurt")
+            {
+                campaign.GetInjuries().Hurt(static_cast<std::uint8_t>(slot), request.Arguments.at("amount").get<float>());
+                return { { "ok", campaign.GetInjuries().Injured(static_cast<std::uint8_t>(slot)) } };
+            }
+            campaign.GetInjuries().Hurt(static_cast<std::uint8_t>(slot), 1200.f);
+            return { { "ok", service.GetPlayer(slot)->Down != 0 } };
+        }
+        if (action == "placement")
+        {
+            const auto slot = request.Arguments.value("slot", unsigned(Capacity));
+            return { { "ok", slot < Capacity && service.Deploy(static_cast<std::uint8_t>(slot), request.Arguments.at("point").get<Vector>(), request.Arguments.value("yaw", 0.f)) } };
+        }
         if (action == "stop")
         {
             service.Stop();
@@ -94,6 +332,35 @@ namespace multiplayer::tests
             return result;
 
         auto& body = world->Local;
+        if (action == "empty-pouch" && room.Mode == Role::Guest)
+        {
+            // A missing local kit must never create room in the server's inventory.
+            const auto held = body.HealthPacks;
+            body.HealthPacks = 0;
+            return { { "held", held } };
+        }
+        if (action == "impact")
+            return Impact(*world, request.Arguments.at("slot").get<unsigned>(), request.Arguments.at("prop").get<unsigned>(), request.Arguments.at("kind").get<std::string>());
+        if (action == "swing")
+        {
+            // Exercise the guest animation marker without consulting the target roster.
+            if (room.Mode != Role::Guest || !body.Carried.Weapon)
+                return { { "swing", false } };
+            WeaponInstance::Melee(body.Carried.Weapon);
+            return { { "swing", true } };
+        }
+        if (action == "foley")
+        {
+            result["count"] = cueCount;
+            result["time"] = world->Timer.Time;
+            result["sounds"] = JSON::array();
+            for (auto i = cueCount - std::min(cues.size(), cueCount); i < cueCount; ++i)
+            {
+                const auto& cue = cues[i % cues.size()];
+                result["sounds"].push_back({ i, ResourceKey::Decode(cue.Key), cue.Time, cue.Position, cue.Local, cue.Accepted });
+            }
+            return result;
+        }
         if (action == "weapon_pose")
         {
             const auto rig = body.Rig;
@@ -113,6 +380,7 @@ namespace multiplayer::tests
             result["name"] = std::string(player->Name, std::find(player->Name, player->Name + sizeof(player->Name), '\0'));
             result["cursor"] = rig->Palette->Sampled;
             result["frames"] = rig->Palette->Frames;
+            result["eye"] = { body.View.Right.Direction, body.View.Up.Direction, body.View.Forward.Direction, body.View.Position.Direction };
             const auto& view = body.WeaponView;
             result["offset"] = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
             const auto axes = [](const MuzzleTransform& frame) -> JSON
@@ -136,11 +404,30 @@ namespace multiplayer::tests
             }
             return result;
         }
+        if (action == "loose")
+        {
+            const auto origin = request.Arguments.at("point").get<Vector>();
+            const auto velocity = request.Arguments.value("velocity", Vector{});
+            const auto variant = request.Arguments.at("variant").get<unsigned>();
+            auto& tools = foundry::GetRuntime().GetMissionTools();
+            const bool ok = room.Mode == Role::Host && tools.GetLevels().Drop({ 2, variant, origin }, { velocity, {} });
+            return { { "ok", ok } };
+        }
+        if (action == "surface")
+        {
+            const auto from = request.Arguments.at("from").get<black::Vector3>();
+            const auto to = request.Arguments.at("to").get<black::Vector3>();
+            campaign::Sightline sight;
+            WorldHit block{};
+            const bool clear = sight.Clear(*world, from, to, &block);
+            return { { "clear", clear }, { "point", block.Point }, { "normal", block.Normal }, { "prop", bool(block.Entity) } };
+        }
         if (action == "inventory")
         {
             const auto& held = body.Carried;
             result["slots"] = JSON::array();
             result["active"] = held.Slot;
+            result["transfer"] = campaign.GetItems().Status();
             result["state"] = static_cast<int>(held.State);
             result["busy"] = held.Busy;
             result["ammo"] = held.Ammo;
@@ -153,9 +440,35 @@ namespace multiplayer::tests
                 result["slots"].push_back({ slot ? slot->ID : -1, slot && slot->Primary ? slot->Primary->Rounds : 0 });
             result["items"] = JSON::array();
             if (auto manager = *PickupManager::Current)
-                for (const auto& item : manager->Items)
-                    if (item.Active && !item.Removing)
-                        result["items"].push_back({ { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+            {
+                result["capacity"] = manager->Occupied.size();
+                result["occupied"] = manager->Occupied.size() - std::ranges::count(manager->Occupied, 0);
+                unsigned dormant = 0;
+                const bool motion = request.Arguments.value("motion", false);
+                for (std::size_t i = 0; i < manager->Items.size(); ++i)
+                {
+                    const auto& item = manager->Items[i];
+                    if (!item.Active || item.Removing)
+                    {
+                        // USA 0x1BED90 retains the slot of a script pickup with bit 3 set.
+                        if (manager->Occupied[i] && !item.Active && !item.Removing && (item.Flags & 8))
+                            ++dormant;
+                        continue;
+                    }
+                    if (manager->Nearest.Get() == &item)
+                        result["nearest"] = i;
+                    result["items"].push_back({ { "index", i }, { "spawn_frame", item.SpawnFrame }, { "key", item.Object.ID() }, { "kind", item.Kind }, { "variant", item.Variant }, { "position", item.Position }, { "up", item.Basis[1].Direction }, { "forward", item.Basis[2].Direction }, { "dynamic", static_cast<bool>(item.Physics) }, { "rounds", item.Rounds } });
+                    if (!motion || !item.Physics)
+                        continue;
+                    const auto assembly = item.Physics->Assembly;
+                    if (!assembly || !assembly->Count || !assembly->Fixtures)
+                        continue;
+                    const auto rigid = assembly->Fixtures->Body;
+                    if (rigid && rigid->World)
+                        result["items"].back()["motion"] = { { "step", rigid->World->Step }, { "linear", rigid->Linear }, { "angular", rigid->Angular }, { "rest", rigid->RestCount }, { "limit", rigid->World->RestSteps } };
+                }
+                result["dormant"] = dormant;
+            }
             return result;
         }
         if (action == "look")
@@ -191,7 +504,10 @@ namespace multiplayer::tests
             result["difficulty"] = game->Difficulty;
             result["ammo"] = body.Carried.Ammo;
             if (auto weapon = body.Carried.Weapon)
+            {
                 result["weapon"] = weapon->ID;
+                result["secondary"] = weapon->Secondary ? weapon->Secondary->Reserve : 0;
+            }
             const auto* database = WeaponDatabase::Get();
             result["settings"] = JSON::array();
             if (database && database->Table && database->Table->Count == 17 && database->Table->Definitions)
@@ -230,10 +546,16 @@ namespace multiplayer::tests
                 return { { "error", "objectives not ready" } };
             result["counts"] = score->Values->Counts;
             result["items"] = JSON::array();
+            result["collectibles"] = JSON::array();
             result["rows"] = JSON::array();
             for (const auto& item : manager->Items)
-                if (item.Active && !item.Removing)
-                    result["items"].push_back(item.Object.ID());
+            {
+                if (!item.Active || item.Removing)
+                    continue;
+                result["items"].push_back(item.Object.ID());
+                if (item.Kind == 3)
+                    result["collectibles"].push_back({ { "key", item.Object.ID() }, { "position", item.Position } });
+            }
             for (const auto& row : std::span(world->Objectives.Get(), world->ObjectiveCount))
                 if (row.Definition)
                     result["rows"].push_back({ row.Definition->ID(), row.Progress, row.State });
@@ -318,10 +640,13 @@ namespace multiplayer::tests
             }
             return result;
         }
-        if (action == "actors" || action == "strike" || action == "arm" || action == "report")
+        if (action == "actors" || action == "stance" || action == "shock" || action == "strike" || action == "arm" || action == "report")
         {
             const auto target = request.Arguments.value("target", std::uint64_t{});
             result["actors"] = JSON::array();
+            const bool targets = request.Arguments.value("targets", false);
+            if (targets && World::Get())
+                result["local_target"] = World::Get()->Local.TargetID;
             if (auto* pool = CharacterPool::Get())
             {
                 const auto* physics = PhysicsSystem::Get();
@@ -357,6 +682,12 @@ namespace multiplayer::tests
                     auto& actor = *character;
                     const auto id = actor.Object.ID();
                     const auto partner = PartnerSlot(actor.Object.Key);
+                    if (action == "stance" && room.Mode == Role::Host && id && id == target && partner == Unassigned && brain.Type >= AIBrain::FirstEnemy && actor.LifeState == Character::Alive)
+                    {
+                        // The frozen brain skips Think. Let the title animate the stance and resize the body.
+                        character->Brain->Crouch = request.Arguments.at("crouch").get<bool>();
+                        return { { "requested", id } };
+                    }
                     if (action == "arm" && id && id == target && partner == Unassigned)
                     {
                         const auto name = ResourceKey::Encode(request.Arguments.value("weapon", ""));
@@ -378,12 +709,28 @@ namespace multiplayer::tests
                         WeaponSound::Fire(channel, GPointer<const Vector4>::Of(&actor.Position), held->Definition->Optics->Player.ShotInterval);
                         return { { "fired", true } };
                     }
-                    if (action == "strike" && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
+                    if (action == "shock" && id && id == target && partner != Unassigned)
+                    {
+                        const auto point = GPointer<const Vector4>::Of(&body.Position);
+                        const auto radius = std::bit_cast<unsigned>(8.f);
+                        const auto side = request.Arguments.value("hostile", false) ? ProjectilePool::Enemy : ProjectilePool::Player;
+                        for (float power : { 75.f, 50.f })
+                            Character::QueueBlast(brain.Body, 0, 0, power, point, radius, side, 0);
+                        return { { "queued", actor.Explosion.Active ? actor.Explosion.Power : 0.f } };
+                    }
+                    if (action == "strike" && room.Mode == Role::Host && id && id == target && (partner != Unassigned || brain.Type >= AIBrain::FirstEnemy))
                     {
                         Character::Strike(brain.Body, 0, GPointer<CameraAxis>::Of(&body.View.Forward).As<const Vector4>(), 0, GPointer<Character>::Of(&body));
                         return { { "struck", id } };
                     }
-                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "height", actor.Height }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    if (campaign::IsReinforcement(actor.Object.Key))
+                    {
+                        result["actors"].back()["reinforcement"] = true;
+                        if (const auto* objects = MissionObjects::Get())
+                            if (const auto source = campaign::Actors::FindSpawn(*objects, actor.Object.Key))
+                                result["actors"].back()["source"] = source->Object.ID();
+                    }
                     if (solver && solver->Assemblies && actor.Collider && actor.Collider->Owner == character)
                     {
                         const auto assembly = actor.Collider->Assembly;
@@ -391,8 +738,32 @@ namespace multiplayer::tests
                             assembly->Count == 1 && assembly->Fixtures && assembly->Fixtures->Body && assembly->Fixtures->Body->World == solver->World)
                             result["actors"].back()["assembly"] = assembly->Index;
                     }
+                    if (targets)
+                    {
+                        auto& sample = result["actors"].back();
+                        sample["target_id"] = actor.TargetID;
+                        sample["selected"] = brain.Selected;
+                        for (const auto& candidate : brain.Targets)
+                            sample["targets"].push_back({ candidate.ID, candidate.Visible, candidate.Score, candidate.Distance });
+                    }
                     if (actor.Attachments)
                         result["actors"].back()["model"] = actor.Attachments->Weapon.GetAddress();
+                    if (actor.Attachments && request.Arguments.value("materials", false))
+                    {
+                        auto& sample = result["actors"].back();
+                        const auto model = actor.Attachments->Weapon.As<const PickupModel>();
+                        if (model && model->Meshes && model->Count && model->Count < 32)
+                        {
+                            sample["details"] = model->Count;
+                            sample["material_bytes"] = model->MaterialBytes;
+                            if (model->Materials && model->MaterialBytes == sizeof(PickupMaterial) * model->Count)
+                                for (unsigned lod = 0; lod < model->Count; ++lod)
+                                {
+                                    const auto texture = model->Materials[lod].Diffuse;
+                                    sample["textures"].push_back({ texture.GetAddress(), texture ? texture->Common : 0u, texture ? texture->Data : 0u, texture ? texture->Format : 0u });
+                                }
+                        }
+                    }
                     if (const auto weapon = actor.Carried.Weapon)
                     {
                         auto& sample = result["actors"].back();
@@ -445,8 +816,17 @@ namespace multiplayer::tests
                                 sample["joints"] = JSON::array();
                                 for (const auto& bone : draw.Bones)
                                     sample["joints"].push_back({ bone.Right, bone.Up, bone.Forward, bone.Position });
+                                sample["equipment"] = JSON::array();
+                                for (unsigned i = 0; i < draw.Count; ++i)
+                                {
+                                    const auto& mount = draw.Equipment[i];
+                                    sample["equipment"].push_back({ mount.Right, mount.Up, mount.Forward, mount.Position });
+                                }
                                 sample["socket"] = { draw.Socket.Right, draw.Socket.Up, draw.Socket.Forward, draw.Socket.Position };
                                 sample["basis"] = { actor.Basis[0].Direction, actor.Basis[1].Direction, actor.Basis[2].Direction };
+                                if (partner < Capacity)
+                                    if (const auto* player = service.GetPlayer(partner))
+                                        sample["eye"] = player->View;
                                 sample["direction"] = brain.Direction;
                                 sample["angles"] = brain.Angles;
                                 sample["rate"] = brain.Rate;
@@ -470,6 +850,8 @@ namespace multiplayer::tests
             body.Health = 0;
             LookController::Message(GPointer<LookController>::Of(&body.Controls), 5, 0, 0, 0);
         }
+        else if (action == "use_pack" && body.LifeState == Character::Alive)
+            Character::UseHealthPack(GPointer<Character>::Of(&body), Character::CarriedPack);
         else if (action == "health_pack" && body.LifeState == Character::Alive)
         {
             if (!body.HealthPacks && !Character::TakeHealthPack(GPointer<Character>::Of(&body)))
@@ -505,6 +887,8 @@ namespace multiplayer::tests
         result["health_packs"] = body.HealthPacks;
         if (auto weapon = body.Carried.Weapon; weapon && weapon->Primary)
         {
+            result["can_predict"] = service.CanPredictFire(weapon->ID);
+            result["confirmed"] = service.EquipmentForPlay() != nullptr;
             result["weapon_state"] = weapon->State;
             result["rounds"] = weapon->Primary->Rounds;
         }
@@ -519,6 +903,16 @@ namespace multiplayer::tests
         result["controller"] = body.Brain ? body.Brain.GetAddress() - GPointer<Character>::Of(&body).GetAddress() : 0;
         result["control"] = body.Brain.GetAddress() == GPointer<LookController>::Of(&body.Controls).GetAddress();
         result["spectating"] = campaign.GetLife().Watching();
+        if (campaign.GetLife().Watching() < Capacity)
+        {
+            const auto& watch = campaign.GetLife().GetSpectator();
+            result["shoulder"] = static_cast<unsigned>(watch.Camera().GetMode());
+            result["body_visible"] = watch.Camera().ShowsBody();
+            result["can_switch"] = watch.CanSwitch();
+            if (const auto* display = black::Display::Get())
+                if (const auto* frame = display->Camera.GetFrame())
+                    result["eye"] = frame->World.Position.Direction;
+        }
         result["rescue"] = campaign.GetLife().Progress();
         result["paused"] = game->Paused;
         result["world_time"] = world->Timer.Time;
@@ -538,33 +932,93 @@ namespace multiplayer::tests
         using Velocity = GPointer<const Vector4>;
         hooks.HookFunction(ProjectilePool::FireGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side)
         {
-            ++launched;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Launcher;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = 0;
+            }
             original(pool, matrix, velocity, side);
         });
         hooks.HookFunction(ProjectilePool::ThrowGrenade, [this](auto& original, GPointer<ProjectilePool> pool, Frame matrix, Velocity velocity, unsigned side, unsigned flag)
         {
-            ++throws;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Hand;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = flag;
+            }
             original(pool, matrix, velocity, side, flag);
         });
         hooks.HookFunction(ProjectilePool::FireRocket, [this](auto& original, GPointer<ProjectilePool> pool, unsigned side, Frame matrix, Velocity velocity, std::uint64_t trail)
         {
-            ++rockets;
+            if (side < ordnance.size() && matrix && velocity)
+            {
+                auto& shot = ordnance[side];
+                ++shot.Rockets;
+                shot.Frame = *matrix;
+                shot.Velocity = *velocity;
+                shot.Effect = trail;
+            }
             original(pool, side, matrix, velocity, trail);
         });
-        hooks.HookFunction(ProjectilePool::RemoveRocket, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        // Read ownership before the title releases the slot. Another side can
+        // launch and detonate while the first grenade is still in flight.
+        const auto recordImpact = [this](const auto& slots, const auto& sides, const Projectile& shot)
         {
-            if (rocket && detonate)
+            for (std::size_t i = 0; i < slots.size(); ++i)
             {
-                ++detonated;
-                impact = rocket->Position;
+                if (&slots[i] != &shot || sides[i] >= ordnance.size())
+                    continue;
+                lastImpact = sides[i];
+                auto& sample = ordnance[lastImpact];
+                ++sample.Detonated;
+                sample.Impact = shot.Position;
+                break;
             }
+        };
+        hooks.HookFunction(ProjectilePool::RemoveRocket, [recordImpact](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> rocket, unsigned detonate, unsigned effect)
+        {
+            if (pool && rocket && detonate)
+                recordImpact(pool->RocketPool, pool->RocketSides, *rocket);
             original(pool, rocket, detonate, effect);
         });
-        hooks.HookFunction(ProjectilePool::DetonateGrenade, [this](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
+        hooks.HookFunction(ProjectilePool::DetonateGrenade, [recordImpact](auto& original, GPointer<ProjectilePool> pool, GPointer<Projectile> grenade)
         {
-            ++detonated;
-            impact = grenade->Position;
+            if (pool && grenade)
+                recordImpact(pool->GrenadePool, pool->GrenadeSides, *grenade);
             original(pool, grenade);
+        });
+        hooks.HookFunction(BulletPool::Spawn, [this](auto& original, GPointer<const Vector4> point, GPointer<BulletPool> pool, GPointer<FireMode> gun, GPointer<const Vector4> direction, float range, float speed, std::uint32_t flags)
+        {
+            const auto actor = gun && gun->Weapon ? gun->Weapon->Owner : nullptr;
+            const auto slot = actor ? PartnerSlot(actor->Object.Key) : Unassigned;
+            if (slot >= Capacity || !point || !direction || !pool)
+                return original(point, pool, gun, direction, range, speed, flags);
+            const auto free = std::ranges::find(pool->Shots, 0, &Bullet::Live);
+            BulletSample next{ bullets[slot].Sequence + 1, *point, *direction };
+            if (!original(point, pool, gun, direction, range, speed, flags))
+                return false;
+            if (free != pool->Shots.end())
+                next.Reach = free->Reach;
+            bullets[slot] = next;
+            return true;
+        });
+        // Observe native deaths separately from the guest's score counter.
+        // A swing can reach an unrelated patrolman before the intended target.
+        hooks.HookFunction(Character::Die, [this, &service](auto& original, std::uint32_t noise, GPointer<void> manager, GPointer<Character> victim, std::uint32_t part, GPointer<const Vector4> direction, float power, GPointer<Character> shooter)
+        {
+            if (watching && service.GetRoom().Mode == Role::Host && shooter && victim && victim->Brain && victim->Object.ID() && !IsPartner(victim->Object.Key))
+            {
+                const auto seat = PartnerSlot(shooter->Object.Key);
+                if (seat != Unassigned)
+                    casualties[casualtyCount++ % casualties.size()] = { victim->Object.ID(), seat };
+            }
+            original(noise, manager, victim, part, direction, power, shooter);
         });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
@@ -575,6 +1029,55 @@ namespace multiplayer::tests
                 ++blasts;
             original(score);
         });
+        // Count the actual local presentation calls, downstream of the server's remote treatment.
+        constexpr std::array<foundry::game::CodeSite, 6> KitEffects = { {
+            { { 0x001EA7A8 }, "E8 ? ? ? ? 5F 5E 83 C4 08 C2 04 00 8B CF E8" },
+            { { 0x001EA835 }, "E8 ? ? ? ? A1 ? ? ? ? 6A 00 6A 00 05 C9" },
+            { { 0x001EA84D }, "E8 ? ? ? ? 8A 97 E1 08 00 00 8B 35" },
+            { { 0x001EA882 }, "E8 ? ? ? ? 83 C4 1C 5F 5E 83 C4 08 C2 04 00" },
+            { { 0x001EA6C4 }, "E8 ? ? ? ? 32 C0 5E C3 8B 35" },
+            { { 0x001EA6E5 }, "E8 ? ? ? ? 50 6A 01 6A 00 68" },
+        } };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "kit presentation", KitEffects))
+        {
+            for (std::size_t i = 0; i < KitEffects.size(); ++i)
+                hooks.HookInstruction(KitEffects[i].Address, [this, i](bjit::hook::InstructionContext&)
+                {
+                    ++kitEffects[i];
+                });
+        }
+
+        // Lose one selection after native action dispatch, before the
+        // sidestep indexes the target table. Leave acquisition to the AI.
+        constexpr foundry::game::CodeSite Step[] = {
+            { { 0x001A403E }, "8B 77 04 8B 86 80 02 00 00 8D 8E 60 01 00 00 8D 04 40 C1 E0 05" },
+            { { 0x001A40CC }, "8B 83 50 08 00 00 85 C0 74 22 83 F8 08 74 1D" }
+        };
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "sidestep interruption", Step))
+        {
+            hooks.HookInstruction(Step[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!interrupt)
+                    return;
+                const GPointer<const GPointer<AIBrain>> state(cpu.GetRegister(bjit::guest::Register::EDI));
+                const auto brain = state[1];
+                if (!brain || !brain->Body || brain->Type < AIBrain::FirstEnemy || brain->Selected < 0)
+                    return;
+                interrupted = brain->Body->Object.ID();
+                if (interrupted)
+                {
+                    interrupt = false;
+                    brain->Selected = -1;
+                }
+            });
+            hooks.HookInstruction(Step[1].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                if (!interrupted || continued)
+                    return;
+                const GPointer<const AIBrain> brain(cpu.GetRegister(bjit::guest::Register::EBX));
+                continued = brain->Body && brain->Body->Object.ID() == interrupted && brain->Selected == -1;
+            });
+        }
         // FireMode::Fire uses an instant trace for AI and the travelling
         // bullet pool for players. Here EBX still owns the mode and the
         // direction at ESP+0x40 already includes the pellet's spread.
@@ -620,6 +1123,7 @@ namespace multiplayer::tests
                     draw.Distance = std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
                     draw.Modified = !pose.GetBuffer();
                     draw.Detached = false;
+                    draw.Count = 0;
                     const auto model = body->Attachments ? body->Attachments->Weapon.As<const black::PickupModel>() : nullptr;
                     if (model && model->Meshes && model->Count)
                         for (const auto& accessory : body->Accessories)
@@ -631,7 +1135,9 @@ namespace multiplayer::tests
                             {
                                 draw.Magazine = accessory->Frame->World;
                                 draw.Detached = true;
+                                continue;
                             }
+                            draw.Equipment[draw.Count++] = accessory->Frame->Local;
                         }
                     for (unsigned i = 0; i < draw.Bones.size(); ++i)
                         if (valid(i))
@@ -681,6 +1187,29 @@ namespace multiplayer::tests
             if (pool->Lifetime != before)
                 ++tracers;
         });
+        hooks.HookFunction(SoundQueue::Submit, [this](auto& original, GPointer<SoundQueue> queue, GPointer<SoundTicket> ticket, GPointer<const PlayRequest> request) -> GPointer<SoundTicket>
+        {
+            const GPointer<SoundTicket> result = original(queue, ticket, request);
+            const auto* world = World::Get();
+            if (world && request && request->Group == PlayRequest::WorldFoleyGroup && request->Sample && request->Sample->Data)
+            {
+                const auto& point = request->Position;
+                const bool accepted = result && result->Entry && request->Gain > 0 && request->Level > 0 &&
+                                      (request->Sample->Data->Flags & Wave::Positional) && request->Sample->Data->Format.Size;
+                cues[cueCount++ % cues.size()] = { request->Sample->Key, world->Timer.Time, { point[0], point[1], point[2] }, false, accepted };
+            }
+            return result;
+        });
+        hooks.HookFunction(SoundDictionary::Search, [this](auto& original, GPointer<SoundDictionary> dictionary, GPointer<const std::uint64_t> key, std::uint32_t random) -> GPointer<SoundSample>
+        {
+            // USA 0x14D636 is the return from the view weapon's own sample lookup.
+            const auto site = original.GetFrame().GetReturnAddress();
+            const GPointer<SoundSample> sample = original(dictionary, key, random);
+            const auto* world = World::Get();
+            if (world && key && site == 0x14D636)
+                cues[cueCount++ % cues.size()] = { *key, world->Timer.Time, {}, true, sample && sample->Data };
+            return sample;
+        });
         // After the positional Play call, ESP points at the saved WeaponSound
         // from ESI. The request is still on the stack at ESP+0x20 (0x14AFD5).
         constexpr foundry::game::CodeSite Played[] = { { { 0x0014B05B }, "5E 8B E5 5D C2 0C 00" } };
@@ -688,11 +1217,10 @@ namespace multiplayer::tests
             hooks.HookInstruction(Played[0].Address, [this](bjit::hook::InstructionContext& cpu)
             {
                 using bjit::guest::Register;
-                const auto stack = cpu.GetRegister(Register::ESP);
-                const auto sound = bjit::guest::Load<std::uint32_t>(stack);
-                auto& calls = playback[sound];
+                const GPointer<const WeaponPlaybackFrame> frame(cpu.GetRegister(Register::ESP));
+                auto& calls = playback[frame->Voice.GetAddress()];
                 ++calls.Attempts;
-                const GPointer<const PlayRequest> request(stack + 0x20);
+                const auto* request = &frame->Request;
                 calls.Gain = request->Gain;
                 if ((cpu.GetRegister(Register::EAX) & 255u) && request->Sample && request->Sample->Data && request->Gain > 0.f)
                 {

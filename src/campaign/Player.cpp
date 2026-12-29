@@ -1,7 +1,10 @@
 #include <multiplayer/campaign/Player.hpp>
 
+#include <foundry/GAllocator.hpp>
+#include <foundry/Logger.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/black/Muzzle.hpp>
+#include <foundry/black/Physics.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/input/controls/ControllerPorts.hpp>
 
@@ -21,6 +24,74 @@ namespace multiplayer::campaign
             if (&pads->Ports[port] == game->Pad.Get())
                 return foundry::input::ControllerPorts::GetActions(port);
         return 0;
+    }
+
+    PlayerSampler::~PlayerSampler()
+    {
+        foundry::GAllocator::Free(allocation);
+    }
+
+    protocol::Controls PlayerSampler::Input(const Player& local, bool blocked) noexcept
+    {
+        using protocol::Controls;
+        Controls pad;
+        const auto* world = local.Ready ? black::World::Get() : nullptr;
+        if (!world || world->LoadState != black::UnitSlot::Ready || world->Level != local.Level || local.Down ||
+            !local.Playing || local.Joining || blocked)
+        {
+            pad.Buttons = Controls::Menu;
+            return pad;
+        }
+        const auto& look = world->Local.Controls;
+        pad.Yaw = std::clamp(local.Yaw, -180.f, 180.f);
+        pad.Pitch = std::clamp(local.Pitch, -90.f, 90.f);
+        pad.Strafe = std::clamp(look.Strafe, -1.f, 1.f);
+        pad.Forward = std::clamp(look.Forward, -1.f, 1.f);
+        pad.Weapon = local.Weapon;
+        pad.Buttons = local.Stance & (Player::Crouched | Player::Using | Player::Suppressed | Player::Action);
+        if (look.AimWanted)
+            pad.Buttons |= Controls::Aim;
+        return pad;
+    }
+
+    bool PlayerSampler::Correct(const session::Correction& step, Player& local)
+    {
+        using namespace black;
+        auto* world = World::Get();
+        if (!Character::Place || !Character::SetPosition || !world || world->LoadState != UnitSlot::Ready || world->Transition ||
+            local.Unit != world->Unit || local.Level != world->Level || world->Local.LifeState != Character::Alive)
+            return false;
+        auto& body = world->Local;
+        if (body.Brain.GetAddress() != GPointer<LookController>::Of(&body.Controls).GetAddress())
+            return false;
+        if (!allocation)
+            allocation = foundry::GAllocator::Allocate(sizeof(Vector4) + 15);
+        if (!allocation)
+            return false;
+        const GPointer<Vector4> point((allocation.GetAddress() + 15) & ~15u);
+        if (step.Placement)
+        {
+            *point = { step.Point[0], step.Point[1], step.Point[2], step.Yaw };
+            Character::Place(GPointer<Character>::Of(&body), point);
+            body.Controls.Yaw = step.Yaw;
+            body.VerticalSpeed = 0;
+            body.PreviousPosition = body.Position;
+            local.Yaw = step.Yaw;
+            foundry::Logger::Info("multiplayer: regrouped by server placement {} in unit {}", step.Placement, world->Unit);
+        }
+        else
+        {
+            *point = body.Position;
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                (*point)[i] += step.Point[i];
+                body.PreviousPosition[i] += step.Point[i];
+            }
+            Character::SetPosition(GPointer<Character>::Of(&body), point);
+        }
+        std::copy_n(body.Position.begin(), 3, local.Feet.begin());
+        previous.Feet = local.Feet;
+        return true;
     }
 
     Player PlayerSampler::Sample() noexcept

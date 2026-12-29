@@ -40,6 +40,58 @@ namespace multiplayer::campaign
         };
     }
 
+    bool Transfer::Coalesce(std::deque<Transfer>& pending) const noexcept
+    {
+        if (Action != Exchange::Move)
+            return false;
+        // Restocking reuses the server key. A new pose must follow its own
+        // placement and cannot replace a pose from the join baseline.
+        for (auto prior = pending.rbegin(); prior != pending.rend(); ++prior)
+        {
+            if (prior->Action == Exchange::Synced)
+                break;
+            if (prior->Item.Key != Item.Key || !prior->Item.Dropped)
+                continue;
+            if (prior->Action != Exchange::Move)
+                break;
+            *prior = *this;
+            return true;
+        }
+        return false;
+    }
+
+    bool Transfer::Allows(std::uint8_t source) const noexcept
+    {
+        if (source)
+            return false;
+        switch (Action)
+        {
+        case Exchange::Grant:
+            return Ticket && Item.Key && Item.Unit;
+        case Exchange::Reject:
+            return Ticket != 0;
+        case Exchange::Place:
+            return !Ticket && Item.Key && Item.Dropped && Item.Unit;
+        case Exchange::Remove:
+        case Exchange::Move:
+            return !Ticket && Item.Key;
+        case Exchange::Synced:
+            return !Ticket && !Item.Key;
+        default:
+            return false;
+        }
+    }
+
+    bool Transfer::InReach(const Vector& feet, const Vector& point, float diameter, float height) noexcept
+    {
+        // USA 0x1EAD05 compares the downward reach with Character::Diameter,
+        // then 0x1EAD46 compares horizontal distance squared with 1.5625.
+        const auto dx = feet[0] - point[0];
+        const auto dz = feet[2] - point[2];
+        const auto dy = feet[1] - point[1];
+        return diameter > 0 && height > 0 && dy <= diameter && dy >= -height && dx * dx + dz * dz <= 1.5625f;
+    }
+
     Event Transfer::Encode() const noexcept
     {
         Event record(Operation::Item);

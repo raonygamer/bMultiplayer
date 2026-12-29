@@ -1,7 +1,11 @@
 #include <multiplayer/campaign/Projectiles.hpp>
 
 #include <foundry/GAllocator.hpp>
+#include <foundry/black/ResourceKey.hpp>
+#include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Combat.hpp>
+#include <multiplayer/campaign/Sightline.hpp>
+#include <multiplayer/protocol/Control.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -12,11 +16,17 @@ namespace multiplayer::campaign
     using namespace black;
 
     Projectiles::Projectiles(API& service, Events& channel, Actors& population, Combat& combat) :
+        spread(std::random_device{}()),
         network(service),
         events(channel),
         actors(population),
         shots(combat)
     {
+    }
+
+    Projectiles::~Projectiles()
+    {
+        foundry::GAllocator::Free(allocation);
     }
 
     template <typename Remove>
@@ -93,6 +103,16 @@ namespace multiplayer::campaign
                 else if (side == ProjectilePool::Enemy && exploding.Hostile)
                     power *= actors.EnemyDamage();
             }
+            else if (body && IsPartner(body->Object.Key) && network.GetRoom().Mode == Role::Host)
+            {
+                const auto* thrower = exploding.Participant ? network.GetPlayer(exploding.Slot) : nullptr;
+                const bool current = thrower && thrower->Ready && thrower->Load == exploding.Load &&
+                                     exploding.Participant == network.GetParticipant(exploding.Slot);
+                if (!HitsGuest(PartnerSlot(body->Object.Key), side, exploding.Slot, current, actors.FriendlyFire()))
+                    return;
+                if (side == ProjectilePool::Enemy && exploding.Hostile)
+                    power *= actors.EnemyDamage();
+            }
             // 0x1C8327 keeps the first source unless a stronger hit arrives
             // before 0x1CE80F applies the accumulated damage.
             if (body && body->Type != Character::Player && body->Brain && body->Brain->Index < blasts.size() && (!body->Explosion.Active || power > body->Explosion.Power))
@@ -121,6 +141,25 @@ namespace multiplayer::campaign
         return &entries[index];
     }
 
+    bool Projectiles::HitsGuest(std::uint8_t slot, unsigned side, std::uint8_t owner, bool current, bool friendly) noexcept
+    {
+        if (!slot || slot >= Capacity)
+            return false;
+        switch (side)
+        {
+        case ProjectilePool::Player:
+            return friendly;
+        case ProjectilePool::Ally:
+            // A relayed guest projectile travels as an ally. Self damage survives friendly fire being off.
+            return owner && owner < Capacity && current && (owner == slot || friendly);
+        case ProjectilePool::Enemy:
+        case 2: // Scenery.
+            return true;
+        default:
+            return false;
+        }
+    }
+
     std::uint8_t Projectiles::GetThrower(const Character& victim) const noexcept
     {
         if (victim.Type == Character::Player || !victim.Brain || victim.Brain->Index >= blasts.size() || !victim.Explosion.Active || victim.Explosion.Side != ProjectilePool::Ally)
@@ -137,6 +176,22 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (room.Local >= Capacity || !pool || !matrix || !velocity || pool != *ProjectilePool::Current)
             return true;
+        if (!replay && room.Mode == Role::Guest && side == ProjectilePool::Player)
+        {
+            // A guest runs the weapon animation. Only the server response may
+            // allocate a projectile, including on the firing machine.
+            const auto* player = network.GetPlayer(room.Local);
+            if (kind == Launch::Kind::Hand)
+                network.RequestAction(protocol::Action::Throw);
+            else if (player && player->Weapon)
+            {
+                const auto* db = WeaponDatabase::Get();
+                const auto* entry = db ? db->Definition(player->Weapon - 1u) : nullptr;
+                if (entry)
+                    network.RequestAction(entry->Name == *ResourceKey::Encode("BG1_BNS") ? protocol::Action::Secondary : protocol::Action::Launch, player->Weapon);
+            }
+            return false;
+        }
         // All three allocators choose the first inactive slot (0x1DCE73,
         // 0x1DD013 and 0x1E35F6). Local and AI launches clear any old owner.
         const bool rocket = kind == Launch::Kind::Rocket;
@@ -162,7 +217,7 @@ namespace multiplayer::campaign
             if (room.Mode != Role::Host || side > ProjectilePool::Ally)
                 return true;
         }
-        if (room.Members == (1u << room.Local))
+        if (!room.HasGuests())
             return true;
         if (entry)
         {
@@ -175,7 +230,7 @@ namespace multiplayer::campaign
             Event event(Operation::Projectile);
             if (rocket ? rocketUpdates : grenadeReports)
             {
-                const auto* host = network.GetPlayer(0);
+                const auto* host = network.GetSample(0);
                 if (host && (host->Stance & Player::ImpactReports))
                 {
                     const auto id = (std::uint64_t{ network.GetParticipant(room.Local) } << 32) | ++sequence;
@@ -189,10 +244,56 @@ namespace multiplayer::campaign
         return true;
     }
 
-    bool Projectiles::Apply(const Event& event, const Player& local)
+    void Projectiles::Input(std::uint8_t slot, const Player& local, Armory& supplies, World& world, Sightline& sight)
     {
-        const auto* shooter = network.GetPlayer(event.Actor());
+        using protocol::Action;
+        const auto* player = network.GetPlayer(slot);
+        if (!player || !player->Playing || !player->Weapon || !actors.Simulated(slot) || !supplies.Ready(slot))
+            return;
+        protocol::Controls pad;
+        Action action = Action::Count;
+        for (const auto key : { Action::Throw, Action::Launch, Action::Secondary })
+            if (network.TakeAction(slot, key, &pad))
+            {
+                action = key;
+                break;
+            }
+        if (action == Action::Count)
+            return;
+        const auto* db = WeaponDatabase::Get();
+        const auto* weapon = db ? db->Definition(player->Weapon - 1u) : nullptr;
+        if (!weapon || !weapon->Optics)
+            return;
+        const auto mode = action == Action::Secondary ? weapon->Optics->Secondary : weapon->Optics;
+        Launch shot;
+        const auto view = Joint::Sight(pad.Yaw, pad.Pitch, player->View[3]);
+        if (!mode || !shot.Aim(view, action, weapon->Name, mode->Player.Damage, weapon->Flash ? weapon->Flash->ThirdPerson : 0, spread))
+            return;
+        auto& origin = shot.Transform[3];
+        const auto& eye = player->View[3];
+        if (!sight.Clear(world, eye, { origin[0], origin[1], origin[2] }))
+            std::ranges::copy(eye, origin.begin());
+        Event event(Operation::Projectile);
+        event.Data[8] = slot;
+        const auto id = (std::uint64_t{ network.GetParticipant(slot) } << 32) | ++sequence;
+        protocol::Write(event.Data, 10, id);
+        protocol::Write(event.Data, Event::Short, shot);
+        if (Spawn(event, local, &supplies, action))
+            events.Post(event, true);
+    }
+
+    void Projectiles::Apply(const Event& event, const Player& local)
+    {
+        if (network.GetRoom().Mode == Role::Guest)
+            Spawn(event, local, nullptr, protocol::Action::Count);
+    }
+
+    bool Projectiles::Spawn(const Event& event, const Player& local, Armory* supplies, protocol::Action action)
+    {
+        const auto slot = event.Actor();
         const auto shot = protocol::Read<Launch>(event.Data, Event::Short);
+        // The dedicated route carries native enemy launches without owning a player seat.
+        const auto* shooter = shot.Side == ProjectilePool::Player ? network.GetPlayer(slot) : network.GetSample(slot);
         const auto pool = *ProjectilePool::Current;
         if (!pool || !shooter || shooter->Unit != local.Unit || shooter->Level != local.Level || !shot.Matches(*shooter, event.Actor()))
             return false;
@@ -201,17 +302,20 @@ namespace multiplayer::campaign
             return false;
         if (!arguments)
         {
-            const auto memory = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
-            if (!memory)
+            allocation = foundry::GAllocator::Allocate(sizeof(Arguments) + 15);
+            if (!allocation)
                 return false;
-            arguments = GPointer<Arguments>((memory.GetAddress() + 15) & ~15u);
+            arguments = GPointer<Arguments>((allocation.GetAddress() + 15) & ~15u);
         }
+        if (supplies && !supplies->Use(slot, action, shooter->Weapon - 1u))
+            return false;
         arguments->Transform = shot.Transform;
         arguments->Velocity = shot.Velocity;
         const auto frame = GPointer<const ProjectilePool::Transform>::Of(&arguments->Transform);
         const auto velocity = GPointer<const Vector4>::Of(&arguments->Velocity);
-        const auto side = shot.Side == ProjectilePool::Player ? ProjectilePool::Ally : shot.Side;
-        if (shot.Side == ProjectilePool::Player)
+        const bool remote = shot.Side == ProjectilePool::Player && slot != network.GetRoom().Local;
+        const auto side = remote ? ProjectilePool::Ally : shot.Side;
+        if (remote)
             launching = { network.GetParticipant(event.Actor()), event.Actor(), shooter->Load };
         replay = &event;
         switch (shot.Type)
@@ -232,7 +336,7 @@ namespace multiplayer::campaign
         launching = {};
         // The native projectile pool spawns ordnance without firing a weapon.
         // Only the player's launch needs a partner report. AI uses its own gun.
-        if (shot.Side == ProjectilePool::Player && shot.Type != Launch::Kind::Hand)
+        if (remote && shot.Type != Launch::Kind::Hand)
             shots.ReportLaunch(event.Actor(), shot.Type, GPointer<const Vector4>::Of(&arguments->Transform[3]));
         return true;
     }

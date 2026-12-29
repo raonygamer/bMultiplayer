@@ -7,20 +7,26 @@ import tempfile
 from pathlib import Path
 import time
 
-from collection import collection
-from combat import contact, delayed_death, explosives, firefight, gestures, gunfire, loadouts, ordnance, paused_shots, pressure, soldier, strikes, suppressors, voices
+from career import career
+from chat import chat, chat_operator, chat_room, protected_chat
+from collection import collection, missed_intel
+from combat import body_contact, contact, crowded_focus, delayed_death, equipment_sounds, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, recoil, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
+from debug_menu import debug_menu
+from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
-from inventory import inventory, throwing
+from inventory import busy_pool, enemy_loot, full_drops, full_pouch, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing
 from link import Link, reconnect, replace_host, silence
-from lobby import configured, idle, lobby, press, regroup, revision
+from lobby import configured, idle, invitations, lobby, press, regroup, revision
 from party import Party
-from progression import leave, page, results, street
+from progression import leave, page, paused_join, results, street
+from radio import radio
 from release import release
-from rules import server_rules
+from rules import dedicated_duel, dedicated_kits, falling_objects, server_rules, wounds
 from scenery import scenery
-from squad import full_room, squad, squad_story, team_rescue
+from squad import full_room, spectator, squad, squad_story, team_rescue
 from story import black_ops, campaign, first_run, story
-from travel import LEVELS, activate, checkpoint, enter, late, scripts, settled, travel, wait_at_door
+from targeting import equal_range, fallen_focus, replacement
+from travel import LEVELS, activate, boundary_loss, checkpoint, door_assist, door_regroup, enter, late, partner_crossings, passages, reentry, scripts, settled, squad_fall, travel, wait_at_door
 
 
 def ready(host, guest):
@@ -146,22 +152,23 @@ def outcome(host, guest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runner", type=Path, default=Path(__file__).resolve().parents[3] / "bRunner")
-    parser.add_argument("--mods", type=Path, required=True, help="unpacked mods directory, build with BMULTIPLAYER_BUILD_SCENARIOS except for release")
+    parser.add_argument("--mods", type=Path, nargs="+", required=True,
+                        help="one staging directory or explicit .bpack/.bmod files, build with BMULTIPLAYER_BUILD_SCENARIOS except for release")
     parser.add_argument("--game", type=Path, help="retail disc image, defaults to bRunner/run/game.iso")
     parser.add_argument("--other-game", type=Path, help="other retail release, for the revision scenario")
     parser.add_argument("--profiles", type=Path, help="storage to copy, defaults to bRunner/run/storage")
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
-    parser.add_argument("--gameplay", action="store_true", help="load the local Gameplay+ multiplayer build")
     scenarios = (
-        "recovery", "rules", "inventory", "drops", "team-rescue", "continuation", "retry-loss", "idle", "configured", "lobby", "revision", "release",
-        "regroup", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "soldier", "strike",
-        "respawn", "credit", "firefight", "contact", "pressure", "gunfire", "pause", "loadouts", "voices", "squad-voices", "suppressors", "scenery",
-        "compound", "travel", "campaign", "campaign-link", "first-run", "story", "demolition", "black-ops", "street",
-        "finish", "crossing", "checkpoint", "scripts", "late", "quit", "abandon", "results", "wait",
-        "collection", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story",
+        "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
+        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "recoil", "equipment-sounds", "grip-loss", "soldier", "strike",
+        "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
+        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
+        "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
+        "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
+        "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "dedicated-crossings", "slope-drop", "squad-crossings", "squad-focus", "public-lobby", "body-contact",
     )
     parser.add_argument("--scenario", choices=scenarios, default="recovery")
-    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel or story")
+    parser.add_argument("--level", type=int, choices=tuple(LEVELS), default=3, help="level for travel, story, reentry or passages")
     args = parser.parse_args()
     if not __debug__:
         parser.error("run with Python assertions enabled")
@@ -169,10 +176,77 @@ def main():
     disc = (args.game or runner / "run/game.iso").resolve()
     profiles = (args.profiles or runner / "run/storage").resolve()
     with tempfile.TemporaryDirectory(prefix="coop-test-") as root:
-        with Party(Path(root), runner, args.mods.resolve(), disc, profiles, args.gameplay, args.guest_fps,
+        with Party(Path(root), runner, [path.resolve() for path in args.mods], disc, profiles, args.guest_fps,
                    release=args.scenario == "release") as party:
             if party.release:
                 release(party)
+                return
+            if args.scenario in ("regroup-delay", "regroup-off"):
+                regroup_policy(party, args.scenario == "regroup-delay")
+                return
+            movement = {"locomotion": "lan", "invite-link": "invite", "public-link": "public"}
+            if args.scenario in movement:
+                locomotion(party, movement[args.scenario])
+                return
+            if args.scenario in ("radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator"):
+                radio(party, ready, args.scenario)
+                return
+            if args.scenario == "chat":
+                chat(party, ready)
+                return
+            if args.scenario in ("invite-chat", "public-chat"):
+                protected_chat(party, public=args.scenario == "public-chat")
+                return
+            if args.scenario == "chat-operator":
+                chat_operator(party)
+                return
+            if args.scenario == "chat-room":
+                chat_room(party)
+                return
+            if args.scenario == "debug-menu":
+                debug_menu(party, ready)
+                return
+            if args.scenario == "correction":
+                correction(party)
+                return
+            if args.scenario == "magazines":
+                magazines(party)
+                return
+            if args.scenario in ("dedicated-crossings", "squad-crossings"):
+                dedicated_crossings(party, 8 if args.scenario == "squad-crossings" else 4)
+                return
+            if args.scenario == "dedicated-patrol":
+                patrol(party)
+                return
+            if args.scenario in ("dedicated-rotation", "dedicated-finale"):
+                rotation(party, args.scenario == "dedicated-finale")
+                return
+            if args.scenario in ("dedicated-capacity", "public-capacity"):
+                capacity(party, args.scenario == "public-capacity")
+                return
+            if args.scenario == "moderation":
+                moderation(party)
+                return
+            if args.scenario == "dedicated-op":
+                operator(party)
+                return
+            if args.scenario == "dedicated-console":
+                console(party)
+                return
+            if args.scenario == "dedicated":
+                dedicated(party)
+                return
+            if args.scenario == "dedicated-kits":
+                dedicated_kits(party)
+                return
+            if args.scenario == "dedicated-duel":
+                dedicated_duel(party)
+                return
+            if args.scenario == "falling-objects":
+                falling_objects(party, ready)
+                return
+            if args.scenario == "wounds":
+                wounds(party, ready)
                 return
             if args.scenario == "rules":
                 server_rules(party, ready)
@@ -181,6 +255,9 @@ def main():
                 if not args.other_game or not args.other_game.is_file():
                     parser.error("--scenario revision requires --other-game with the other release")
                 revision(party, args.other_game.resolve())
+                return
+            if args.scenario in ("career", "career-campaign"):
+                career(party, ready, args.scenario == "career-campaign")
                 return
             if args.scenario == "first-run":
                 first_run(party, ready)
@@ -201,15 +278,27 @@ def main():
             if args.scenario == "idle":
                 idle(party)
                 return
+            if args.scenario in ("invitations", "public-lobby"):
+                invitations(party, public=args.scenario == "public-lobby")
+                return
             if args.scenario == "lobby":
                 lobby(party)
                 return
-            host = party.add("Host", host=True)
+            # The guest fights every wave at melee distance. Keep hostile AI live and use the
+            # server damage rule since client-side invulnerability cannot protect a guest.
+            modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False},
+                     "fallen-host": {"enemy_damage": .25}, "fallen-guest": {"enemy_damage": .25},
+                     "split-focus": {"enemy_damage": .25}, "crowded-focus": {"enemy_damage": .25}, "squad-focus": {"enemy_damage": .25}}
+            host = party.add("Host", host=True, rules=modes.get(args.scenario))
             if args.scenario == "squad-story":
                 squad_story(party, host, ready)
                 return
             if args.scenario == "squad":
                 squad(party, host, ready)
+                return
+            if args.scenario == "missed-intel":
+                with Link(party.port) as link:
+                    missed_intel(party, host, link)
                 return
             if args.scenario == "collection":
                 with Link(party.port) as link:
@@ -218,15 +307,21 @@ def main():
             if args.scenario in ("scenery", "compound"):
                 scenery(party, host, args.scenario == "compound")
                 return
-            level = args.level if args.scenario in ("travel", "story") else 3
-            if args.scenario in ("street", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
+            level = args.level if args.scenario in ("travel", "story", "passages", "reentry") else 3
+            if args.scenario in ("street", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "finish", "crossing", "black-ops", "regroup", "silence", "strike", "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "slope-drop", "contact", "body-contact", "loadouts", "squad-voices", "explosives", "blast-loss", "debris", "soldier"):
                 level = 0
-            elif args.scenario in ("grenades", "gestures"):
+            elif args.scenario == "equipment-sounds":
+                level = 3
+            elif args.scenario == "partner-crossings":
+                level = 5
+            elif args.scenario in ("grenades", "gestures", "grip-loss"):
                 level = 4
-            elif args.scenario == "pressure":
+            elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("link", "silence", "respawn", "credit", "crossing", "blast-loss", "drops"):
+            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry"):
+                assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+            if args.scenario in ("link", "silence", "grip-loss", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
                     if args.scenario == "silence":
                         link.block = "npc"
@@ -235,8 +330,31 @@ def main():
                     ready(host, guest)
                     if args.scenario == "link":
                         reconnect(host, guest, link)
+                    elif args.scenario == "grip-loss":
+                        grip_loss(host, guest, link)
                     elif args.scenario == "drops":
                         throwing(host, guest, link)
+                    elif args.scenario == "busy-pool":
+                        busy_pool(host, guest)
+                    elif args.scenario == "full-drops":
+                        full_drops(party, host, guest, ready)
+                    elif args.scenario == "interrupted-drop":
+                        interrupted_drop(host, guest, link)
+                    elif args.scenario in ("enemy-loot", "host-loot", "protected-drop"):
+                        shooter = host if args.scenario == "host-loot" else guest
+                        enemy_loot(party, host, guest, ready, shooter, donate=args.scenario == "protected-drop")
+                    elif args.scenario == "partner-crossings":
+                        partner_crossings(host, guest)
+                    elif args.scenario == "boundary-loss":
+                        boundary_loss(host, guest, link)
+                    elif args.scenario == "squad-fall":
+                        squad_fall(host, guest)
+                    elif args.scenario == "door-regroup":
+                        door_regroup(host, guest)
+                    elif args.scenario == "seat-change":
+                        seat_change(party, host, guest, link, ready)
+                    elif args.scenario == "readmission":
+                        readmission(host, guest, link)
                     elif args.scenario == "blast-loss":
                         explosives(host, guest, link)
                     elif args.scenario == "crossing":
@@ -252,15 +370,32 @@ def main():
             if args.scenario == "recovery":
                 rescue(host, guest)
                 outcome(host, guest)
+            elif args.scenario == "shared-pickups":
+                ready(host, guest)
+                shared_pickups(party, host, guest, ready)
+            elif args.scenario == "full-pouch":
+                ready(host, guest)
+                full_pouch(host, guest, 3)
             elif args.scenario == "inventory":
                 ready(host, guest)
                 inventory(party, host, guest, ready)
-            elif args.scenario == "team-rescue":
+            elif args.scenario == "slope-drop":
+                ready(host, guest)
+                slope_drop(host, guest)
+            elif args.scenario == "retained":
+                ready(host, guest)
+                retained(party, host, guest, ready)
+            elif args.scenario in ("team-rescue", "door-assist", "spectator"):
                 ready(host, guest)
                 ally = party.add("Ally")
                 ally.join()
                 ready(host, ally)
-                team_rescue(host, guest, ally)
+                if args.scenario == "door-assist":
+                    door_assist(host, guest, ally)
+                elif args.scenario == "spectator":
+                    spectator(host, guest, ally)
+                else:
+                    team_rescue(host, guest, ally)
             elif args.scenario == "continuation":
                 continuation(party, host, guest)
             elif args.scenario == "retry-loss":
@@ -290,15 +425,26 @@ def main():
             elif args.scenario == "demolition":
                 ready(host, guest)
                 story(host, guest, level, late_join=ready)
-            elif args.scenario == "story":
+            elif args.scenario in ("story", "waves"):
                 ready(host, guest)
+                if args.scenario == "waves":
+                    for client in (host, guest):
+                        rules = client.probe("rules")
+                        assert rules["enemy_count"] == 2 and rules["enemy_damage"] == .25, rules
                 story(host, guest, level)
+            elif args.scenario == "passages":
+                ready(host, guest)
+                passages(party, host, guest, level, ready)
+            elif args.scenario == "reentry":
+                ready(host, guest)
+                reentry(party, host, guest, level, ready)
             elif args.scenario == "travel":
                 ready(host, guest)
                 travel(host, guest, level)
-            elif args.scenario == "checkpoint":
+            elif args.scenario in ("checkpoint", "checkpoint-guest"):
                 ready(host, guest)
-                checkpoint(host, guest)
+                patient, leader = (host, guest) if args.scenario == "checkpoint" else (guest, host)
+                checkpoint(patient, leader)
             elif args.scenario == "late":
                 ready(host, guest)
                 late(party, host, guest, ready)
@@ -308,9 +454,15 @@ def main():
             elif args.scenario == "pause":
                 ready(host, guest)
                 paused_shots(host, guest)
+            elif args.scenario == "pause-join":
+                ready(host, guest)
+                paused_join(party, host, guest)
+            elif args.scenario == "switch-recovery":
+                ready(host, guest)
+                switch_recovery(host, guest)
             elif args.scenario == "suppressors":
                 ready(host, guest)
-                suppressors(host, guest, args.gameplay)
+                suppressors(host, guest)
             elif args.scenario in ("voices", "squad-voices"):
                 ready(host, guest)
                 voices(host, guest, args.scenario == "squad-voices")
@@ -320,12 +472,21 @@ def main():
             elif args.scenario == "pressure":
                 ready(host, guest)
                 pressure(host, guest)
+            elif args.scenario == "body-contact":
+                ready(host, guest)
+                body_contact(host, guest)
             elif args.scenario == "contact":
                 ready(host, guest)
                 contact(host, guest)
             elif args.scenario in ("explosives", "debris"):
                 ready(host, guest)
                 explosives(host, guest, debris=args.scenario == "debris")
+            elif args.scenario == "equipment-sounds":
+                ready(host, guest)
+                equipment_sounds(host, guest)
+            elif args.scenario == "recoil":
+                ready(host, guest)
+                recoil(host, guest)
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)
@@ -335,6 +496,32 @@ def main():
             elif args.scenario == "firefight":
                 ready(host, guest)
                 firefight(host, guest)
+            elif args.scenario == "equal-range":
+                ready(host, guest)
+                equal_range(host, guest)
+            elif args.scenario in ("fallen-host", "fallen-guest"):
+                ready(host, guest)
+                fallen_focus(host, guest, args.scenario == "fallen-host")
+            elif args.scenario == "recycled-focus":
+                ready(host, guest)
+                replacement(party, host, guest, ready)
+            elif args.scenario == "split-focus":
+                ready(host, guest)
+                split_focus(host, guest)
+            elif args.scenario in ("crowded-focus", "squad-focus"):
+                ready(host, guest)
+                players = [guest]
+                count = 8 if args.scenario == "squad-focus" else 4
+                for number in range(2, count):
+                    player = party.add(f"Guest{number}")
+                    player.join()
+                    ready(host, player)
+                    players.append(player)
+                assert host.probe()["members"] == (1 << count) - 1
+                crowded_focus(host, players)
+            elif args.scenario == "retarget":
+                ready(host, guest)
+                retarget(host, guest)
             elif args.scenario == "strike":
                 ready(host, guest)
                 strikes(host, guest)

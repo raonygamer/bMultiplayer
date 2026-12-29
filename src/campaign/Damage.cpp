@@ -1,17 +1,23 @@
+#include <multiplayer/campaign/ArmPose.hpp>
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Damage.hpp>
+#include <multiplayer/campaign/Injuries.hpp>
+#include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
+#include <multiplayer/protocol/Control.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
+#include <foundry/black/CombatFrames.hpp>
 #include <foundry/black/UnitProp.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <utility>
 
@@ -24,12 +30,32 @@ namespace multiplayer::campaign
     namespace
     {
         using bjit::guest::Register;
+        /// The ground probe found more than two metres below ESI. BLACK kills
+        /// AI here unless their model is 29..31 (0x181380), before landing.
+        constexpr foundry::game::CodeSite FatalDrop = { { 0x001DF7DC }, "8B 54 24 0C 0F 57 C0 A1 ? ? ? ? 52 8B CE F3 0F 11 86 F0 02 00 00 E8 ? ? ? ? EB 0D" };
+        /// Resume the same ground contact update as the player and allied models.
+        constexpr foundry::game::CodeSite GroundContact = { { 0x001DF807 }, "8A 86 A0 03 00 00 84 C0 74 0A 8B 44 24 54 89 86 60 03 00 00" };
+
+        /// A falling heavy object or a crushing impact qualified at 0x1D5B70.
+        constexpr foundry::game::CodeSite FatalImpact = { { 0x001ED7B8 }, "8B 55 10 0F 57 C0 8B 8F 24 03 00 00 6A 00 52 8B 55 08 52" };
+        /// XMM0 holds the capped damage before BLACK subtracts it from the player's health.
+        constexpr foundry::game::CodeSite ImpactPower = { { 0x001ED8FC }, "F3 0F 10 44 24 18 F3 0F 5C 44 24 0C 0F 2F C8 72 21" };
+        /// Both paths return here after feedback on the local player controller.
+        constexpr foundry::game::CodeSite ImpactEnd = { { 0x001ED980 }, "5F 5E 8B E5 5D C2 10 00" };
+
         /// Player strike dispatches to Character::Strike at 0x1ED6C4, with native hit feedback.
         constexpr foundry::game::CodeSite PlayerStrike = { { 0x001ED5D0 }, "55 8B EC 83 E4 F0 83 EC 24 8B 45 14 05 A0 00 00 00" };
         /// Group zero normally rejects a strike before computing its damage.
         constexpr foundry::game::CodeSite StrikeTeam = { { 0x001DFAA4 }, "85 C0 0F 84 ? ? ? ? 8B 45 0C 0F 28 08 0F 28 87 F0 00 00 00" };
         /// All melee branches join here with the actual power, replacing the caller's hint.
         constexpr foundry::game::CodeSite StrikePower = { { 0x001DFB52 }, "F3 0F 11 45 10 75 14 F3 0F 10 8F F0 02 00 00 F3 0F 5C C8" };
+        /// Return without applying the computed hit to the borrowed squad body.
+        constexpr foundry::game::CodeSite StrikeEnd = { { 0x001DFC21 }, "5F 5E 5B 8B E5 5D C2 10 00" };
+
+        /// The player handler has issued rumble, directional feedback and pain effects.
+        constexpr foundry::game::CodeSite BlastPower = { { 0x001ED56C }, "F3 0F 10 4D 10 F3 0F 59 0D ? ? ? ? F3 0F 10 86 F0 02 00 00 F3 0F 5C C1" };
+        /// Leave the player's health to the server confirmation.
+        constexpr foundry::game::CodeSite BlastEnd = { { 0x001ED5BA }, "5F 5E 5B 8B E5 5D C2 1C 00" };
 
         /// @param requested Hit sound class sent by the host.
         /// @return A noise mapped to a loaded weapon, or zero before the armoury is ready.
@@ -51,18 +77,38 @@ namespace multiplayer::campaign
         }
     }
 
-    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives) :
+    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients) :
         network(service),
         actors(characters),
         events(channel),
         shots(replay),
-        projectiles(explosives)
+        projectiles(explosives),
+        injuries(patients)
     {
+    }
+
+    Damage::~Damage()
+    {
+        foundry::GAllocator::Free(allocation);
     }
 
     std::uint8_t Damage::GetAttacker() const noexcept
     {
         return source != Unassigned ? source : shots.GetShooter();
+    }
+
+    void Damage::ResolveImpact(bjit::hook::InstructionContext& cpu, float power)
+    {
+        const GPointer<const Character> body(cpu.GetRegister(Register::EDI));
+        if (!body)
+            return;
+        if (actors.IsRemote(*body) && IsPartner(body->Object.Key))
+            injuries.Hurt(PartnerSlot(body->Object.Key), power);
+        else if (!actors.IsFollowing())
+            return;
+        // Neither the AI controller on a partner nor the guest's predicted
+        // collision owns a player health transition or native death callback.
+        cpu.ContinueAt(ImpactEnd.Address);
     }
 
     template <typename Hit>
@@ -106,31 +152,39 @@ namespace multiplayer::campaign
     bool Damage::Install(foundry::HookGroup& hooks)
     {
         if (!Character::Die || !Character::DeathManager || !WeaponDatabase::Current || !WeaponDatabase::NoiseWeapons || !WeaponDatabase::NoiseClasses || !MissionScore::RecordKill ||
-            !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact)
+            !WeaponInstance::Melee || !Character::Strike || !Character::Blast || !Character::Crush || !Character::Impact || !Character::PlayerImpact)
             return false;
-        constexpr std::array sites = { PlayerStrike, StrikeTeam, StrikePower };
-        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign strikes", sites))
+        constexpr std::array Sites = { PlayerStrike, StrikeTeam, StrikePower, StrikeEnd, BlastPower, BlastEnd, FatalDrop, GroundContact, FatalImpact, ImpactPower, ImpactEnd };
+        if (!foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "campaign damage", Sites))
             return false;
         hooks.HookInstruction(StrikeTeam.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            if (source == Unassigned || !actors.FriendlyFire())
-                return;
             const GPointer<const Character> body(cpu.GetRegister(Register::EDI));
-            if (body && body->Type == Character::Player)
+            if (body && ((source != Unassigned && actors.FriendlyFire() && body->Type == Character::Player) ||
+                         (IsPartner(body->Object.Key) && network.GetRoom().Mode == Role::Host)))
                 cpu.GetRegister(Register::EAX) = 1;
         });
         hooks.HookInstruction(StrikePower.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            const auto scale = actors.EnemyDamage();
-            if (scale == 1.f)
-                return;
             const GPointer<const Character> victim(cpu.GetRegister(Register::EDI));
-            if (victim && victim->Type == Character::Player)
+            if (!victim)
+                return;
+            const bool player = victim->Type == Character::Player;
+            const auto slot = PartnerSlot(victim->Object.Key);
+            if (!player && slot == Unassigned)
+                return;
+            const auto attacker = GPointer<const StrikeFrame>(cpu.GetRegister(Register::EBP))->Attacker;
+            const bool hostile = attacker && Actors::IsEnemy(*attacker);
+            auto& power = cpu.GetXMM(0).F32[0];
+            if (hostile)
+                power *= actors.EnemyDamage();
+            if (!player)
             {
-                const auto attacker = *GPointer<GPointer<const Character>>(cpu.GetRegister(Register::EBP) + 0x14);
-                if (attacker && Actors::IsEnemy(*attacker))
-                    cpu.GetXMM(0).F32[0] *= scale;
+                injuries.Hurt(slot, power);
+                cpu.ContinueAt(StrikeEnd.Address);
             }
+            else if (actors.IsFollowing() && (hostile || source != Unassigned))
+                power = 0;
         });
         hooks.HookFunction(MissionScore::RecordKill, [this](auto& original, GPointer<MissionScore> score)
         {
@@ -142,35 +196,76 @@ namespace multiplayer::campaign
             kind |= static_cast<std::uint8_t>(score->KillFlags);
             score->KillFlags = 0;
         });
+        hooks.HookFunction(WeaponInstance::Melee, [this](auto& original, GPointer<WeaponInstance> weapon)
+        {
+            // The animation marker fires for misses as well. The authority chooses
+            // the victim without a name, damage amount or ray from the caller.
+            if (weapon && network.GetRoom().Mode == Role::Guest)
+                if (const auto* world = World::Get(); world && weapon->Owner.Get() == &world->Local)
+                    network.RequestAction(protocol::Action::Strike);
+            original(weapon);
+        });
         hooks.HookFunction(Character::Strike, [this](auto& original, GPointer<Character> body, unsigned first, GPointer<const Vector4> direction, unsigned third, GPointer<Character> attacker)
         {
             if (!body || !actors.IsRemote(*body))
                 return original(body, first, direction, third, attacker);
             const auto* world = World::Get();
-            if (!direction || !world || attacker.Get() != &world->Local || body->Object.Key == Identity{})
+            if (!direction || !world || !attacker || body->Object.Key == Identity{})
                 return;
-            Event event(Operation::Melee);
-            Write(event.Data, 10, body->Object.Key);
-            if (const auto target = PartnerSlot(body->Object.Key); target != Unassigned)
+            if (IsPartner(body->Object.Key) && network.GetRoom().Mode == Role::Host)
             {
-                if (!actors.FriendlyFire())
-                    return;
-                Write(event.Data, 38, network.GetParticipant(target));
+                // Let BLACK choose the damage from the attack angle and equipment.
+                // The strike power hook debits the guest instead of the squad proxy.
+                const bool local = attacker.Get() == &world->Local && !network.GetRoom().IsDedicatedServer();
+                if (Actors::IsEnemy(*attacker) || (actors.FriendlyFire() && (local || source != Unassigned)))
+                    original(body, first, direction, third, attacker);
             }
-            else
-                event.SetGeneration(actors.Generation(body->Object.Key));
-            Write(event.Data, 22, Vector4{ (*direction)[0], (*direction)[1], (*direction)[2], 0 });
-            events.Post(event);
+        });
+        hooks.HookInstruction(BlastPower.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            if (actors.IsFollowing())
+                cpu.ContinueAt(BlastEnd.Address);
         });
         hooks.HookFunction(Character::Blast, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float power, GPointer<const Vector4> origin, unsigned fifth, unsigned side, unsigned last)
         {
+            if (body && actors.IsRemote(*body) && IsPartner(body->Object.Key))
+            {
+                // The delayed shock wave now includes simultaneous contributions.
+                // The player handler multiplies the total by 0.8 at 0x1ED571.
+                injuries.Hurt(PartnerSlot(body->Object.Key), power * .8f);
+                return;
+            }
             Impact(body, [&]
             {
                 original(body, first, second, power, origin, fifth, side, last);
             }, origin.Get(), power, side);
         });
+        hooks.HookInstruction(FatalDrop.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            // A partner may wear an enemy model. Only the server can retire
+            // its players or decide which mission actors died in a fall.
+            const GPointer<const Character> body(cpu.GetRegister(Register::ESI));
+            if (body && actors.IsRemote(*body))
+                cpu.ContinueAt(GroundContact.Address);
+        });
+        hooks.HookInstruction(FatalImpact.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            ResolveImpact(cpu, 1200.f);
+        });
+        hooks.HookInstruction(ImpactPower.Address, [this](bjit::hook::InstructionContext& cpu)
+        {
+            ResolveImpact(cpu, cpu.GetXMM(0).F32[0]);
+        });
         hooks.HookFunction(Character::Impact, [this](auto& original, GPointer<Character> body, unsigned first, unsigned second, float impulse, GPointer<void> object)
         {
+            if (body && actors.IsRemote(*body) && IsPartner(body->Object.Key))
+            {
+                // Use BLACK's player volume, speed and direction tests on this
+                // character. Both successful branches exit before player feedback.
+                if (object && network.GetRoom().Mode == Role::Host)
+                    Character::PlayerImpact(body, first, second, impulse, object);
+                return;
+            }
             Impact(body, [&]
             {
                 original(body, first, second, impulse, object);
@@ -178,6 +273,8 @@ namespace multiplayer::campaign
         });
         hooks.HookFunction(Character::Crush, [this](auto& original, GPointer<Character> body, GPointer<void> object, float impulse)
         {
+            // Character-on-character crush at 0x1D601F is AI-only and
+            // expressly excludes all three squad types at 0x1D6028.
             Impact(body, [&]
             {
                 original(body, object, impulse);
@@ -203,7 +300,7 @@ namespace multiplayer::campaign
 
     void Damage::Send(Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
     {
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         if (!host || !host->Ready)
             return;
         if (pending == key)
@@ -236,10 +333,10 @@ namespace multiplayer::campaign
     {
         if (!ray)
         {
-            const auto block = foundry::GAllocator::Allocate(31);
-            if (!block)
+            allocation = foundry::GAllocator::Allocate(31);
+            if (!allocation)
                 return false;
-            ray = GPointer<Vector4>((block.GetAddress() + 15) & ~15u);
+            ray = GPointer<Vector4>((allocation.GetAddress() + 15) & ~15u);
         }
         const auto length = std::hypot(vector[0], vector[1], vector[2]);
         if (!(length < 4096))
@@ -251,67 +348,32 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Damage::Strike(const Event& event, World& world)
+    void Damage::Strike(std::uint8_t slot, World& world, Armory& supplies, Sightline& sight)
     {
-        const auto room = network.GetRoom();
-        const auto* player = network.GetPlayer(event.Actor());
-        if (!player || !player->Ready || player->Down || player->Joining || player->Unit != world.Unit)
+        const auto* player = network.GetPlayer(slot);
+        protocol::Controls pad;
+        if (!player || !player->Playing || !player->Weapon || !actors.Simulated(slot) || !supplies.Ready(slot) ||
+            !network.TakeAction(slot, protocol::Action::Strike, &pad))
             return;
-        const auto key = Read<Identity>(event.Data, 10);
-        const auto slot = PartnerSlot(key);
-        if (slot != Unassigned)
+        auto* attacker = actors.Partner(slot);
+        if (!attacker || !supplies.Use(slot, protocol::Action::Strike, player->Weapon - 1u))
+            return;
+        const auto forward = Joint::View(pad.Yaw, pad.Pitch).Forward;
+        auto* target = Melee::Select(world, sight, actors, network, slot, player->View[3], forward);
+        if (!target || !Direction({ forward[0], forward[1], forward[2], 0 }))
+            return;
+        const auto previous = std::exchange(source, slot);
+        const auto category = std::exchange(kind, 0);
+        if (target == &world.Local)
         {
-            if (!actors.FriendlyFire() || slot == event.Actor() || network.GetParticipant(slot) != Read<std::uint32_t>(event.Data, 38))
-                return;
-            const auto* victim = network.GetPlayer(slot);
-            if (!victim || !victim->Ready || victim->Down || victim->Joining || victim->Unit != world.Unit || victim->Level != player->Level)
-                return;
-            const auto& a = victim->Feet;
-            const auto& b = player->Feet;
-            if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= 3.f))
-                return;
-            if (slot != room.Local)
-            {
-                if (room.Mode == Role::Host)
-                    events.Post(event, true);
-                return;
-            }
-            auto* partner = actors.Partner(event.Actor());
-            if (partner && Direction(Read<Vector4>(event.Data, 22)))
-            {
-                using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
-                const StrikePlayer strike(PlayerStrike.Address);
-                // Attribute the native call only for its duration, including the
-                // score guard if the blow downs this player.
-                const auto previous = std::exchange(source, event.Actor());
-                strike(GPointer<Character>::Of(&world.Local), 0, ray, 1.f, GPointer<Character>::Of(partner));
-                source = previous;
-                kind = 0;
-            }
-            return;
+            using StrikePlayer = foundry::GFunction<void(foundry::InRegister<Register::ECX, GPointer<Character>>, unsigned, GPointer<const Vector4>, float, GPointer<Character>)>;
+            const StrikePlayer strike(PlayerStrike.Address);
+            strike(GPointer<Character>::Of(target), 0, ray, 60.f, GPointer<Character>::Of(attacker));
         }
-        if (room.Mode != Role::Host)
-            return;
-        auto* target = Actors::Find(key);
-        auto* attacker = actors.Partner(event.Actor());
-        if (!target || !attacker || target->LifeState != Character::Alive || IsPartner(key) || target->Brain->Type < AIBrain::FirstEnemy)
-            return;
-        if (event.GetGeneration() != actors.Generation(key))
-            return;
-        // Allow one snapshot of movement, but never a hit across the room.
-        float gap = 0;
-        for (unsigned i = 0; i < 3; ++i)
-        {
-            const float delta = target->Position[i] - player->Feet[i];
-            gap += delta * delta;
-        }
-        if (gap <= 9 && Direction(Read<Vector4>(event.Data, 22)))
-        {
-            source = event.Actor();
-            Character::Strike(GPointer<Character>::Of(target), 0, ray, 0, GPointer<Character>::Of(attacker));
-            source = Unassigned;
-            kind = 0;
-        }
+        else
+            Character::Strike(GPointer<Character>::Of(target), 0, ray, std::bit_cast<std::uint32_t>(60.f), GPointer<Character>::Of(attacker));
+        source = previous;
+        kind = category;
     }
 
     void Damage::Apply(const Event& event, World& world)

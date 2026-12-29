@@ -44,7 +44,9 @@ namespace multiplayer::campaign
                             const auto path = std::format("levels/level_{:02}/fpguns/{}.db", level, stem);
                             if (!disc->Contains(path))
                                 continue;
-                            entry.Actions = WeaponClips::Read(disc->ReadFile(path), WeaponParts::Bone(entry.Key));
+                            const auto audio = std::format("levels/level_{:02}/fpguns/{}.wdd", level, stem);
+                            const auto samples = disc->Contains(audio) ? disc->ReadFile(audio) : std::vector<std::byte>{};
+                            entry.Actions = WeaponClips::Read(disc->ReadFile(path), WeaponParts::Bone(entry.Key), samples);
                             if (entry.Actions.Count)
                                 break;
                         }

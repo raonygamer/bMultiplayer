@@ -1,10 +1,12 @@
 """Run the campaign's actual primary objectives without forcing victory."""
 
 from concurrent.futures import ThreadPoolExecutor
+import math
 import time
 
-from combat import enemies
+from combat import aim_at_torso, enemies
 from lobby import discover, host_room, join_by_port, press
+from party import PlayerDown
 from progression import final_counts, finish, page, street
 from travel import LEVELS, centre, travel, triggers
 
@@ -157,13 +159,13 @@ def visit(host, guest, key):
     for client in (host, guest):
         client.wait(lambda: triggers(client, True).get(key, {}).get("armed"),
                     f"enable the mission trigger {key:x}", 12)
-    guest.move(centre(triggers(guest, True)[key]))
+    guest.move(centre(triggers(guest, True)[key]), script=key)
     for client in (host, guest):
         client.wait(lambda: not triggers(client, True)[key]["armed"], f"execute the trigger {key:x}", 6)
 
 
 def destroy(source, observer, unit, key, hits):
-    """Break one piece at a time in the final resident unit and compare each state."""
+    """Exercise both copies of the damage hook. Only the server may commit a change."""
     def pieces(client):
         props = client.probe("props", unit=unit, target=key, part=256)["props"]
         return [(p["part"], p["state"]) for p in props if p["damageable"]]
@@ -171,16 +173,73 @@ def destroy(source, observer, unit, key, hits):
     current = pieces(source)
     assert current and current == pieces(observer), (key, current, pieces(observer))
     for _ in range(hits):
-        result = source.probe("break", unit=unit, target=key, part=current[0][0])
+        server, replica = (source, observer) if source.host else (observer, source)
+        if not source.host:
+            # A direct client-side break has no corresponding shot in the simulation.
+            rejected = source.probe("break", unit=unit, target=key, part=current[0][0])
+            assert rejected.get("broken") == key and pieces(replica) == pieces(server) == current
+        result = server.probe("break", unit=unit, target=key, part=current[0][0])
         assert result.get("broken") == key, result
-        source.wait(lambda: pieces(source) != current, f"damage {key:x}", 4)
-        current = pieces(source)
-        observer.wait(lambda: pieces(observer) == current, f"share {key:x} state {current}", 4)
+        server.wait(lambda: pieces(server) != current, f"damage {key:x}", 4)
+        current = pieces(server)
+        replica.wait(lambda: pieces(replica) == current, f"share {key:x} state {current}", 4)
     assert not current, (key, current)
+
+
+def rescue_defender(host, guest):
+    """Use the host's interact action when live fire downs the guest between attacks."""
+    slot = guest.probe("lobby")["slot"]
+    assert host.probe("locomotion", slot=slot)["down"]
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest.wait(lambda: guest.probe()["spectating"] == 0, "spectate the host at the defence", 8)
+    origin = host.probe()["position"][:3]
+    # The spectating camera can be well away from the body. Approach the
+    # confirmed position, and try the other side if the wall blocks a landing.
+    for offset in (1.25, -1.25):
+        x, y, z = host.probe("locomotion", slot=slot)["position"]
+        host.move([x + offset, y, z])
+        time.sleep(.5)
+        host.key("f", 3.2)
+        if not host.probe("locomotion", slot=slot)["down"]:
+            break
+    guest.wait(lambda: guest.probe()["control"], "rejoin the defence after rescue", 6)
+    assert not host.probe("locomotion", slot=slot)["down"]
+    host.move(origin)
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    print("Host revived the fallen guest during the Treneska defence", flush=True)
+
+
+def hold_attack(host):
+    """Hold deployed soldiers past the old 20-second timeout without stopping the mission clock."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    try:
+        start = host.probe()["world_time"]
+        host.wait(lambda: host.probe()["world_time"] >= start + 22, "keep the final attack engaged", 38)
+        assert not host.probe("actors")["free"]
+        print("All mission controllers still in use after 22 simulation seconds", flush=True)
+    finally:
+        assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+
+
+def check_entrances(server, client, blocked, alternate):
+    """Compare first live frames, including the untouched scripted attack."""
+    for name, records in (("Host", server), ("Guest", client)):
+        positions = {key: feet[:3] for key, feet in records["arrivals"]}
+        entrants = [key for key, source in records["actors"] if source in blocked and key != source]
+        assert len(entrants) == len(blocked), (name, entrants)
+        for key in entrants:
+            assert math.dist(positions[key], alternate) < .65, (name, hex(key), positions[key])
+        for key, point in blocked.items():
+            assert math.dist(positions[key], point) < .65, (name, hex(key), positions[key])
+        print(f"{name} saw both extra soldiers at the cleared entrance and both originals at their own", flush=True)
 
 
 def defend(host, guest):
     """Defend the Treneska position through native spawn, damage and death callbacks."""
+    initial = guest.probe()["kills"]
+    passes = int(host.probe("rules")["enemy_count"])
+    assert host.probe("defence", start=True, interrupt=passes > 1)["watching"]
+    assert guest.probe("defence", start=True)["watching"]
     for key in (0x72AE332601C7CBA8, 0x72AE332601C7D0A5, 0x72AE332601C7D0A6,
                 0x72AE332601C7D196, 0x72AE332601C7D19C):
         visit(host, guest, key)
@@ -192,25 +251,113 @@ def defend(host, guest):
         0xD149, 0xD14A, 0xD14B, 0xDDEF, 0xDE13,
         0xD172, 0xD171, 0xD170, 0xD16F, 0xD197, 0xD199,
         0xD1E3, 0xD1E4, 0xD1C4, 0xD1C3, 0xD1C2, 0xD1C1, 0xDDF4, 0xDDF2, 0xDDF1)}
-    initial = guest.probe()["kills"]
-    deadline = time.monotonic() + 90
+    seat = guest.probe("lobby")["slot"]
+    seen = {key: set() for key in attackers}
+    attempts = {}
+    held = False
+    # Stand on one entrance in the second attack. Two delayed placements
+    # are inside the clearance radius. Only the third entrance is free.
+    blocked = {0x72AE332601C7D16F: [-827.138, -.738, 503.051],
+               0x72AE332601C7D170: [-825.988, -1.289, 501.814]}
+    entrance = blocked[0x72AE332601C7D170]
+    alternate = [-825.669, -.72, 504.833]
+    waiting = guest.probe()["position"][:3] if passes > 1 else None
+    prior = None
+    deadline = time.monotonic() + 90 * passes
     while not host.probe("objectives")["counts"][0]:
         if time.monotonic() >= deadline:
-            raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills")
+            living = {hex(k): (a["health"], attempts.get(k, 0)) for k, a in enemies(host).items()
+                      if a.get("source", k) in attackers}
+            raise TimeoutError(f"Defence stalled after {guest.probe()['kills'] - initial} guest kills, HP and attempts {living}")
         roster = enemies(host)
+        # The final nine placements compete for fewer free controllers. Keep
+        # the front line alive long enough to exercise the waiting arrivals.
+        if passes > 1 and not held and any(a.get("source") == 0x72AE332601C7D1C1 for a in roster.values()):
+            if not host.probe("actors")["free"]:
+                before = time.monotonic()
+                hold_attack(host)
+                deadline += time.monotonic() - before
+                held = True
+                continue
+        if passes > 1 and prior is None and any(a.get("source") == 0x72AE332601C7D171 for a in roster.values()):
+            prior = host.probe()["position"][:3]
+            host.move(entrance)
         peers = enemies(guest)
-        target = next((key for key in roster if key in attackers and key in peers), None)
+        target = None
+        for key, actor in roster.items():
+            source = actor.get("source", key)
+            if source not in attackers or key not in peers:
+                continue
+            assert peers[key].get("source", key) == source
+            seen[source].add(key)
+            # Avoid pursuing one moving target while ignoring everyone else.
+            if target is None or attempts.get(key, 0) < attempts.get(target, 0):
+                target = key
+        if prior and all(seen[source] for source in blocked):
+            host.move(prior)
+            prior = []
         if not target:
+            # A melee kill can otherwise leave the guest occupying the last
+            # free entrance while both players wait for the next arrival.
+            if prior and math.dist(guest.probe()["position"][:3], entrance) < 7:
+                try:
+                    guest.move(waiting)
+                except PlayerDown:
+                    rescue_defender(host, guest)
+            if all(len(ids) == passes for ids in seen.values()) and not any(
+                    a.get("source", k) in attackers for k, a in roster.items()):
+                # The final script runs several seconds after combat has ended.
+                host.wait(lambda: host.probe("objectives")["counts"][0], "confirm the last defence wave", 12)
+                break
             time.sleep(.4)
             continue
         x, y, z = roster[target]["position"][:3]
-        guest.move([x, y, z - .9])
-        time.sleep(.18)
-        if target in enemies(guest):
-            guest.probe("strike", target=target)
+        # The patrol can run past the player or crouch behind cover.
+        # Change approach after two swings from one side of the soldier.
+        count = attempts.get(target, 0)
+        attempts[target] = count + 1
+        heading = (count // 2 % 4) * math.pi / 2
+        try:
+            guest.move([x - math.sin(heading) * .9, y, z - math.cos(heading) * .9], heading)
+        except PlayerDown:
+            rescue_defender(host, guest)
+            continue
+        time.sleep(.08 if count >= 2 else .18)
+        opponent = enemies(guest).get(target)
+        if opponent:
+            if count >= 2:
+                aim_at_torso(guest, opponent)
+            if not guest.probe("swing")["swing"]:
+                rescue_defender(host, guest)
+                continue
             time.sleep(.24)
+    # The server can hit a nearby patrolman during the same fight. Require
+    # one credit per distinct victim instead of assuming a fixed kill count.
+    log = host.probe("defence")
+    peer = guest.probe("defence")
+    count = log["total"]
+    assert 0 < count <= len(log["deaths"]), (count, log)
+    victims = [d["key"] for d in log["deaths"][-count:] if d["slot"] == seat]
+    assert victims and len(victims) == len(set(victims)), list(map(hex, victims))
     kills = guest.probe()["kills"] - initial
-    assert 0 < kills <= len(attackers), kills
+    assert kills == len(victims), (kills, list(map(hex, victims)))
+    if passes > 1:
+        assert held, "the last wave did not fill the controller pool"
+        check_entrances(log, peer, blocked, alternate)
+        # A native soldier can kill a new arrival between two swings.
+        # Require the same live identities on both copies, even for those
+        # short-lived actors, without assuming simultaneous debugger polls.
+        def deployed(data):
+            return {(key, source) for key, source in data["actors"] if source in attackers}
+
+        server, client = deployed(log), deployed(peer)
+        assert server == client, (server - client, client - server)
+        for source in attackers:
+            group = {key for key, origin in server if origin == source}
+            assert source in group and len(group) == passes, (hex(source), list(map(hex, group)))
+        print(f"Both copies observed {len(server)} live attackers from {len(attackers)} placements", flush=True)
+        assert log["interrupted"] and log["continued"], log
+        print(f"Interrupted {log['interrupted']:x} during movement, reached completion checks, reacquired {log['reacquired']}", flush=True)
     print(f"Survived all three waves with {kills} guest kills", flush=True)
 
 

@@ -123,6 +123,38 @@ namespace multiplayer::campaign
         return { { z, 0, -x }, { -x * y, horizontal, -z * y }, { x * horizontal, y, z * horizontal } };
     }
 
+    ViewFrame Joint::Sight(float yaw, float pitch, const Vector& eye) noexcept
+    {
+        const auto aim = View(yaw, pitch);
+        return { aim.Right, aim.Up, aim.Forward, eye };
+    }
+
+    bool Joint::Adjust(ViewFrame& view) const noexcept
+    {
+        const auto offset = Add(Position, view[3], -1.f);
+        // A camera can move within reach and roll. Only the accepted controls direct a shot.
+        if (Forward != view[2] || !(Dot(offset, offset) <= 1.f) || !(std::abs(Dot(Right, Right) - 1.f) < .001f) ||
+            !(std::abs(Dot(Up, Up) - 1.f) < .001f) || !(std::abs(Dot(Right, Up)) < .001f) ||
+            !(std::abs(Dot(Right, Forward)) < .001f) || !(std::abs(Dot(Up, Forward)) < .001f) ||
+            !(Dot(Cross(Right, Up), Forward) > .999f))
+            return false;
+        view = { Right, Up, Forward, Position };
+        return true;
+    }
+
+    bool Joint::Orient(const std::array<float, 4>& value) noexcept
+    {
+        const auto [x, y, z, w] = value;
+        const float norm = x * x + y * y + z * z + w * w;
+        if (!(norm > .01f && norm < 9.f))
+            return false;
+        const float scale = 2.f / norm;
+        Right = { 1.f - scale * (y * y + z * z), scale * (x * y + z * w), scale * (x * z - y * w) };
+        Up = { scale * (x * y - z * w), 1.f - scale * (x * x + z * z), scale * (y * z + x * w) };
+        Forward = { scale * (x * z + y * w), scale * (y * z - x * w), 1.f - scale * (x * x + y * y) };
+        return true;
+    }
+
     Vector Joint::Rotate(Vector local) const noexcept
     {
         return Add(Add(Add({}, Right, local[0]), Up, local[1]), Forward, local[2]);
@@ -131,6 +163,13 @@ namespace multiplayer::campaign
     Vector Joint::Inverse(Vector direction) const noexcept
     {
         return { Dot(Right, direction), Dot(Up, direction), Dot(Forward, direction) };
+    }
+
+    Joint Joint::Straighten() const noexcept
+    {
+        Joint result{ { Right[0], Up[0], Forward[0] }, { Right[1], Up[1], Forward[1] }, { Right[2], Up[2], Forward[2] } };
+        result.Position = Add(Position, result.Rotate(Position), -1.f);
+        return result;
     }
 
     Joint Joint::Transform(const Joint& child) const noexcept
@@ -154,7 +193,7 @@ namespace multiplayer::campaign
 
     bool ArmSample::Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept
     {
-        if (!player.Weapon || !Valid(pose.Gun) || !Valid(pose.Support))
+        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support) || !View.Encode(pose.View))
             return false;
         Level = player.Level;
         Unit = player.Unit;
@@ -163,6 +202,7 @@ namespace multiplayer::campaign
         Flags = (pose.Aiming ? Sights : 0) | (pose.Released > 0.f ? FreeHand : 0);
         Action = player.Stance & Player::Action;
         Time = static_cast<std::uint16_t>(now);
+        Clock = pose.Clock;
         Gun = Pack(pose.Gun);
         Support = Pack(pose.Support);
         Magazine = Pack(Valid(pose.Magazine) ? pose.Magazine : Joint{});
@@ -171,14 +211,15 @@ namespace multiplayer::campaign
 
     bool ArmSample::Decode(const Player& player, ArmPose& pose) const noexcept
     {
-        if (!Weapon || Weapon != player.Weapon || Level != player.Level || Unit != player.Unit || Load != player.Load || (Flags & ~(Sights | FreeHand)) ||
+        if (!Weapon || !Clock.Valid() || Weapon != player.Weapon || Level != player.Level || Unit != player.Unit || Load != player.Load || (Flags & ~(Sights | FreeHand)) ||
             (Action & ~Player::Action) || (Action & (Action - 1)))
             return false;
         ArmPose result;
-        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine))
+        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine) || !View.Decode(result.View))
             return false;
         result.Aiming = (Flags & Sights) != 0;
         result.Action = Action;
+        result.Clock = Clock;
         result.Raised = result.Aiming ? 1.f : 0.f;
         result.Released = (Flags & FreeHand) ? 1.f : 0.f;
         pose = result;
@@ -191,9 +232,14 @@ namespace multiplayer::campaign
         if (!sample.Decode(player, next))
             return false;
         const auto step = static_cast<std::uint16_t>(sample.Time - sent);
-        duration = 0;
-        if (weapon == sample.Weapon && load == sample.Load && unit == sample.Unit && now - received < 150 && step && step < 150)
-            duration = std::clamp<std::uint16_t>(step, 8, 60);
+        const bool tracking = weapon == sample.Weapon && load == sample.Load && unit == sample.Unit && now - received <= 200;
+        if (tracking && (!step || step >= 0x8000))
+            return false;
+        // Packets may bunch up. Start from the displayed pose, rather than
+        // jumping to the previous target while it is still being approached.
+        ArmPose displayed;
+        const bool blend = tracking && step < 150 && Read(now, displayed);
+        duration = blend ? std::clamp<std::uint16_t>(step, 8, 60) : 0;
         // The animation has already moved the wrists. Fade the additional
         // shoulder lift and grip constraints over the same transition.
         if (duration)
@@ -206,7 +252,7 @@ namespace multiplayer::campaign
             next.Raised = follow(current.Raised, next.Raised, 155.f);
             next.Released = follow(current.Released, next.Released, 140.f);
         }
-        previous = duration ? current : next;
+        previous = blend ? displayed : next;
         current = next;
         weapon = sample.Weapon;
         load = sample.Load;
@@ -225,8 +271,13 @@ namespace multiplayer::campaign
         if (elapsed < duration)
         {
             const auto t = static_cast<float>(elapsed) / duration;
+            pose.View = Joint::Blend(previous.View, current.View, t);
             pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
             pose.Support = Joint::Blend(previous.Support, current.Support, t);
+            if (current.Clock.Clip == previous.Clock.Clip && current.Clock.Tick >= previous.Clock.Tick)
+                pose.Clock.Tick = static_cast<std::uint16_t>(std::lerp(static_cast<float>(previous.Clock.Tick), static_cast<float>(current.Clock.Tick), t));
+            else if (t < .5f)
+                pose.Clock = previous.Clock;
             // The same locator switches from a falling magazine to the
             // replacement. Never interpolate the spent one back into the hand.
             const auto travel = Add(current.Magazine.Position, previous.Magazine.Position, -1.f);
@@ -235,6 +286,24 @@ namespace multiplayer::campaign
             pose.Raised = std::lerp(previous.Raised, current.Raised, t);
             pose.Released = std::lerp(previous.Released, current.Released, t);
         }
+        return true;
+    }
+
+    bool ArmTrack::Present(std::uint64_t now, const Joint& facing, ArmPose& pose) const noexcept
+    {
+        if (!Read(now, pose))
+            return false;
+        // Mixing the latest aim with older wrists loses the camera kick on
+        // short shots. Keep the paired rotation for small differences. A
+        // quick turn or a lost burst must still follow the soldier's body.
+        constexpr float Follow = .9945219f; // cos(6 degrees)
+        constexpr float Limit = .9612617f;  // cos(16 degrees)
+        const float cosine = .5f * (Dot(facing.Right, pose.View.Right) + Dot(facing.Up, pose.View.Up) + Dot(facing.Forward, pose.View.Forward) - 1.f);
+        const float alignment = std::clamp((cosine - Limit) / (Follow - Limit), 0.f, 1.f);
+        const float freshness = std::clamp((160.f - static_cast<float>(now - received)) / 100.f, 0.f, 1.f);
+        const float weight = alignment * freshness;
+        if (weight < 1.f)
+            pose.View = weight > 0.f ? Joint::Blend(facing, pose.View, weight) : facing;
         return true;
     }
 }

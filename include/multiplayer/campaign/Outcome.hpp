@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Events.hpp>
 #include <multiplayer/campaign/Life.hpp>
 #include <multiplayer/protocol/Mission.hpp>
@@ -7,7 +9,7 @@
 namespace multiplayer::campaign
 {
     /// Replicates mission requests and lets the team outlive individual deaths.
-    class Outcome
+    class MULTIPLAYER_API Outcome
     {
     public:
         /// @param service Party and player state.

@@ -1,0 +1,201 @@
+#include <multiplayer/campaign/Locomotion.hpp>
+#include <multiplayer/session/Prediction.hpp>
+
+#include <runner/tests/Suite.hpp>
+
+#include <cmath>
+#include <limits>
+
+namespace
+{
+    using namespace multiplayer;
+    using namespace multiplayer::protocol;
+    using runner::tests::Suite;
+
+    /// Any orientation and stick combination must respect the simulation's speed bound.
+    void Stick()
+    {
+        Controls pad;
+        using campaign::Locomotion;
+        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+        for (int heading = -180; heading <= 180; heading += 5)
+        {
+            pad.Yaw = float(heading);
+            for (int x = -8; x <= 8; ++x)
+                for (int z = -8; z <= 8; ++z)
+                {
+                    pad.Strafe = x / 8.f;
+                    pad.Forward = z / 8.f;
+                    const auto plan = Locomotion::Plan(pad);
+                    RUNNER_CHECK(plan.Speed <= 4.5f && !plan.Direction[1]);
+                    const auto length = std::hypot(plan.Direction[0], plan.Direction[2]);
+                    RUNNER_CHECK(std::abs(length - (x || z ? 1.f : 0.f)) < .0001f);
+                }
+        }
+        pad = {};
+        pad.Strafe = 1;
+        RUNNER_CHECK(Locomotion::Plan(pad).Direction[0] == -1);
+        pad.Yaw = 90;
+        RUNNER_CHECK(Locomotion::Plan(pad).Direction[2] > .999f);
+        pad.Forward = 1;
+        pad.Buttons = Controls::Crouch;
+        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        pad.Buttons = Controls::Aim;
+        RUNNER_CHECK(Locomotion::Plan(pad).Speed == 2.f);
+        pad.Buttons = Controls::Menu;
+        RUNNER_CHECK(!Locomotion::Plan(pad).Speed);
+    }
+
+    /// The command decoder excludes pose packets and impossible axes before dispatch.
+    void InputFields()
+    {
+        Buffer buffer = {};
+        Input command;
+        const auto valid = [&]
+        {
+            Write(buffer, 0, command);
+            return Validate(Kind::Controls, Bytes(buffer).first(sizeof(command)));
+        };
+        RUNNER_CHECK(valid());
+        RUNNER_CHECK(!Validate(Kind::Controls, Bytes(buffer).first(StateSize)));
+        RUNNER_CHECK(!Validate(Kind::Controls, Bytes(buffer).first(sizeof(command) - 1)));
+        for (auto* field : { &command.Pad.Strafe, &command.Pad.Forward, &command.Pad.Yaw, &command.Pad.Pitch })
+        {
+            for (auto value : { std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1000.f, 1000.f })
+            {
+                *field = value;
+                RUNNER_CHECK(!valid());
+            }
+            *field = 0;
+        }
+        command.Pad.Strafe = 1.01f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Strafe = -1.f;
+        command.Pad.Pitch = 90.01f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Pitch = -90.f;
+        command.Pad.Yaw = 180.05f;
+        RUNNER_CHECK(!valid());
+        command.Pad.Yaw = 180;
+        RUNNER_CHECK(valid());
+        command.Pad.Buttons = Controls::Trigger | Controls::Reload;
+        RUNNER_CHECK(!valid());
+        command.Pad.Buttons = UINT16_MAX;
+        RUNNER_CHECK(!valid());
+        command.Pad.Buttons = Controls::Aim | Controls::Trigger | Controls::Crouch;
+        RUNNER_CHECK(valid());
+        command.Phase = static_cast<Readiness>(4);
+        RUNNER_CHECK(!valid());
+        command.Phase = Readiness::Active;
+        command.Reserved[1] = 1;
+        RUNNER_CHECK(!valid());
+        RUNNER_CHECK(!Validate(Kind::Name, {}));
+        RUNNER_CHECK(!Validate(Kind::Name, Bytes(buffer).first(64)));
+        RUNNER_CHECK(!Validate(Kind::Name, Bytes(buffer).first(1)));
+    }
+
+    /// Corrections never roll back new movement or apply a placement twice.
+    void Reconcile()
+    {
+        session::Prediction prediction;
+        Feedback reply;
+        reply.Feet = { 3, 4, 5 };
+        reply.Yaw = 44.f;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = UINT32_MAX;
+        reply.Health = 1200;
+        auto first = prediction.Compare(reply);
+        RUNNER_CHECK(first && first->Point == reply.Feet && first->Yaw == 44.f);
+        prediction.Applied(*first);
+        RUNNER_CHECK(!prediction.Compare(reply));
+        prediction.Record(10, { 4, 4, 5 });
+        prediction.Record(20, { 5, 4, 5 });
+        reply.Command = 10;
+        const auto step = prediction.Compare(reply);
+        RUNNER_CHECK(step && !step->Placement && step->Point[0] == -1);
+        prediction.Applied(*step);
+        reply.Command = 20;
+        reply.Feet[0] = 4;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Feet[0] += .02f;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Feet[0] += .2f;
+        const auto small = prediction.Compare(reply);
+        RUNNER_CHECK(small && small->Point[0] > 0 && small->Point[0] < .2f);
+        reply.Placement = 1;
+        reply.Health = 0;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Health = 750;
+        const auto rescue = prediction.Compare(reply);
+        RUNNER_CHECK(rescue && rescue->Placement == 1);
+        prediction.Applied(*rescue);
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = UINT32_MAX;
+        RUNNER_CHECK(!prediction.Compare(reply));
+        reply.Placement = 1;
+        for (unsigned i = 21; i < 120; ++i)
+            prediction.Record(i, {});
+        RUNNER_CHECK(!prediction.Compare(reply));
+    }
+
+    /// Reject stale layouts, invalid epochs, nonfinite results and the wrong transport.
+    void FeedbackFields()
+    {
+        Buffer buffer = {};
+        Feedback update;
+        const auto valid = [&]
+        {
+            Write(buffer, 0, update);
+            return Validate(Kind::Correction, Bytes(buffer).first(sizeof(update)));
+        };
+        RUNNER_CHECK(!valid());
+        update.Unit = 1;
+        RUNNER_CHECK(!valid());
+        update.Attempt = 1;
+        RUNNER_CHECK(valid());
+        update.Health = 1;
+        RUNNER_CHECK(!valid());
+        update.Placement = 4;
+        RUNNER_CHECK(valid());
+        for (float invalid : { -1.f, 1200.1f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity() })
+        {
+            update.Health = invalid;
+            RUNNER_CHECK(!valid());
+        }
+        update.Health = 0;
+        RUNNER_CHECK(valid() && update.Down());
+        for (unsigned flags = 1; flags <= 255; ++flags)
+        {
+            update.Flags = static_cast<std::uint8_t>(flags);
+            RUNNER_CHECK(!valid());
+            update.Health = 1200;
+            RUNNER_CHECK(valid() == !(flags & ~Feedback::Known));
+            RUNNER_CHECK(update.WaitingUnit() == (flags & Feedback::AtGate ? 2 : 0));
+            update.Health = 0;
+        }
+        update.Health = 1200;
+        update.Flags = Feedback::Checkpoint | Feedback::AtGate;
+        RUNNER_CHECK(valid() && !update.Down() && update.WaitingUnit() == 2);
+        update.Unit = 255;
+        RUNNER_CHECK(!valid());
+        update.Unit = 1;
+        update.Flags = Feedback::Checkpoint;
+        RUNNER_CHECK(valid() && !update.WaitingUnit());
+        for (unsigned i = 0; i < sizeof(update); ++i)
+            RUNNER_CHECK(!Validate(Kind::Correction, Bytes(buffer).first(i)));
+        update.Yaw = 181.f;
+        RUNNER_CHECK(!valid());
+        update.Yaw = 0;
+        update.Feet[2] = std::numeric_limits<float>::quiet_NaN();
+        RUNNER_CHECK(!valid());
+        RUNNER_CHECK(!Validate(Kind::Correction, Bytes(buffer).first(28)));
+        RUNNER_CHECK(PathFor(Kind::Correction) == foundry::network::Transport::UDP);
+        RUNNER_CHECK(PathFor(Kind::Controls) == foundry::network::Transport::UDP);
+        RUNNER_CHECK(PathFor(Kind::Name) == foundry::network::Transport::TCP);
+    }
+
+    const Suite Motion(BRUNNER_TEST_NAME, "axes", Stick);                 ///< Movement and stance limits.
+    const Suite Frames(BRUNNER_TEST_NAME, "inputs", InputFields);         ///< Packet invariants.
+    const Suite History(BRUNNER_TEST_NAME, "prediction", Reconcile);      ///< In-flight correction handling.
+    const Suite Feedbacks(BRUNNER_TEST_NAME, "feedback", FeedbackFields); ///< Server-only results.
+}

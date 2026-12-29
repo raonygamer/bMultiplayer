@@ -1,11 +1,12 @@
 #include <multiplayer/session/Session.hpp>
 
+#include <multiplayer/campaign/ArmPose.hpp>
+
 #include <algorithm>
 
 namespace multiplayer::session
 {
     using namespace protocol;
-    using platform::Endpoint;
 
     namespace
     {
@@ -14,136 +15,48 @@ namespace multiplayer::session
         constexpr std::uint64_t Tolerance = 2;   ///< Milliseconds allowed for whole-millisecond timestamps and frame jitter.
     }
 
-    void Session::Dispatch(Endpoint from, Bytes packet)
+    void Session::Apply(const Header& header, Bytes body)
     {
-        const auto decoded = Decode(packet);
-        if (!decoded)
-            return;
-        const auto& header = *decoded;
         const auto type = header.Type;
-        const auto body = packet.subspan(HeaderSize);
-        if (room.Mode == Role::Discover)
-        {
-            if (type == Kind::Offer)
-                RecordOffer(from, header.Session, body);
-            return;
-        }
         const std::uint8_t source = header.Route & 15;
-        const std::uint8_t target = header.Route >> 4;
-        if (room.Mode == Role::Host)
-        {
-            if (type == Kind::Discover || type == Kind::Hello)
-            {
-                if (target || (source != Unassigned && (!source || source >= Capacity)))
-                    return;
-                // An offer already carries the retail identity. Report the other
-                // release to browsers and direct guests without admitting them.
-                if (type == Kind::Discover || std::memcmp(body.data(), identity.data(), 40))
-                {
-                    auto offer = Output(outgoing).subspan(HeaderSize);
-                    std::memcpy(offer.data(), identity.data(), 40);
-                    std::memcpy(offer.data() + 40, nickname.data(), 64);
-                    offer[104] = room.Members == 255;
-                    Transmit(Unassigned, Kind::Offer, 105, from);
-                    return;
-                }
-                std::uint8_t slot = Unassigned;
-                for (std::uint8_t i = 1; i < Capacity; ++i)
-                {
-                    if (peers[i].ID && peers[i].Address == from)
-                    {
-                        slot = i;
-                        break;
-                    }
-                    if (!peers[i].ID && slot == Unassigned)
-                        slot = i;
-                }
-                if (slot == Unassigned)
-                {
-                    Transmit(Unassigned, Kind::Full, 0, from);
-                    return;
-                }
-                if (source != Unassigned && source != slot)
-                    return;
-                if (peers[slot].ID != header.Session)
-                {
-                    Clear(slot);
-                    peers[slot].ID = header.Session;
-                    peers[slot].Address = from;
-                    room.Members |= 1 << slot;
-                    nextControl = 0;
-                }
-                peers[slot].Heard = now;
-                Transmit(slot, Kind::Welcome, 0);
-                return;
-            }
-            if (!source || source >= Capacity || from != peers[source].Address || header.Session != peers[source].ID ||
-                (type != Kind::State && type != Kind::Bye && type != Kind::Shots && type != Kind::World && type != Kind::Arms))
-                return;
-            if (target)
-            {
-                if (target >= Capacity || target == source || !peers[target].ID || type == Kind::Bye)
-                    return;
-                if (type == Kind::State)
-                {
-                    Player player;
-                    Receipts receipts;
-                    if (!DecodeState(body, player, receipts))
-                        return;
-                }
-                socket.Send(peers[target].Address, packet);
-                return;
-            }
-        }
-        else
-        {
-            if (from != server || source >= Capacity)
-                return;
-            if (room.Local == Unassigned)
-            {
-                if (source)
-                    return;
-                if (target == Unassigned)
-                {
-                    if (type == Kind::Full)
-                        room.Error = JoinError::Full;
-                    else if (type == Kind::Offer && body[104] <= 1 && std::memcmp(body.data(), identity.data(), 40))
-                        room.Error = JoinError::Revision;
-                    else
-                        return;
-                    peers[0].Heard = now;
-                    return;
-                }
-                if (type != Kind::Welcome || !target || target >= Capacity)
-                    return;
-                room.Local = target;
-                room.Members = 1 | (1 << target);
-                room.Error = JoinError::None;
-                peers[0].ID = header.Session;
-                peers[0].Heard = now;
-                peers[target].ID = incarnation;
-                nextSend = 0;
-                return;
-            }
-            if (target != room.Local || source == room.Local || header.Session != peers[source].ID)
-                return;
-            if (source && type != Kind::State && type != Kind::Shots && type != Kind::World && type != Kind::Arms)
-                return;
-        }
-
         auto& peer = peers[source];
         auto& replication = traffic[source];
         switch (type)
         {
-        case Kind::Bye:
-            if (source)
-            {
-                Clear(source);
-                nextControl = 0;
-            }
+        case Kind::Authority:
+        case Kind::Order:
+            Manage(header, body);
+            break;
+        case Kind::Say:
+        case Kind::Chat:
+            ReceiveChat(header, body);
+            break;
+        case Kind::Name:
+            if (peer.Pose.Name[0])
+                return;
+            std::copy(body.begin(), body.end(), peer.Pose.Name.begin());
+            peer.PoseChanged = true;
+            break;
+        case Kind::Equipment: {
+            const auto state = Read<Equipment>(body, 0);
+            if (state.Flags & Equipment::Saved)
+                peer.Saved = state;
             else
-                Reset();
-            return;
+                peer.Equipment = state;
+            break;
+        }
+        case Kind::Item:
+            AcceptItem(source, header.Sequence, Read<ItemInput>(body, 0));
+            break;
+        case Kind::Press:
+            AcceptPress(source, header.Sequence, Read<Press>(body, 0));
+            break;
+        case Kind::Controls:
+            AcceptControls(source, header.Sequence, Read<Input>(body, 0));
+            break;
+        case Kind::Correction:
+            Correct(header.Sequence, Read<Feedback>(body, 0));
+            break;
         case Kind::Roster:
         case Kind::Value:
             Control(header, body);
@@ -151,6 +64,16 @@ namespace multiplayer::session
         case Kind::Arms:
             if (replication.SeenArms && !IsNewer(header.Sequence, replication.ArmSerial))
                 return;
+            if (room.Mode == Role::Host)
+            {
+                // The first-person rig supplies only presentation. Never relay
+                // joints for an unplaced player, another weapon or another load.
+                campaign::ArmPose pose;
+                if (!GetPlacement(source) || peer.Pose.Joining || peer.Pose.Down || !peer.Pose.Playing ||
+                    !Read<campaign::ArmSample>(body, 0).Decode(peer.Pose, pose))
+                    return;
+            }
+            peer.ArmsChanged = room.Mode == Role::Host;
             replication.ArmSerial = header.Sequence;
             replication.SeenArms = replication.HaveArms = true;
             std::copy(body.begin(), body.end(), replication.IncomingArms.begin());
@@ -179,7 +102,7 @@ namespace multiplayer::session
             peer.Serial = header.Sequence;
             peer.Sampled = now;
             peer.Pose = sample;
-            replication.Acknowledge(receipts);
+            replication.AcknowledgeRecords(receipts);
             break;
         }
         case Kind::Shots:
@@ -210,49 +133,70 @@ namespace multiplayer::session
         peer.Heard = now;
     }
 
-    void Session::Flush(std::uint8_t slot, bool refresh)
+    bool Session::FlushRoster(std::uint8_t slot)
     {
-        auto body = Output(outgoing).subspan(HeaderSize);
+        const auto recipient = 1 << slot;
+        if (!(rosterPending & recipient))
+            return true;
+        for (unsigned i = 0; i < Capacity; ++i)
+            Write(outgoing, i * 4, peers[i].ID);
+        if (!Transmit(slot, Kind::Roster, RosterSize))
+            return false;
+        rosterPending &= ~recipient;
+        return true;
+    }
+
+    void Session::Flush(std::uint8_t slot)
+    {
+        auto body = Output(outgoing);
         auto& replication = traffic[slot];
         const auto& local = peers[room.Local].Pose;
-        if (refresh && room.Mode == Role::Host)
+        if (room.Mode == Role::Host)
         {
-            for (unsigned i = 0; i < Capacity; ++i)
-                Write(body, i * 4, peers[i].ID);
-            body[32] = room.Members;
-            Transmit(slot, Kind::Roster, 33);
-            for (const auto& value : values)
+            const auto recipient = 1 << slot;
+            if (peers[slot].Notify)
+                SendAdministration(slot);
+            if (!FlushRoster(slot))
+                return;
+            for (auto& value : values)
             {
-                if (!value.ID)
+                if (!value.ID || !(value.Pending & recipient))
                     continue;
                 Write(body, 0, value.ID);
                 Write(body, 4, peers[slot].ID);
                 std::copy_n(value.Data.begin(), value.Size, body.begin() + 8);
-                Transmit(slot, Kind::Value, 8 + value.Size);
+                if (Transmit(slot, Kind::Value, 8 + value.Size))
+                    value.Pending &= ~recipient;
             }
+            EncodeState(body, local, replication.GetReceipts());
+            Transmit(slot, Kind::State, StateSize);
+            if (local.Ready)
+                SendFeedback(slot);
         }
-        EncodeState(body, local, replication.GetReceipts());
-        Transmit(slot, Kind::State, StateSize);
+        else
+            SendControls();
         if (replication.SendArms)
         {
             replication.SendArms = false;
             std::copy(replication.OutgoingArms.begin(), replication.OutgoingArms.end(), body.begin());
             Transmit(slot, Kind::Arms, ArmsSize);
         }
-        for (unsigned i = 0; i < 2; ++i)
-        {
-            const auto size = replication.Outgoing[i].Pack(body, now);
-            if (!size)
-                continue;
-            Write(body, 0, replication.Incoming[i].GetSequence());
-            body[5] = i ? local.Load : 0;
-            body[6] = i ? local.LoadLevel : 0;
-            body[7] = 0;
-            Transmit(slot, i ? Kind::World : Kind::Shots, size);
-        }
         if (room.Mode != Role::Host)
             return;
-        if (const auto size = replication.Mission.Pack(body, replication.Remote, local.Load, peers[slot].Pose.Load))
+        const auto sendRecords = [&](Kind type, const auto& sent, const auto& received)
+        {
+            const auto size = sent.Pack(body, now);
+            if (!size)
+                return;
+            Write(body, 0, received.GetSequence());
+            body[5] = type == Kind::World ? local.Load : 0;
+            body[6] = type == Kind::World ? local.LoadLevel : 0;
+            body[7] = 0;
+            Transmit(slot, type, size);
+        };
+        sendRecords(Kind::Shots, replication.Outgoing.Shots, replication.Incoming.Shots);
+        sendRecords(Kind::World, replication.Outgoing.World, replication.Incoming.World);
+        if (const auto size = replication.Mission.Pack(body, replication.BaselineReceipt, local.Load, peers[slot].Pose.Load))
             Transmit(slot, Kind::Mission, size);
         if (replication.ActorBytes)
         {
@@ -285,6 +229,22 @@ namespace multiplayer::session
             const bool changed = sample.Load != local.Pose.Load || (local.Pose.Ready && !sample.Ready);
             if (changed || sample.Level != local.Pose.Level || sample.Unit != local.Pose.Unit)
             {
+                if (changed || sample.Level != local.Pose.Level)
+                    ResetAttempt(sample);
+                else if (room.Mode == Role::Host)
+                {
+                    // A streaming handoff preserves every body and inventory.
+                    for (auto& peer : peers)
+                    {
+                        peer.Buttons = {};
+                        peer.Count = peer.Cursor = 0;
+                        peer.Steps.First = peer.Steps.End;
+                        peer.Pose.Waiting = peer.Pose.NextActive = 0;
+                        if (peer.Pose.Ready)
+                            peer.Pose.Unit = sample.Unit;
+                    }
+                }
+                feedback.reset();
                 for (auto& peer : traffic)
                 {
                     if (changed)
@@ -296,6 +256,7 @@ namespace multiplayer::session
             local.Sampled = time;
             local.Pose = sample;
             local.Pose.Name = nickname;
+            local.Pose.SampleTime = static_cast<std::uint16_t>(now);
         }
 
         if (room.Mode == Role::Discover)
@@ -308,62 +269,7 @@ namespace multiplayer::session
                     offers[i - 1] = offers[offerCount];
                 }
         }
-        Buffer input;
-        for (unsigned i = 0; i < 128; ++i)
-        {
-            Endpoint from;
-            const int length = socket.Receive(from, input);
-            if (length < 0)
-                break;
-            if (length)
-                Dispatch(from, Bytes(input).first(length));
-        }
-        constexpr unsigned Timeout = 15000;
-        if (room.Mode == Role::Guest && room.Local < Capacity && now - peers[0].Heard > Timeout)
-            Reset();
-        if (room.Local == Unassigned)
-        {
-            if (now >= nextControl)
-            {
-                std::memcpy(outgoing.data() + HeaderSize, identity.data(), 40);
-                if (room.Mode == Role::Discover)
-                {
-                    // Each round refreshes the results. Keep them visible between retries.
-                    Transmit(0, Kind::Discover, 40);
-                    if (server.Address == std::array<std::uint8_t, 4>{ 255, 255, 255, 255 })
-                        Transmit(0, Kind::Discover, 40, { { 127, 0, 0, 1 }, server.Port });
-                }
-                else
-                {
-                    if (!nextControl)
-                        peers[0].Heard = now;
-                    else if (now - peers[0].Heard >= 5000)
-                        room.Error = JoinError::Unanswered;
-                    Transmit(0, Kind::Hello, 40);
-                }
-                nextControl = now + 500;
-            }
-            return;
-        }
-        if (room.Mode == Role::Host)
-        {
-            for (std::uint8_t i = 1; i < Capacity; ++i)
-                if (peers[i].ID && now - peers[i].Heard > Timeout)
-                {
-                    // A working downlink keeps the guest's host timer alive during
-                    // an uplink outage. Let it start admission again immediately.
-                    Transmit(i, Kind::Bye, 0);
-                    Clear(i);
-                    nextControl = 0;
-                }
-        }
-        if (!peers[room.Local].Sample)
-        {
-            peers[room.Local].Sample = true;
-            peers[room.Local].Sampled = time;
-            peers[room.Local].Pose = sample;
-            peers[room.Local].Pose.Name = nickname;
-        }
+        UpdateAdmission();
     }
 
     void Session::EndFrame()
@@ -380,11 +286,10 @@ namespace multiplayer::session
         if (room.Local >= Capacity || !peers[room.Local].Sample)
             return;
 
-        const bool refresh = now >= nextControl;
         for (std::uint8_t i = 0; i < Capacity; ++i)
-            if (room.Local != i && peers[i].ID)
-                Flush(i, refresh);
-        if (refresh)
-            nextControl = now + 500;
+            if (room.Local != i && peers[i].Link)
+                Flush(i);
+        if (room.Mode == Role::Host)
+            ReplicatePeers();
     }
 }

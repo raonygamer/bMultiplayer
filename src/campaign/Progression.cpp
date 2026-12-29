@@ -1,5 +1,6 @@
 #include <multiplayer/Mission.hpp>
 #include <multiplayer/Rules.hpp>
+#include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/campaign/Progression.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 
@@ -57,6 +58,13 @@ namespace multiplayer::campaign
         return true;
     }
 
+    bool Progression::Attached(const API& network, const Player& local) const noexcept
+    {
+        const auto* host = network.GetSample(0);
+        return host && host->Ready && owner == network.GetParticipant(0) && followed == host->Load &&
+               local.Ready && local.Level == host->Level && local.Difficulty == host->Difficulty && departing != local.Load;
+    }
+
     void Progression::Update(API& network, const Player& local, std::uint64_t now)
     {
         if (network.GetRoom().Mode != Role::Guest)
@@ -64,10 +72,12 @@ namespace multiplayer::campaign
             *this = {};
             return;
         }
+        if (departing && (!local.Ready || *departing != local.Load))
+            departing.reset();
         const auto current = network.GetParticipant(0);
         // Keep the attached mission across a timeout. A different host may use the
         // same endpoint, level and load number, but owns a different world.
-        const auto* host = network.GetPlayer(0);
+        const auto* host = network.GetSample(0);
         if (!current || !host)
         {
             interrupted |= followed.has_value() && local.Ready;
@@ -86,7 +96,9 @@ namespace multiplayer::campaign
             return;
         if (!host->Ready || !host->InMission || host->Difficulty > 3 || !ValidStage(host->Level, host->Stage) || !ValidStage(host->Level, host->Unit))
             return;
-        if ((menu || !followed) && !host->Playing)
+        // A paused mission can still supply the join baseline. Other
+        // non-playing states include a wipe and the end-of-level fade.
+        if ((menu || !followed) && !host->Playing && !Pause::HostLock(network, *host).value_or(false))
             return;
         if (!menu)
         {
@@ -130,6 +142,8 @@ namespace multiplayer::campaign
         bonus = host->BonusM16A2;
         foundry::Logger::Info("multiplayer: joining level {} unit {} difficulty {} load {}", host->Level, host->Unit, host->Difficulty, host->Load);
         followed = host->Load;
+        if (local.Ready)
+            departing = local.Load;
         nextLoad = now + 3000;
         game->Level = host->Level;
         game->Difficulty = host->Difficulty;

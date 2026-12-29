@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Volume.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace multiplayer::campaign
@@ -19,14 +20,28 @@ namespace multiplayer::campaign
         return transform[3][axis] + transform[0][axis] * point[0] + transform[1][axis] * point[1] + transform[2][axis] * point[2];
     }
 
-    bool Volume::Near(const Vector& start, const Vector& end) const noexcept
+    bool Volume::Crosses(const Vector& start, const Vector& end, const Vector& minimum, float height, bool pointOnly) const noexcept
     {
+        if (!(height > 0.f && height <= 4.f))
+            return false;
+        float enter = 0.f;
+        float leave = 1.f;
         for (unsigned i = 0; i < 3; ++i)
         {
-            const float limit = size[i] + .1f;
-            const float a = Local(start, i);
-            const float b = Local(end, i);
-            if ((a < -limit && b < -limit) || (a > limit && b > limit))
+            const float lift = i == 1 ? height * .5f : 0.f;
+            const float b = Local(end, i) + lift;
+            const float a = pointOnly ? b : Local(start, i) + lift;
+            if (!std::isfinite(a) || !std::isfinite(b) || !(minimum[i] <= size[i]))
+                return false;
+            if ((a < minimum[i] && b < minimum[i]) || (a > size[i] && b > size[i]))
+                return false;
+            if (a == b)
+                continue;
+            const float near = ((a < b ? minimum[i] : size[i]) - a) / (b - a);
+            const float far = ((a < b ? size[i] : minimum[i]) - a) / (b - a);
+            enter = std::max(enter, near);
+            leave = std::min(leave, far);
+            if (leave < enter)
                 return false;
         }
         return true;
@@ -69,5 +84,27 @@ namespace multiplayer::campaign
             distance += step * step;
         }
         return distance <= 9;
+    }
+
+    bool Volume::Together(const Player& leader, const Player& member) noexcept
+    {
+        if (!leader.Ready || leader.Down || leader.Joining || !member.Ready || member.Down || member.Joining ||
+            leader.Level != member.Level || leader.Unit != member.Unit)
+            return false;
+        const auto x = leader.Feet[0] - member.Feet[0];
+        const auto y = leader.Feet[1] - member.Feet[1];
+        const auto z = leader.Feet[2] - member.Feet[2];
+        // The outer rally circle is 2.25 m. Allow a small step while BLACK settles the feet.
+        return x * x + z * z <= 2.5f * 2.5f && std::abs(y) <= 1.f;
+    }
+
+    bool Volume::Continues(const Path& path, std::uint64_t next) noexcept
+    {
+        if (next <= path.First || next > path.End || path.End - path.First > path.Points.size())
+            return false;
+        for (; next < path.End; ++next)
+            if (!Continuous(path.Points[(next - 1) % path.Points.size()], path.Points[next % path.Points.size()]))
+                return false;
+        return true;
     }
 }

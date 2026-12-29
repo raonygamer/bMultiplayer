@@ -1,11 +1,13 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 namespace multiplayer::campaign
 {
     /// Result of holding Interact next to a downed participant.
-    class Rescue
+    class MULTIPLAYER_API Rescue
     {
     public:
         static constexpr std::uint64_t Duration = 2500; ///< Hold time in milliseconds.

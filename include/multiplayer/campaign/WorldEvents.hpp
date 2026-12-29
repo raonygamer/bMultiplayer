@@ -1,23 +1,28 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/campaign/Damage.hpp>
+#include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
 #include <multiplayer/campaign/Scenery.hpp>
+#include <multiplayer/campaign/Sightline.hpp>
 #include <multiplayer/campaign/WorldItems.hpp>
 
 namespace multiplayer::campaign
 {
     /// Coordinates ordered campaign operations after a joining guest restores the baseline.
-    class WorldEvents
+    class MULTIPLAYER_API WorldEvents
     {
     public:
         /// @param service Active session.
         /// @param characters Actor ownership and lookup.
         /// @param shots Partner weapon reports and attribution of incoming bullets.
         /// @param rules Settings shared by the host.
-        WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules);
+        /// @param supplies Per-player equipment and ammunition.
+        WorldEvents(API& service, Actors& characters, Combat& shots, const RoomSettings& rules, Armory& supplies);
         /// @param hooks Hooks held until shutdown.
         /// @return False when death handling is unavailable.
         bool Install(foundry::HookGroup& hooks);
@@ -25,7 +30,17 @@ namespace multiplayer::campaign
         void Prepare(Player& local);
         /// @param local Latest local sample.
         /// @param now Monotonic milliseconds.
-        void Update(const Player& local, std::uint64_t now);
+        /// @param allowView Whether menus have left the spectator in control.
+        void Update(const Player& local, std::uint64_t now, bool allowView);
+
+        /// A server placement ends a guest's outstanding request to leave the previous area.
+        void Placed();
+
+        /// @return Server gate tracking for landings that skip a volume.
+        Travel& GetTravel() noexcept
+        {
+            return travel;
+        }
 
         /// @return Team recovery service for the pause menu.
         Life& GetLife() noexcept
@@ -39,6 +54,12 @@ namespace multiplayer::campaign
             return life;
         }
 
+        /// @return Server damage accounting for the active squad.
+        Injuries& GetInjuries() noexcept
+        {
+            return injuries;
+        }
+
         /// @return Physical inventory and item transfers in the current world.
         WorldItems& GetItems() noexcept
         {
@@ -47,7 +68,10 @@ namespace multiplayer::campaign
 
     private:
         API& network;            ///< Reliable event transport.
+        Armory& armory;          ///< Server balances for launch validation.
+        Sightline sight;         ///< Shared, sequential cover checks on the simulation thread.
         Events events;           ///< Campaign event channel.
+        Injuries injuries;       ///< Confirmed hits and player health.
         Projectiles projectiles; ///< Native grenades and rockets.
         Damage damage;           ///< Host decisions for AI casualties.
         Travel travel;           ///< Party movement across streamed areas.

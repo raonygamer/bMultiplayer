@@ -47,7 +47,7 @@ namespace multiplayer::campaign
         }
     }
 
-    std::optional<Item> Supplies::Select(black::Character& body, Item item)
+    std::optional<Item> Supplies::Select(const black::Character& body, Item item) noexcept
     {
         const auto manager = black::PickupManager::Current ? *black::PickupManager::Current : nullptr;
         if (!manager || !manager->Catalog)
@@ -204,7 +204,7 @@ namespace multiplayer::campaign
         switch (parcel.Kind)
         {
         case ItemKind::Kit:
-            return !index && table->Counts[2] && parcel.Amount == 1;
+            return index < table->Counts[2] && (!index || parcel.Owner == Unassigned) && parcel.Amount == 1;
         case ItemKind::Suppressor:
             return index < table->Counts[4] && table->Attachments && parcel.Amount == 1;
         case ItemKind::Ammo:
@@ -220,9 +220,22 @@ namespace multiplayer::campaign
         return false;
     }
 
+    Supplies::Space Supplies::Availability(const black::PickupManager& manager) noexcept
+    {
+        auto state = Space::Full;
+        for (std::size_t i = 0; i < manager.Items.size(); ++i)
+        {
+            if (manager.Items[i].Removing)
+                state = Space::Retiring;
+            else if (!manager.Occupied[i])
+                return Space::Ready;
+        }
+        return state;
+    }
+
     std::optional<std::size_t> Supplies::Place(black::PickupManager& manager, Parcel& parcel, const Player* owner)
     {
-        if (!Valid(manager, parcel))
+        if (!Valid(manager, parcel) || Availability(manager) != Space::Ready)
             return {};
         const auto before = manager.Occupied;
         foundry::debug::LevelPickup placement{ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point };
@@ -251,7 +264,8 @@ namespace multiplayer::campaign
         switch (static_cast<ItemKind>(pickup.Kind))
         {
         case ItemKind::Kit:
-            return index < table->Counts[2] && (index || body.HealthPacks < black::Character::HealthPackLimit);
+            // Contact reaches us only after the native health or pouch test.
+            return index < table->Counts[2];
         case ItemKind::Ammo: {
             if (index >= table->Counts[1] || !table->Ammunition)
                 return false;

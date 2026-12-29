@@ -1,9 +1,16 @@
 #include "Scenario.hpp"
 
+#include <multiplayer/campaign/Actors.hpp>
+#include <multiplayer/campaign/SpawnRate.hpp>
+
 #include <foundry/GAddress.hpp>
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/AI.hpp>
+#include <foundry/black/Collision.hpp>
+#include <foundry/black/Game.hpp>
 #include <foundry/black/MissionObjects.hpp>
+#include <foundry/black/Physics.hpp>
+#include <foundry/black/UnitProp.hpp>
 
 #include <algorithm>
 #include <array>
@@ -16,15 +23,6 @@ namespace multiplayer::tests
 
     namespace
     {
-        /// 0x1C31C8 appends one Vector4 per hostile, stopping at five.
-        struct ThreatList
-        {
-            std::array<Vector4, 5> Points; ///< Character positions displaced to chest height.
-            std::uint32_t Count;           ///< Number of results written.
-        };
-
-        static_assert(offsetof(ThreatList, Count) == 0x50);
-
         /// Input sphere and list passed through the title mapping on a 16-byte boundary.
         struct Search
         {
@@ -33,10 +31,92 @@ namespace multiplayer::tests
         };
     }
 
+    void Scenario::Observe()
+    {
+        if (!watching)
+            return;
+        const auto* game = Game::Get();
+        if (!game || !game->IsInMission())
+            return;
+        const auto* ai = AIManager::Get();
+        const auto* objects = MissionObjects::Get();
+        if (!ai || !objects)
+            return;
+        for (const auto& brain : ai->Brains)
+        {
+            if (!brain.IsRunning() || brain.Remove || !brain.Body || !campaign::Actors::IsEnemy(*brain.Body))
+                continue;
+            const auto& actor = *brain.Body;
+            const auto key = actor.Object.ID();
+            if (!key || actor.LifeState != Character::Alive || actor.Health <= 0)
+                continue;
+            if (continued && key == interrupted && static_cast<std::size_t>(brain.Selected) < brain.Targets.size() && brain.Targets[brain.Selected].ID >= 0)
+                reacquired = true;
+            if (observed.contains(key) || observed.size() >= 128)
+                continue;
+            if (campaign::IsReinforcement(actor.Object.Key))
+            {
+                if (const auto source = campaign::Actors::FindSpawn(*objects, actor.Object.Key))
+                    observed.emplace(key, Arrival{ source->Object.ID(), actor.Position });
+            }
+            else
+                observed.emplace(key, Arrival{ key, actor.Position });
+        }
+    }
+
+    JSON Scenario::Impact(World& world, unsigned slot, unsigned index, std::string_view kind)
+    {
+        if (world.Transition || slot >= Capacity)
+            return { { "error", "invalid collision context" } };
+        auto* victim = slot ? campaign::Actors::Find(PartnerKey(slot)) : &world.Local;
+        if (!victim || victim->LifeState != Character::Alive)
+            return { { "error", "missing victim" } };
+        const auto& unit = world.Slots[world.GetSlot()];
+        if (!unit.Compact || unit.CompactCount <= 0 || index >= static_cast<unsigned>(unit.CompactCount))
+            return { { "error", "unknown prop" } };
+        auto& item = unit.Compact[index];
+        const auto collider = item.Object.Physics;
+        if (!item.Object.Active || item.State < 0 || !collider)
+            return { { "error", "inactive prop" } };
+        const auto assembly = collider->Assembly;
+        if (!assembly || !assembly->Count || !assembly->Fixtures)
+            return { { "error", "unregistered prop" } };
+        const auto physical = assembly->Fixtures->Body;
+        if (!physical || !physical->World || !(physical->World->Rate > 0))
+            return { { "error", "missing solver body" } };
+
+        // Stage one collision on the title thread, restore the prop before
+        // the next solver pass and leave every damage decision to BLACK.
+        const auto flags = physical->Flags;
+        const auto velocity = physical->Linear;
+        const auto position = item.Object.Position;
+        const auto step = 1.f / physical->World->Rate;
+        physical->Flags |= 4;
+        physical->Linear = { (kind == "away" ? -2.f : 2.f) * step, 0, 0 };
+        if (kind == "crush")
+            physical->Linear = { 0, -6.f * step, 0 };
+        item.Object.Position = victim->Position;
+        if (kind == "crush")
+            item.Object.Position[1] += 1.f;
+        else
+            item.Object.Position[0] -= 1.f;
+        const auto force = kind == "weak" ? 999.f : 1100.f;
+        const auto object = GPointer<UnitProp>::Of(&item.Object).As<void>();
+        const auto target = GPointer<Character>::Of(victim);
+        if (slot)
+            Character::Impact(target, 0, 0, force, object);
+        else
+            Character::PlayerImpact(target, 0, 0, force, object);
+        physical->Flags = flags;
+        physical->Linear = velocity;
+        item.Object.Position = position;
+        return { { "prop", index }, { "protected", victim->Invulnerable }, { "slot", slot } };
+    }
+
     JSON Scenario::Threats(std::uint64_t id)
     {
         const auto* pool = CharacterPool::Get();
-        if (!pool || !id)
+        if (!pool || !id || !ThreatList::Nearest || !ThreatList::Gather)
             return {};
         for (auto actor : pool->Active())
         {
@@ -49,11 +129,9 @@ namespace multiplayer::tests
             *scratch = {};
             scratch->Sphere = actor->Position;
             scratch->Sphere[3] = .5f;
-            const GFunction<GPointer<Character>(InRegister<bjit::guest::Register::ECX, GPointer<Vector4>>)> nearest(foundry::GAddress{ 0x001C2F30 });
-            const GFunction<void(InRegister<bjit::guest::Register::EDX, GPointer<ThreatList>>, GPointer<Vector4>)> gather(foundry::GAddress{ 0x001C30D0 });
             const auto position = GPointer<Vector4>::Of(&scratch->Sphere);
-            const auto enemy = nearest(position);
-            gather(GPointer<ThreatList>::Of(&scratch->Nearby), position);
+            const auto enemy = ThreatList::Nearest(position);
+            ThreatList::Gather(GPointer<ThreatList>::Of(&scratch->Nearby), position);
             const auto result = scratch->Nearby;
             foundry::GAllocator::Free(block);
             return { { "nearest", enemy ? enemy->Object.ID() : 0 }, { "points", std::span(result.Points).first(std::min<std::size_t>(result.Count, result.Points.size())) } };

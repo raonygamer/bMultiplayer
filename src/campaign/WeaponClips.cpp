@@ -1,6 +1,6 @@
 #include <multiplayer/campaign/WeaponClips.hpp>
 
-#include "JointTrack.hpp"
+#include <multiplayer/campaign/JointTrack.hpp>
 
 #include <foundry/black/FirstPersonFile.hpp>
 #include <foundry/black/ResourceKey.hpp>
@@ -55,22 +55,6 @@ namespace multiplayer::campaign
             return file.subspan(start, header.Size);
         }
 
-        /// @param value Local XYZW quaternion.
-        /// @param joint Receives the basis, preserving the origin.
-        /// @return False for a missing or non-finite rotation.
-        bool Orient(const JointTrack::Key& value, Joint& joint) noexcept
-        {
-            const auto [x, y, z, w] = value;
-            const float norm = x * x + y * y + z * z + w * w;
-            if (!(norm > .01f && norm < 9.f))
-                return false;
-            const float scale = 2.f / norm;
-            joint.Right = { 1.f - scale * (y * y + z * z), scale * (x * y + z * w), scale * (x * z - y * w) };
-            joint.Up = { scale * (x * y - z * w), 1.f - scale * (x * x + z * z), scale * (y * z + x * w) };
-            joint.Forward = { scale * (x * z + y * w), scale * (y * z - x * w), 1.f - scale * (x * x + y * y) };
-            return true;
-        }
-
         /// Bone indices in one bundle, shared across its actions.
         struct Rig
         {
@@ -110,7 +94,7 @@ namespace multiplayer::campaign
                         Support = socket.Parent;
                     if (socket.Key == 0x15987491)
                     {
-                        if (!Orient(socket.Rotation, Socket))
+                        if (!Socket.Orient(socket.Rotation))
                             return false;
                         Barrel = socket.Parent;
                     }
@@ -128,6 +112,20 @@ namespace multiplayer::campaign
             }
         };
 
+        /// @param bank Complete animation bank.
+        /// @param node Candidate action.
+        /// @param track Receives its bounded key metadata.
+        /// @param range Receives the 60 Hz playback interval.
+        /// @return Whether a supported leaf covers exactly the advertised frames.
+        bool ClipTrack(BundleView bank, const black::AnimationNode& node, black::AnimationTrack& track, black::AnimationRange& range) noexcept
+        {
+            if ((node.Type & 63) != 22 || !Record(bank, node.Range, range) || !Record(bank, node.First, track) ||
+                track.Format != 4 || track.Keys < 2 || track.Keys > KeyLimit || range.Start != 0.f || range.Stride != 2.f ||
+                !(range.Last >= static_cast<float>(track.Keys - 1) * range.Stride && range.Last < static_cast<float>(track.Keys) * range.Stride))
+                return false;
+            return true;
+        }
+
         /// @param bank BNKS bytes.
         /// @param node Leaf selected by the shot or reload graph.
         /// @param rig Verified hierarchy and locators.
@@ -137,9 +135,7 @@ namespace multiplayer::campaign
         {
             black::AnimationRange range;
             black::AnimationTrack track;
-            if ((node.Type & 63) != 22 || !Record(bank, node.Range, range) || !Record(bank, node.First, track) ||
-                track.Format != 4 || track.Keys < 2 || track.Keys > KeyLimit || range.Start != 0.f || range.Stride != 2.f ||
-                !(range.Last >= static_cast<float>(track.Keys - 1) * range.Stride && range.Last < static_cast<float>(track.Keys) * range.Stride))
+            if (!ClipTrack(bank, node, track, range))
                 return false;
             auto cursor = bank.subspan(node.First + sizeof(track));
             std::vector<std::array<Joint, JointLimit>> poses(track.Keys);
@@ -155,7 +151,7 @@ namespace multiplayer::campaign
                 {
                     auto& pose = poses[k];
                     Joint local;
-                    if (!Orient(rotations[k], local))
+                    if (!local.Orient(rotations[k]))
                         return false;
                     std::copy_n(positions[k].begin(), 3, local.Position.begin());
                     if (!std::ranges::all_of(local.Position, [](float value)
@@ -169,6 +165,8 @@ namespace multiplayer::campaign
             clip.Keys.reserve(track.Keys);
             clip.Frames = range.Last + 1.f;
             clip.Stride = range.Stride;
+            if (const auto transfer = track.FindTrigger(bank, "animtrigger:weapon", "reload"); transfer && *transfer <= range.Last)
+                clip.ReloadFrame = *transfer;
             for (const auto& pose : poses)
             {
                 auto gun = pose[rig.Barrel].Transform(rig.Socket);
@@ -178,6 +176,34 @@ namespace multiplayer::campaign
             return true;
         }
 
+        /// One named controller action and its single root link in the bank.
+        struct ActionEntry
+        {
+            std::string_view Name;     ///< Bounded name in the original section.
+            black::AnimationNode Node; ///< First node under the controller.
+            std::uint32_t Offset;      ///< Section-relative address of Node.
+
+            /// @param bank BNKS bytes.
+            /// @param table Location of the dictionary entry reference.
+            /// @return True for a bounded, single-root controller.
+            bool Read(BundleView bank, std::size_t table) noexcept
+            {
+                std::uint32_t offset;
+                black::AnimationEntry entry;
+                black::AnimationNode root;
+                if (!Record(bank, table, offset) || !Record(bank, offset, entry) || entry.Name >= bank.size() ||
+                    !Record(bank, entry.Root, root) || (root.Type & 63) != 2 || root.Count != 1 || !Record(bank, root.First, Node))
+                    return false;
+                const char* first = reinterpret_cast<const char*>(bank.data() + entry.Name);
+                const auto* end = static_cast<const char*>(std::memchr(first, 0, std::min<std::size_t>(bank.size() - entry.Name, 16)));
+                if (!end)
+                    return false;
+                Name = { first, static_cast<std::size_t>(end - first) };
+                Offset = root.First;
+                return true;
+            }
+        };
+
         /// @param bank BNKS bytes.
         /// @param dictionary Root table.
         /// @param suffix Named action in this rig.
@@ -186,23 +212,77 @@ namespace multiplayer::campaign
         /// @return True after following the single action link of this root.
         bool Action(BundleView bank, const black::AnimationDictionary& dictionary, std::string_view suffix, black::AnimationNode& node, std::uint32_t& action) noexcept
         {
+            ActionEntry entry;
             for (std::size_t i = 0; i < dictionary.Count; ++i)
             {
-                std::uint32_t offset;
-                black::AnimationEntry entry;
-                std::array<char, 16> text;
-                if (!Record(bank, dictionary.Entries + i * sizeof(offset), offset) || !Record(bank, offset, entry) || !Record(bank, entry.Name, text))
-                    return false;
-                const std::string_view name(text.data(), static_cast<std::size_t>(std::ranges::find(text, '\0') - text.begin()));
-                if (!name.ends_with(suffix))
+                if (!entry.Read(bank, dictionary.Entries + i * sizeof(std::uint32_t)) || !entry.Name.ends_with(suffix))
                     continue;
-                black::AnimationNode root;
-                if (!Record(bank, entry.Root, root) || (root.Type & 63) != 2 || root.Count != 1 || !Record(bank, root.First, node))
-                    return false;
-                action = root.First;
+                node = entry.Node;
+                action = entry.Offset;
                 return true;
             }
             return false;
+        }
+
+        /// @param bank Native animation section.
+        /// @param node Action or a type 8 wrapper carrying a duration multiplier.
+        /// @param scale Length multiplier, applied to markers as well as the clip.
+        /// @param track Leaf data.
+        /// @param range Timing in unscaled ticks.
+        /// @return True when the action resolves to a bounded track.
+        bool TimedTrack(BundleView bank, black::AnimationNode node, float& scale, black::AnimationTrack& track, black::AnimationRange& range)
+        {
+            scale = 1.f;
+            if ((node.Type & 63) == 8 && (node.Count != 1 || !Record(bank, node.Range, scale) ||
+                                          !(scale > 0.f && scale <= 8.f) || !Record(bank, node.First, node)))
+                return false;
+            return ClipTrack(bank, node, track, range);
+        }
+
+        /// @param bank BNKS bytes.
+        /// @param dictionary Root table.
+        /// @param sounds Destination for the weapon's authored events.
+        void ReadSounds(BundleView bank, const black::AnimationDictionary& dictionary, WeaponSounds& sounds)
+        {
+            ActionEntry entry;
+            for (std::size_t i = 0; i < dictionary.Count; ++i)
+            {
+                if (!entry.Read(bank, dictionary.Entries + i * sizeof(std::uint32_t)))
+                    continue;
+                const auto action = ActionTime::At(entry.Name, 0.f);
+                float scale;
+                black::AnimationRange range;
+                black::AnimationTrack track;
+                if (action.Clip && TimedTrack(bank, entry.Node, scale, track, range))
+                    sounds.Read(bank, action.Clip, track.Triggers, track.TriggerCount, range.Last, scale);
+            }
+        }
+
+        /// @param bank BNKS bytes.
+        /// @param dictionary Root table.
+        /// @param suffix Action selected by the reload dispatcher at USA 0x17B850.
+        /// @param duration Scaled length in 60 Hz ticks.
+        /// @param marker If supplied, require a weapon reload event in the clip.
+        /// @return Whether the time range and optional transfer event are usable.
+        bool Timing(BundleView bank, const black::AnimationDictionary& dictionary, std::string_view suffix, float& duration, float* marker = nullptr)
+        {
+            black::AnimationNode node;
+            std::uint32_t offset;
+            if (!Action(bank, dictionary, suffix, node, offset))
+                return false;
+            float scale;
+            black::AnimationRange range;
+            black::AnimationTrack track;
+            if (!TimedTrack(bank, node, scale, track, range))
+                return false;
+            duration = (range.Last + 1.f) * scale;
+            if (!marker)
+                return true;
+            const auto frame = track.FindTrigger(bank, "animtrigger:weapon", "reload");
+            if (!frame || *frame > range.Last)
+                return false;
+            *marker = *frame * scale;
+            return true;
         }
     }
 
@@ -224,7 +304,7 @@ namespace multiplayer::campaign
         return ClipPose::Blend(Keys[lower], Keys[lower + 1], frame - static_cast<float>(lower));
     }
 
-    WeaponClips WeaponClips::Read(BundleView bundle, unsigned magazine)
+    WeaponClips WeaponClips::Read(BundleView bundle, unsigned magazine, BundleView samples)
     {
         black::FirstPersonFile file;
         if (!Record(bundle, 0, file) || file.Count < 7)
@@ -243,6 +323,13 @@ namespace multiplayer::campaign
         if (!Action(bank, dictionary, "_S_101", reload, reloadOffset) || !Decode(bank, reload, rig, result.Reload) ||
             !Action(bank, dictionary, "_S_100", shot, shotOffset))
             return {};
+        ReadSounds(bank, dictionary, result.Sounds);
+        result.Sounds.Bind(file.SoundBank && file.SoundBank < bundle.size() ? bundle.subspan(file.SoundBank) : BundleView{}, samples);
+        // USA 0x17B892 selects S_502 for each shell, with S_181 as its fallback.
+        ShellLoop loop;
+        if (Timing(bank, dictionary, "_S_180", loop.Open) && Timing(bank, dictionary, "_S_182", loop.Close) &&
+            (Timing(bank, dictionary, "_S_502", loop.Period, &loop.Transfer) || Timing(bank, dictionary, "_S_181", loop.Period, &loop.Transfer)))
+            result.Shells = loop;
         if ((shot.Type & 63) != 3)
         {
             if (!Decode(bank, shot, rig, result.Shots[0]))

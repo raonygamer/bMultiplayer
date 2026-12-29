@@ -1,5 +1,7 @@
 #pragma once
 
+#include <multiplayer/Export.hpp>
+
 #include <multiplayer/API.hpp>
 
 #include <optional>
@@ -38,7 +40,7 @@ namespace multiplayer::protocol
     static_assert(sizeof(MissionReport) == 8);
 
     /// BKCO v19 mission baseline. The first version carries no title pointers.
-    struct Mission
+    struct MULTIPLAYER_API Mission
     {
         static constexpr std::size_t Limit = 4096; ///< Maximum entries per table.
         std::array<std::uint8_t, 8> Scores = {};   ///< Mission statistics.

@@ -23,9 +23,9 @@ def confirmed(client, members):
     if sorted(a["partner"] for a in team) != sorted(expected):
         return False
     count = 16 + len(expected)
-    return (pool["count"] == count and pool["capacity"] == pool["behaviours"] == 23 and not pool["free"]
+    return (pool["count"] == count and pool["capacity"] == pool["behaviours"] == 24 and not pool["free"]
             and len({a["assembly"] for a in actors if "assembly" in a}) == count
-            and len({a["slot"] for a in team if 16 <= a["slot"] < 23}) == len(expected)
+            and len({a["slot"] for a in team if 16 <= a["slot"] < 24}) == len(expected)
             and pool["inline"] == 17 and pool["fixtures"] <= pool["limit"])
 
 
@@ -44,6 +44,64 @@ def formation(clients):
     closest = min(math.dist(a, b) for a, b in itertools.combinations(positions, 2))
     assert closest >= .75, positions
     print(f"All eight copies agree on the squad, nearest pair {closest:.2f} m apart", flush=True)
+
+
+def spectator(host, guest, ally):
+    """Follow during full turns, swap shoulders and subjects, then lose and regain control."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    slot = ally.probe("lobby")["slot"]
+    x, _, z = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    heading = math.atan2(x - gx, z - gz)
+    guest.look(heading, -.16)
+    guest.probe("down")
+
+    def following(subject, shoulder):
+        state = guest.probe()
+        return state["spectating"] == subject and state["shoulder"] == shoulder and not state["hud"] and not state["control"]
+
+    guest.wait(lambda: following(0, 0), "watch from the right shoulder", 10)
+    assert guest.probe()["can_switch"]
+    visible = set()
+    for turn in range(8):
+        host.look(math.remainder(heading + math.pi * .5 * turn, math.tau))
+        time.sleep(.5)
+        if not guest.probe()["body_visible"]:
+            continue  # Camera obstruction can legitimately force eyes.
+        actors = guest.probe("actors", joints=True)["actors"]
+        subject = next(actor for actor in actors if actor["partner"] == 0)
+        joints = subject["joints"]
+        # A partial native pose copies the chest into the head and left arm
+        # and collapses both legs onto the pelvis. Check the actual draw.
+        lengths = [math.dist(joints[a][3][:3], joints[b][3][:3]) for a, b in
+                   ((6, 16), (8, 9), (9, 10), (17, 18), (22, 23))]
+        assert min(lengths) > .07 and subject["posed"], (turn, lengths, subject["posed"])
+        visible.add(subject["draw"])
+    assert len(visible) >= 3, visible
+
+    with guest.holding("Mouse1"):
+        time.sleep(.6)
+        assert following(0, 1)
+    for button, subject, shoulder in (("e", slot, 1), ("q", 0, 1), ("r", slot, 1),
+                                      ("Mouse1", slot, 2), ("Mouse1", slot, 0)):
+        guest.key(button)
+        guest.wait(lambda: following(subject, shoulder), f"switch with {button}", 3)
+        if shoulder == 2:
+            assert not guest.probe()["body_visible"]
+
+    host.key("Escape")
+    host.wait(lambda: host.probe()["paused"], "pause the mission", 5)
+    with guest.holding("r"):
+        time.sleep(.4)
+        host.key("Escape")
+        host.wait(lambda: host.probe()["control"], "resume the mission", 5)
+        time.sleep(.4)
+        assert following(slot, 0)
+    ally.close()
+    guest.wait(lambda: following(0, 0) and not guest.probe()["can_switch"], "follow the remaining player", 18)
+    host.key("f", 3.2)
+    guest.wait(lambda: guest.probe()["control"] and guest.probe()["hud"], "restore input and HUD after revival", 7)
+    print(f"Checked {len(visible)} shoulder poses, 3 views, focus, pause, disconnect and revival.")
 
 
 def team_rescue(host, guest, ally):
@@ -175,14 +233,20 @@ def squad_story(party, host, ready):
         for client in clients:
             if client not in (leader, last):
                 enter(client, 2, unit + 1)
+        # Stacking the entrants at one narrow door deliberately makes the
+        # server separate some bodies outside its trigger. Their own HUD and
+        # all seven observers must still see the same seven arrivals.
+        expected = {seat: 0 if client is last else unit + 1 for seat, client in enumerate(clients)}
         for client in clients:
-            if client is not last:
-                client.wait(lambda: pose(client)["waiting"] == unit + 1, "wait for the last teammate", 8)
+            client.wait(lambda: {p["slot"]: p["waiting"] for p in client.probe()["players"]} == expected,
+                        "agree on everyone waiting for the last teammate", 8)
         assert all(settled(client, unit) for client in clients)
         enter(last, 2, unit + 1)
         for client in clients:
             client.wait(lambda: settled(client, unit + 1), "switch the entire squad", 20)
             assert client.probe()["members"] == 255
+            client.wait(lambda: all(not p["waiting"] for p in client.probe()["players"]),
+                        "clear the previous door for the whole squad", 5)
         print(f"Eight players crossed into unit {unit + 1} after {last.name} arrived", flush=True)
     foundry(clients)
 
