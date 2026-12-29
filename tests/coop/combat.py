@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import math
+import statistics
 import time
 
 from lobby import press
@@ -951,6 +952,65 @@ def equipment_sounds(host, guest):
             x, y, z = target[3]
             assert math.dist((x, z), (origin[0], origin[2])) < .2 and .8 < y - origin[1] < 1.65, (tag, target, origin)
         print(f"{owner.name} {tag}: all {count} cues accepted once at the partner", flush=True)
+
+
+def recoil(host, guest):
+    """Measure the guest's muzzle and the observed barrel through a real burst and recovery."""
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    hx, _, hz = host.probe()["position"][:3]
+    gx, _, gz = guest.probe()["position"][:3]
+    angle = math.atan2(gx - hx, gz - hz)
+    host.look(angle, -.16)
+    guest.look(math.remainder(angle + math.pi * .5, math.tau))
+    slot = guest.probe("lobby")["slot"]
+
+    def partner():
+        return next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == slot)
+
+    def elevation(frame):
+        return math.degrees(math.asin(frame[2][1]))
+
+    for tag, rounds in (("AK1", 25), ("GK1", 9)):
+        name = "BG1_" + tag
+        equip(guest, name, rounds)
+        host.wait(lambda: partner().get("drawn") == name and partner()["posed"], "draw " + name, 8)
+        guest.wait(lambda: guest.probe("weapon_pose")["name"].endswith("_S_001"), "idle " + name, 7)
+        with guest.holding("Mouse3"), ThreadPoolExecutor(max_workers=2) as pool:
+            time.sleep(.95)
+            before = partner()["requests"]
+            records = []
+            start = time.monotonic()
+            press = None
+            while time.monotonic() - start < 1.75:
+                tick = time.monotonic()
+                if press is None and tick - start >= .2:
+                    press = pool.submit(guest.key, "Mouse1", .6)
+                local = pool.submit(guest.probe, "weapon_pose")
+                draw = partner()
+                shot = local.result()
+                assert draw["posed"] and draw["requests"] == before
+                records.append((tick - start, elevation(shot["world"]), elevation(draw["socket"]),
+                                elevation(shot["eye"]), elevation(draw["eye"])))
+                time.sleep(max(0, tick + .025 - time.monotonic()))
+            press.result()
+            assert shot["rounds"] < rounds
+        # Compare angular travel independently of the world model's resting tilt.
+        # Permit a missing first peak and up to six display frames of local delay.
+        def trace(column, lag=0):
+            return [min(records, key=lambda sample: abs(sample[0] - row[0] - lag))[column]
+                    for row in records if row[0] < 1.5]
+
+        def span(series):
+            return max(series) - min(series)
+
+        source = trace(1)
+        observed = trace(2)
+        local, remote = span(source), span(observed)
+        assert local > .5 and .6 * local < remote < 1.35 * local, (tag, local, remote)
+        match, delay = max((statistics.correlation(source, trace(2, lag / 1000)), lag) for lag in range(0, 201, 5))
+        assert match > .72, (tag, match, delay)
+        assert span(trace(4)) <= span(trace(3)) + .25, (tag, span(trace(3)), span(trace(4)))
+        print(f"{tag} travel {local:.2f}/{remote:.2f} deg, correlation {match:.3f} at {delay} ms", flush=True)
 
 
 def grip_loss(host, guest, link):

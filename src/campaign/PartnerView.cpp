@@ -356,6 +356,7 @@ namespace multiplayer::campaign
         const auto left = root.Transform({ XYZ(palm.Right), XYZ(palm.Up), XYZ(palm.Forward), XYZ(palm.Position) });
         ArmSample sample;
         ArmPose pose{ gun, left, held->Aiming != 0 };
+        pose.View = { body.View.Right.Direction, body.View.Up.Direction, body.View.Forward.Direction };
         const auto& name = rig.As<black::AnimationController>()->Name;
         const auto size = static_cast<std::size_t>(std::ranges::find(name, '\0') - std::begin(name));
         // BLACK lets the shell counter run across repeated clips.
@@ -471,7 +472,10 @@ namespace multiplayer::campaign
             const auto* player = network.GetPlayer(static_cast<std::uint8_t>(slot));
             if (partner.Body != body || !partner.Model || !player || player->Weapon != partner.Weapon)
                 return false;
-            if (!partner.Arms.Read(lastUpdate, arms))
+            camera = partner.Movement.GetFrame().View;
+            if (partner.Arms.Present(lastUpdate, camera, arms))
+                camera = arms.View;
+            else
             {
                 // Keep a stable grip while the next pose is in flight. Never
                 // let the AI animation take over during a lost burst of packets.
@@ -481,7 +485,6 @@ namespace multiplayer::campaign
                 arms.Aiming = held->Aiming != 0;
                 arms.Raised = arms.Aiming ? 1.f : 0.f;
             }
-            camera = partner.Movement.GetFrame().View;
             path = &partner.Reach;
         }
         else

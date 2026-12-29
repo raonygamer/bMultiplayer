@@ -10,7 +10,7 @@ import time
 from career import career
 from chat import chat, chat_operator, chat_room, protected_chat
 from collection import collection, missed_intel
-from combat import body_contact, contact, crowded_focus, delayed_death, equipment_sounds, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
+from combat import body_contact, contact, crowded_focus, delayed_death, equipment_sounds, explosives, firefight, gestures, grip_loss, gunfire, loadouts, magazines, ordnance, paused_shots, pressure, recoil, retarget, soldier, split_focus, strikes, suppressors, switch_recovery, voices
 from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
@@ -160,7 +160,7 @@ def main():
     parser.add_argument("--guest-fps", type=int, choices=range(10, 31), default=30, help="limit guest frame rates independently of the 30 FPS host")
     scenarios = (
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
-        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "equipment-sounds", "grip-loss", "soldier", "strike",
+        "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "recoil", "equipment-sounds", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
         "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
@@ -484,6 +484,9 @@ def main():
             elif args.scenario == "equipment-sounds":
                 ready(host, guest)
                 equipment_sounds(host, guest)
+            elif args.scenario == "recoil":
+                ready(host, guest)
+                recoil(host, guest)
             elif args.scenario == "gestures":
                 ready(host, guest)
                 gestures(host, guest)

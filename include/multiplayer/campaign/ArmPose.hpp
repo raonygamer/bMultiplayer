@@ -60,6 +60,7 @@ namespace multiplayer::campaign
         float Released = 0;      ///< Free hand released for a weapon action.
         Joint Magazine{};        ///< Detachable part relative to its latched pose.
         ActionTime Clock{};      ///< Equipment sound time, interpolated with the pose.
+        Joint View{};            ///< World-space eye rotation sampled with the first-person rig.
     };
 
     /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
@@ -106,6 +107,7 @@ namespace multiplayer::campaign
         PackedJoint Support;                        ///< Camera-relative support hand.
         PackedJoint Magazine;                       ///< Relative magazine motion, identity when seated.
         ActionTime Clock{};                         ///< First-person clip and cursor, never a sample key.
+        PackedBasis View;                           ///< Rotation only. The simulation always supplies the position.
 
         /// @param player Local campaign snapshot.
         /// @param pose Live first-person joints.
@@ -133,8 +135,14 @@ namespace multiplayer::campaign
 
         /// @param now Local render time in milliseconds.
         /// @param pose Interpolated joints.
-        /// @return False when the original animation should take over.
+        /// @return False if the track has expired or has no samples.
         bool Read(std::uint64_t now, ArmPose& pose) const noexcept;
+
+        /// @param now Local render time in milliseconds.
+        /// @param facing Campaign view at the soldier's current playback time.
+        /// @param pose Display joints and matching view, bounded by the campaign view.
+        /// @return Whether a live pose is available for display.
+        bool Present(std::uint64_t now, const Joint& facing, ArmPose& pose) const noexcept;
 
     private:
         ArmPose previous;           ///< Source of the current blend.

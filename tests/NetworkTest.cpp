@@ -343,6 +343,37 @@ namespace
         REQUIRE(!sample.Encode(player, pose, 65596));
     }
 
+    /// The eye and the wrist reach a short recoil peak together, even if the next aim is already known.
+    void TestRecoilPlayback()
+    {
+        using campaign::Joint;
+        Player player{};
+        player.Weapon = 5;
+        campaign::ArmPose sent;
+        campaign::ArmSample sample;
+        campaign::ArmTrack track;
+        REQUIRE(sample.Encode(player, sent, 0) && track.Push(player, sample, 120));
+        sent.View = Joint::View(0, 1.5f);
+        sent.Gun = Joint::View(0, 5.2f);
+        REQUIRE(sample.Encode(player, sent, 32) && track.Push(player, sample, 152));
+        campaign::ArmPose pose;
+        const auto tilt = [&pose]()
+        {
+            return pose.View.Rotate(pose.Gun.Forward)[1];
+        };
+        const auto ahead = Joint::View(0, .5f);
+        REQUIRE(track.Present(152, ahead, pose) && std::abs(tilt()) < .0001f);
+        REQUIRE(track.Present(168, ahead, pose) && std::abs(tilt() - Joint::View(0, 3.35f).Forward[1]) < .0001f);
+        REQUIRE(track.Present(184, ahead, pose) && std::abs(tilt() - Joint::View(0, 6.7f).Forward[1]) < .0001f);
+        const auto turn = Joint::View(90, 0);
+        REQUIRE(track.Present(184, turn, pose) && pose.View.Forward == turn.Forward);
+        REQUIRE(track.Present(262, ahead, pose) && std::abs(tilt() - Joint::View(0, 6.2f).Forward[1]) < .0001f);
+        REQUIRE(track.Present(312, ahead, pose) && pose.View.Forward == ahead.Forward);
+        REQUIRE(!track.Present(353, ahead, pose));
+        sent.View.Forward = sent.View.Up;
+        REQUIRE(!sample.Encode(player, sent, 64));
+    }
+
     /// A change of direction cannot exchange the two planted feet in one draw.
     void TestFootwork()
     {
@@ -2314,6 +2345,9 @@ namespace
         ++wrong.Load;
         rejected(wrong);
         wrong = sample;
+        wrong.View.Up = wrong.View.Forward;
+        rejected(wrong);
+        wrong = sample;
         wrong.Support.Basis.Up = wrong.Support.Basis.Forward;
         rejected(wrong);
         wrong = sample;
@@ -2435,6 +2469,7 @@ static int Run()
     TestPlayerTrack();
     TestArmPose();
     TestArmContinuity();
+    TestRecoilPlayback();
     TestFootwork();
     TestGrip();
     TestRescue();

@@ -378,6 +378,7 @@ namespace multiplayer::tests
             result["name"] = std::string(player->Name, std::find(player->Name, player->Name + sizeof(player->Name), '\0'));
             result["cursor"] = rig->Palette->Sampled;
             result["frames"] = rig->Palette->Frames;
+            result["eye"] = { body.View.Right.Direction, body.View.Up.Direction, body.View.Forward.Direction, body.View.Position.Direction };
             const auto& view = body.WeaponView;
             result["offset"] = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
             const auto axes = [](const MuzzleTransform& frame) -> JSON
@@ -799,6 +800,9 @@ namespace multiplayer::tests
                                     sample["joints"].push_back({ bone.Right, bone.Up, bone.Forward, bone.Position });
                                 sample["socket"] = { draw.Socket.Right, draw.Socket.Up, draw.Socket.Forward, draw.Socket.Position };
                                 sample["basis"] = { actor.Basis[0].Direction, actor.Basis[1].Direction, actor.Basis[2].Direction };
+                                if (partner < Capacity)
+                                    if (const auto* player = service.GetPlayer(partner))
+                                        sample["eye"] = player->View;
                                 sample["direction"] = brain.Direction;
                                 sample["angles"] = brain.Angles;
                                 sample["rate"] = brain.Rate;

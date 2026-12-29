@@ -167,7 +167,7 @@ namespace multiplayer::campaign
 
     bool ArmSample::Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept
     {
-        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support))
+        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support) || !View.Encode(pose.View))
             return false;
         Level = player.Level;
         Unit = player.Unit;
@@ -189,7 +189,7 @@ namespace multiplayer::campaign
             (Action & ~Player::Action) || (Action & (Action - 1)))
             return false;
         ArmPose result;
-        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine))
+        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine) || !View.Decode(result.View))
             return false;
         result.Aiming = (Flags & Sights) != 0;
         result.Action = Action;
@@ -245,6 +245,7 @@ namespace multiplayer::campaign
         if (elapsed < duration)
         {
             const auto t = static_cast<float>(elapsed) / duration;
+            pose.View = Joint::Blend(previous.View, current.View, t);
             pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
             pose.Support = Joint::Blend(previous.Support, current.Support, t);
             if (current.Clock.Clip == previous.Clock.Clip && current.Clock.Tick >= previous.Clock.Tick)
@@ -259,6 +260,24 @@ namespace multiplayer::campaign
             pose.Raised = std::lerp(previous.Raised, current.Raised, t);
             pose.Released = std::lerp(previous.Released, current.Released, t);
         }
+        return true;
+    }
+
+    bool ArmTrack::Present(std::uint64_t now, const Joint& facing, ArmPose& pose) const noexcept
+    {
+        if (!Read(now, pose))
+            return false;
+        // Mixing the latest aim with older wrists loses the camera kick on
+        // short shots. Keep the paired rotation for small differences. A
+        // quick turn or a lost burst must still follow the soldier's body.
+        constexpr float Follow = .9945219f; // cos(6 degrees)
+        constexpr float Limit = .9612617f;  // cos(16 degrees)
+        const float cosine = .5f * (Dot(facing.Right, pose.View.Right) + Dot(facing.Up, pose.View.Up) + Dot(facing.Forward, pose.View.Forward) - 1.f);
+        const float alignment = std::clamp((cosine - Limit) / (Follow - Limit), 0.f, 1.f);
+        const float freshness = std::clamp((160.f - static_cast<float>(now - received)) / 100.f, 0.f, 1.f);
+        const float weight = alignment * freshness;
+        if (weight < 1.f)
+            pose.View = weight > 0.f ? Joint::Blend(facing, pose.View, weight) : facing;
         return true;
     }
 }
