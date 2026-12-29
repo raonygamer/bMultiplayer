@@ -322,6 +322,7 @@ namespace multiplayer::campaign
         struct PartnerState
         {
             float Diameter = 0;                       ///< Original collision width to restore before pool reuse.
+            float StanceRate = 0;                     ///< Soldier's height change rate before assignment to a human.
             std::uint32_t Participant = 0;            ///< Occupant owning this body.
             std::uint32_t Placement = 0;              ///< Last applied spawn or server placement.
             foundry::GPointer<black::Character> Body; ///< Verified against Key before use.

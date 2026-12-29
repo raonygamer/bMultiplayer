@@ -6,23 +6,58 @@
 
 namespace multiplayer::campaign
 {
-    Locomotion Locomotion::Plan(const protocol::Controls& pad) noexcept
+    Locomotion::Step Locomotion::Advance(const protocol::Controls& pad, float frames) noexcept
     {
         using protocol::Controls;
         if ((pad.Buttons & Controls::Menu) || !(std::abs(pad.Yaw) <= 180) ||
-            !(std::abs(pad.Forward) <= 1) || !(std::abs(pad.Strafe) <= 1))
+            !(std::abs(pad.Forward) <= 1) || !(std::abs(pad.Strafe) <= 1) ||
+            !std::isfinite(frames) || frames <= 0.f)
+        {
+            *this = {};
             return {};
+        }
+
+        // BLACK normalizes the stick before applying the different axis weights
+        // (0x1CC4DC through 0x1CC615). AimWanted alone does not change the gait.
+        const bool crouched = pad.Buttons & Controls::Crouch;
+        const float length = pad.Forward * pad.Forward + pad.Strafe * pad.Strafe;
+        const float scale = length > 1.f ? 1.f / std::sqrt(length) : 1.f;
+        const float side = pad.Strafe * scale * (crouched ? 1.f : 6.f);
+        const float ahead = pad.Forward * scale * (crouched ? 3.f : (pad.Forward < 0.f ? 5.5f : 6.f));
+
+        // The controller limits the change of the entire vector to 0.8 m/s
+        // per retail step (0x1CC672), then caps the stored speed at 0x1CC722.
+        const float x = side - strafe;
+        const float z = ahead - forward;
+        const float change = x * x + z * z;
+        const float limit = .8f * frames;
+        if (change > limit * limit)
+        {
+            const float fraction = limit / std::sqrt(change);
+            strafe += x * fraction;
+            forward += z * fraction;
+        }
+        else
+        {
+            strafe = side;
+            forward = ahead;
+        }
+        const float speed = std::sqrt(strafe * strafe + forward * forward);
+        if (speed < .001f)
+            return {};
+        const float lateral = strafe / speed;
+        const float longitudinal = forward / speed;
+        const float pace = std::min(speed, crouched ? 2.f : 4.5f);
+        if (pace < speed)
+        {
+            strafe = lateral * pace;
+            forward = longitudinal * pace;
+        }
 
         // LookController's lateral axis points toward decreasing world X at zero yaw.
-        const float length = std::sqrt(pad.Forward * pad.Forward + pad.Strafe * pad.Strafe);
-        if (length < .001f)
-            return {};
         const float angle = pad.Yaw * (std::numbers::pi_v<float> / 180.f);
         const float sine = std::sin(angle);
         const float cosine = std::cos(angle);
-        const float x = pad.Forward * sine - pad.Strafe * cosine;
-        const float z = pad.Forward * cosine + pad.Strafe * sine;
-        const float pace = pad.Buttons & (Controls::Crouch | Controls::Aim) ? 2.f : 4.5f;
-        return { { x / length, 0, z / length }, pace * std::min(length, 1.f) };
+        return { { longitudinal * sine - lateral * cosine, 0, longitudinal * cosine + lateral * sine }, pace };
     }
 }

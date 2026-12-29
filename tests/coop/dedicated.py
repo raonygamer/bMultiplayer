@@ -446,14 +446,37 @@ def locomotion(party, access="lan"):
             assert 1 < math.dist(initial["position"], end["position"]) < 6, end
             assert math.dist(wall["position"], end["position"]) < .3, (wall, end)
         guest.wait(lambda: gap() < .07, "settle at the same wall on both machines", 5)
+        # A soldier's crouch clip used to pin the collider for most of a second
+        # even when its brain reported full walking speed. Use a clear lane.
+        guest.move(initial["position"], math.radians(initial["yaw"]))
         guest.key("c")
+        server.wait(lambda: observed().get("crouched"), "accept the crouch command", 4)
+        start = observed()
         server.wait(lambda: observed().get("height", 2) < 1.25, "crouch the independent body", 4)
         lowered = observed()
+        assert lowered["time"] - start["time"] < .3, (start, lowered)
         assert abs(lowered["view"][3][1] - lowered["position"][1] - 1.) < .02
+        with guest.holding("w"):
+            server.wait(lambda: observed().get("speed") == 2., "reach crouched walking speed", 4)
+            walking = observed()
+            server.wait(lambda: observed()["time"] - walking["time"] >= .28, "advance the solver", 2)
+            moved = observed()
+            assert math.dist(moved["body"], walking["body"]) > .42, (walking, moved)
+            assert gap() < .45, (moved, guest.probe()["position"])
+        server.wait(lambda: observed()["speed"] == 0, "stop crouch walking", 4)
         with guest.holding(("w", "a")):
             server.wait(lambda: observed().get("speed") == 2., "cap a diagonal at the crouched pace", 4)
             diagonal = observed()
             assert abs(math.hypot(*diagonal["move"][:3]) - 1) < .001
+            yaw = math.radians(diagonal["yaw"])
+            x, _, z = diagonal["move"][:3]
+            forward = x * math.sin(yaw) + z * math.cos(yaw)
+            side = z * math.sin(yaw) - x * math.cos(yaw)
+            assert abs(forward - 3 * abs(side)) < .01, diagonal
+        with guest.holding(("a", "Mouse3")):
+            server.wait(lambda: abs(observed()["speed"] - 1.) < .01, "strafe while aiming and crouched", 4)
+            local = guest.probe("locomotion", slot=1)
+            assert abs(local["brainSpeed"] - 1.) < .01 and abs(local["height"] - 1.2) < .01, local
         assert link.filtered and link.dropped and link.duplicates
         if link.protected:
             assert invitation not in guest.lines()

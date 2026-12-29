@@ -1,8 +1,7 @@
 #include <multiplayer/campaign/Simulation.hpp>
 
-#include <multiplayer/campaign/Locomotion.hpp>
-
 #include <foundry/Runtime.hpp>
+#include <foundry/fixes/FrameClock.hpp>
 #include <foundry/game/PlayerView.hpp>
 
 #include <algorithm>
@@ -70,6 +69,7 @@ namespace multiplayer::campaign
         {
             state.SettleUntil = placement != state.Placement ? now + 1800 : 0;
             state.Placement = placement;
+            state.Movement = {};
             state.Landing = player.Feet;
             state.Unit = player.Unit;
             return;
@@ -106,6 +106,7 @@ namespace multiplayer::campaign
                 continue;
             if (Spawn(world, slot, i))
             {
+                state.Movement = {};
                 state.Placement = network.GetPlacement(slot);
                 state.SettleUntil = 0;
             }
@@ -134,12 +135,13 @@ namespace multiplayer::campaign
         result.Pitch = prior.Pitch;
         result.Stance = prior.Stance & (Player::Crouched | Player::Suppressed);
         result.Weapon = prior.Weapon;
+        auto& movement = controllers[slot].Movement;
         if (pad && !(pad->Buttons & Controls::Menu))
         {
             result.Playing = 1;
             result.Yaw = pad->Yaw;
             result.Pitch = pad->Pitch;
-            const auto plan = Locomotion::Plan(*pad);
+            const auto plan = movement.Advance(*pad, delta > 0.f ? foundry::fixes::FrameClock::GetShare() : 0.f);
             result.Speed = plan.Speed;
             result.Movement = plan.Direction;
             result.Stance = pad->Buttons & (Player::Crouched | Player::Using);
@@ -156,6 +158,8 @@ namespace multiplayer::campaign
                     result.Stance |= pad->Buttons & (Player::Action & ~Player::Reloading);
             }
         }
+        else
+            movement = {};
         const auto orientation = Joint::View(result.Yaw, result.Pitch);
         result.View = { orientation.Right, orientation.Up, orientation.Forward, result.Feet };
         const float height = body ? body->Height : 1.8f;
@@ -186,7 +190,10 @@ namespace multiplayer::campaign
         if (!world || world->LoadState != black::UnitSlot::Ready || world->Transition || world->Unit != local.Unit || world->Level != local.Level)
         {
             for (auto& state : controllers)
+            {
+                state.Movement = {};
                 state.Regroup.Cancel();
+            }
             return;
         }
         if (authority != network.GetParticipant(0) || load != local.Load)
@@ -210,6 +217,7 @@ namespace multiplayer::campaign
             auto& timer = state.Regroup;
             if (!player || !player->Ready)
             {
+                state.Movement = {};
                 timer.Cancel();
                 continue;
             }

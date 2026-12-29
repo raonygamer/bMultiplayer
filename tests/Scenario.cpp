@@ -238,6 +238,13 @@ namespace multiplayer::tests
                 return result;
             result["position"] = player->Feet;
             result["view"] = player->View;
+            result["crouched"] = (player->Stance & Player::Crouched) != 0;
+            if (slot == room.Local)
+            {
+                const auto& local = world->Local;
+                result["height"] = local.Height;
+                result["brainSpeed"] = local.Controls.Speed;
+            }
             const auto& shot = bullets[slot];
             result["bullet"] = { { "sequence", shot.Sequence }, { "origin", shot.Origin }, { "direction", shot.Direction }, { "reach", shot.Reach } };
             if (const auto* display = black::Display::Get(); display && display->Camera.Render)

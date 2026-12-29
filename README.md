@@ -250,7 +250,7 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `radio`, `dedicated-radio` | Send synthetic speech in both directions through push-to-talk. Check playback, echo, pauses, inventory, lobby and text entry. |
 | `chat` | Use real keyboard input to check chat, whispers, mute, rejected commands, control capture and disconnect. |
 | `debug-menu` | Test F7 before joining, while connected and after leaving. Use local debugger writes to attempt healing, invulnerability and firing an unissued weapon. |
-| `locomotion`, `correction` | Check wall contact, stance, diagonal movement and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
+| `locomotion`, `correction` | Check wall contact, crouch timing, actual distance walked during the crouch animation, diagonal direction, aimed strafing and braking under packet loss. Force a guest-side jump onto a distant objective and verify the server rejects it. |
 | `regroup-delay`, `regroup-off` | Check the server's placement counter with a 1,750 ms delay and with both controls disabled. |
 | `door-assist` | Regroup onto a partner in a doorway, back out together and have both guests reach it first. All three players must wait for the host to re-enter. |
 | `reentry` | Join a running mission at each successive pair of resident units. Check both colliders and weapon models as the extra seat comes and goes. Use `--level 1` for Treneska or `--level 5` for Naszran Town. |

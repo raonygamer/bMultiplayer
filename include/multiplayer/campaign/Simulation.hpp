@@ -3,6 +3,7 @@
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Armory.hpp>
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/campaign/Locomotion.hpp>
 #include <multiplayer/session/Session.hpp>
 
 namespace multiplayer::campaign
@@ -26,6 +27,7 @@ namespace multiplayer::campaign
         /// State that may never outlive its seat's current occupant.
         struct Controller
         {
+            Locomotion Movement;           ///< Local velocity for this body and placement.
             RegroupHold Regroup;           ///< Server hold, including the release latch.
             Vector Landing = {};           ///< Feet before the native solver settles a spawn.
             std::uint64_t Retry = 0;       ///< Earliest retry for a blocked landing.

@@ -34,6 +34,14 @@ namespace multiplayer::campaign
         /// invisible AI barriers across traversable ledges and floor openings.
         constexpr std::uint32_t PlayerLayer = 3;
 
+        /// Selection of motion from the soldier's animation after the controller has moved the capsule.
+        /// @note USA 0x1F0C3D loads the track into EAX for the character in EDI. With a track, even a
+        ///       stationary crouch transition can replace the physics step at 0x1F0D26. The null path
+        ///       retains the controller's displacement and the solver's contacts.
+        constexpr foundry::game::CodeSite RootMotion[] = {
+            { { 0x001F0C43 }, "85 C0 0F 84 ? ? ? ? 8B 48 0C 85 C9 0F 84 ? ? ? ? 8D 44" }
+        };
+
         /// @param a Native position.
         /// @param b Target position.
         /// @return Squared separation in world units.
@@ -214,11 +222,24 @@ namespace multiplayer::campaign
         InstallView(hooks, life);
         if (!InstallWaves(hooks))
             return false;
+        if (foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "partner root motion", RootMotion))
+            hooks.HookInstruction(RootMotion[0].Address, [this](bjit::hook::InstructionContext& cpu)
+            {
+                using bjit::guest::Register;
+                if (!active || !cpu.GetRegister(Register::EAX))
+                    return;
+                const GPointer<Character> body(cpu.GetRegister(Register::EDI));
+                const auto slot = PartnerSlot(body->Object.Key);
+                if (slot < partners.size() && partners[slot].Body == body && body->LifeState == Character::Alive && !body->Kinematic && network.GetRoom().Mode == Role::Host)
+                    cpu.GetRegister(Register::EAX) = 0;
+            });
         hooks.HookFunction(CharacterPool::Release, [this](auto& original, GPointer<CharacterPool> pool, GPointer<Character> body)
         {
             if (body && IsPartner(body->Object.Key))
             {
                 auto& seat = partners[PartnerSlot(body->Object.Key)];
+                if (seat.Body == body && seat.StanceRate > 0)
+                    body->StanceRate = std::exchange(seat.StanceRate, 0.f);
                 if (seat.Body == body && seat.Diameter > 0)
                 {
                     body->Diameter = seat.Diameter;
@@ -400,6 +421,7 @@ namespace multiplayer::campaign
         if (extra)
             reserve.Place(*pool, *brain);
         auto body = brain->Body;
+        partners[slot].StanceRate = std::exchange(body->StanceRate, world.Local.StanceRate);
         if (body->CollisionShape && body->Diameter != Character::PlayerDiameter)
         {
             partners[slot].Diameter = body->Diameter;
