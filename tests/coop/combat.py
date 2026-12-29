@@ -970,6 +970,17 @@ def recoil(host, guest):
     def elevation(frame):
         return math.degrees(math.asin(frame[2][1]))
 
+    def head_mount(draw):
+        # The soldier on this mission wears glasses. Compare the eyewear in
+        # skull space so a change in aim cannot be hidden by the actor's root.
+        head = draw["joints"][16]
+        glasses = min(draw["equipment"], key=lambda frame: math.dist(frame[3][:3], head[3][:3]))
+        delta = [a - b for a, b in zip(glasses[3][:3], head[3][:3])]
+        assert .02 < math.hypot(*delta) < .23, delta
+        return [sum(a * b for a, b in zip(axis[:3], vector))
+                for axis in head[:3] for vector in (*glasses[:3], delta)]
+
+    mount = None
     for tag, rounds in (("AK1", 25), ("GK1", 9)):
         name = "BG1_" + tag
         equip(guest, name, rounds)
@@ -989,6 +1000,10 @@ def recoil(host, guest):
                 draw = partner()
                 shot = local.result()
                 assert draw["posed"] and draw["requests"] == before
+                current = head_mount(draw)
+                if mount is None:
+                    mount = current
+                assert math.dist(mount, current) < .003, (tag, mount, current)
                 records.append((tick - start, elevation(shot["world"]), elevation(draw["socket"]),
                                 elevation(shot["eye"]), elevation(draw["eye"])))
                 time.sleep(max(0, tick + .025 - time.monotonic()))

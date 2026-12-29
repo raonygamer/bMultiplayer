@@ -142,6 +142,19 @@ namespace multiplayer::campaign
         return true;
     }
 
+    bool Joint::Orient(const std::array<float, 4>& value) noexcept
+    {
+        const auto [x, y, z, w] = value;
+        const float norm = x * x + y * y + z * z + w * w;
+        if (!(norm > .01f && norm < 9.f))
+            return false;
+        const float scale = 2.f / norm;
+        Right = { 1.f - scale * (y * y + z * z), scale * (x * y + z * w), scale * (x * z - y * w) };
+        Up = { scale * (x * y - z * w), 1.f - scale * (x * x + z * z), scale * (y * z + x * w) };
+        Forward = { scale * (x * z + y * w), scale * (y * z - x * w), 1.f - scale * (x * x + y * y) };
+        return true;
+    }
+
     Vector Joint::Rotate(Vector local) const noexcept
     {
         return Add(Add(Add({}, Right, local[0]), Up, local[1]), Forward, local[2]);

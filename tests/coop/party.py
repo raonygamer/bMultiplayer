@@ -91,6 +91,7 @@ class Party:
             if len({path.name for path in sources}) != len(sources):
                 raise ValueError("Archive filenames must be distinct")
             expected = {"bfoundry", "bmultiplayer"}
+            identifiers = set()
             self.manifests = {}
             # Share only private, immutable copies. A full room can otherwise fill a temporary
             # filesystem with eight copies of the same universal pack.
@@ -103,12 +104,15 @@ class Party:
                 shutil.copyfile(source, path)
                 path.chmod(0o400)
                 self.archives.append(path)
+                # Only the read-only release scenario opts into a complete, explicitly supplied pack.
+                complete = self.release and path.suffix.lower() == ".bpack"
                 for info in archive_manifests(path):
                     name = info["id"]
-                    if name not in expected or name in self.manifests:
+                    if (not complete and name not in expected) or name in self.manifests or info["uuid"] in identifiers:
                         raise ValueError(f"Unexpected or duplicate test package {name}")
+                    identifiers.add(info["uuid"])
                     self.manifests[name] = info
-            if not {"bfoundry", "bmultiplayer"} <= self.manifests.keys():
+            if not expected <= self.manifests.keys():
                 raise ValueError("Provide both bFoundry and bMultiplayer")
             del self.manifests["bfoundry"]
         self.clients = []

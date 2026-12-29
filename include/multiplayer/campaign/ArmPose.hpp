@@ -5,6 +5,8 @@
 #include <multiplayer/campaign/WeaponCue.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
+#include <array>
+
 /// Retargeting of first-person hands to a campaign soldier.
 namespace multiplayer::campaign
 {
@@ -15,6 +17,10 @@ namespace multiplayer::campaign
         Vector Up{ 0, 1, 0 };      ///< Positive local Y.
         Vector Forward{ 0, 0, 1 }; ///< Positive local Z.
         Vector Position{};         ///< Origin in metres.
+
+        /// @param value Local XYZW quaternion from a skeleton socket or animation key.
+        /// @return Whether the basis could be set. The origin is preserved.
+        bool Orient(const std::array<float, 4>& value) noexcept;
 
         /// @param local Direction expressed in these axes.
         /// @return Direction expressed in the parent.

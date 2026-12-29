@@ -318,16 +318,28 @@ namespace multiplayer::campaign
 
         static constexpr unsigned Joints = black::WeaponBones::SoldierJoints; ///< Skeleton shared by BLACK's humanoid models.
 
+        /// Rigid equipment follows the same palette as the submitted skin.
+        struct alignas(16) Accessory
+        {
+            black::WeaponFrame Frame;          ///< Local and world transforms for this socket.
+            black::CharacterAttachments Model; ///< Draw descriptor referencing the new frame.
+        };
+
         /// Model-space matrices retained for a queued character draw.
         /// @note The soldier skin's first joint maps to -1. The uploader at
         ///       0x16F474 reads it unconditionally, one matrix before Current.
         ///       Keep that unused entry addressable on both alternating frames.
         struct alignas(16) Palette
         {
-            black::MuzzleTransform Unused;                         ///< Entry -1 in the skin map.
-            std::array<black::MuzzleTransform, Joints> Transforms; ///< Entries 0 through 24.
-            WeaponParts::Attachment Split;                         ///< Temporary extensions for a moving magazine.
+            black::MuzzleTransform Unused;                                                               ///< Entry -1 in the skin map.
+            std::array<black::MuzzleTransform, Joints> Transforms;                                       ///< Entries 0 through 24.
+            WeaponParts::Attachment Split;                                                               ///< Temporary extensions for a moving magazine.
+            std::array<Accessory, std::tuple_size_v<decltype(black::Character::Accessories)>> Equipment; ///< Other attached models.
         };
+
+        /// @param body Soldier being submitted, with temporary attachment slots.
+        /// @param palette This draw's pose and storage for rigid equipment.
+        static void AttachModels(black::Character& body, Palette& palette) noexcept;
 
         static_assert(offsetof(Palette, Transforms) == sizeof(black::MuzzleTransform));
         std::array<foundry::GPointer<Palette>, Capacity + protocol::NPCCount> palettes = {}; ///< Two render poses per soldier on the title heap.

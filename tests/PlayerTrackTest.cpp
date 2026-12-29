@@ -1,8 +1,11 @@
 #include <multiplayer/campaign/PlayerTrack.hpp>
+#include <multiplayer/campaign/Posture.hpp>
 #include <runner/tests/Suite.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <limits>
 
 namespace
 {
@@ -246,6 +249,64 @@ namespace
         }
     }
 
+    /// Both sides and diagonal offsets move the head without dragging either boot.
+    void Balance()
+    {
+        constexpr auto count = black::WeaponBones::SoldierJoints;
+        std::array<std::int32_t, count> map{};
+        std::array<black::MuzzleTransform, count> rest{};
+        for (unsigned i = 0; i < count; ++i)
+        {
+            map[i] = static_cast<std::int32_t>(count - 1 - i);
+            rest[i] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 1, 0, 1 } };
+        }
+        rest[map[2]].Position[1] = .82f;
+        rest[map[16]].Position[1] = 1.42f;
+        for (unsigned i : { 17u, 21u })
+        {
+            const float x = i == 17 ? -.1f : .1f;
+            rest[map[i]].Position = { x, .78f, 0, 1 };
+            rest[map[i + 1]].Position = { x, .43f, .13f, 1 };
+            rest[map[i + 2]].Position = { x, .09f, 0, 1 };
+            rest[map[i + 3]].Position = { x, .04f, .2f, 1 };
+        }
+        const auto distance = [](const auto& a, const auto& b)
+        {
+            return std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+        };
+        for (const Vector shift : { Vector{ .42f, 0, 0 }, Vector{ -.42f, 0, 0 }, Vector{ .25f, 0, -.32f } })
+        {
+            auto pose = rest;
+            RUNNER_CHECK(campaign::Posture::Follow(pose, map, shift));
+            const auto& head = pose[map[16]];
+            RUNNER_CHECK(std::abs(head.Position[0] - shift[0]) < .0001f);
+            RUNNER_CHECK(std::abs(head.Position[2] - shift[2]) < .0001f);
+            RUNNER_CHECK(head.Position[1] < 1.42f && head.Position[3] == 1.f && head.Up[3] == 0);
+            RUNNER_CHECK(std::abs(distance(head.Position, pose[map[2]].Position) - .6f) < .0001f);
+            for (unsigned i : { 17u, 21u })
+            {
+                for (unsigned j = i; j < i + 2; ++j)
+                {
+                    const float before = distance(rest[map[j]].Position, rest[map[j + 1]].Position);
+                    const float after = distance(pose[map[j]].Position, pose[map[j + 1]].Position);
+                    RUNNER_CHECK(std::abs(before - after) < .0001f);
+                }
+                for (unsigned j = i + 2; j < i + 4; ++j)
+                    RUNNER_CHECK(distance(pose[map[j]].Position, rest[map[j]].Position) < .0001f);
+            }
+        }
+
+        auto pose = rest;
+        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, {}));
+        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { 1, 0, 0 }));
+        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { 0, 0, std::numeric_limits<float>::quiet_NaN() }));
+        map[24] = map[6];
+        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { .4f, 0, 0 }));
+        for (unsigned i = 0; i < count; ++i)
+            RUNNER_CHECK(pose[i].Position == rest[i].Position && pose[i].Up == rest[i].Up);
+    }
+
+    const Suite Balanced(BRUNNER_TEST_NAME, "posture", Balance);              ///< Third-person stance follows the authoritative eye.
     const Suite Timing(BRUNNER_TEST_NAME, "cadence", Cadence);                ///< Mixed host and client rates.
     const Suite Delay(BRUNNER_TEST_NAME, "jitter", Jitter);                   ///< Alternating packet arrivals.
     const Suite Dropped(BRUNNER_TEST_NAME, "loss", Loss);                     ///< Gaps without extrapolation.

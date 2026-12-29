@@ -55,22 +55,6 @@ namespace multiplayer::campaign
             return file.subspan(start, header.Size);
         }
 
-        /// @param value Local XYZW quaternion.
-        /// @param joint Receives the basis, preserving the origin.
-        /// @return False for a missing or non-finite rotation.
-        bool Orient(const JointTrack::Key& value, Joint& joint) noexcept
-        {
-            const auto [x, y, z, w] = value;
-            const float norm = x * x + y * y + z * z + w * w;
-            if (!(norm > .01f && norm < 9.f))
-                return false;
-            const float scale = 2.f / norm;
-            joint.Right = { 1.f - scale * (y * y + z * z), scale * (x * y + z * w), scale * (x * z - y * w) };
-            joint.Up = { scale * (x * y - z * w), 1.f - scale * (x * x + z * z), scale * (y * z + x * w) };
-            joint.Forward = { scale * (x * z + y * w), scale * (y * z - x * w), 1.f - scale * (x * x + y * y) };
-            return true;
-        }
-
         /// Bone indices in one bundle, shared across its actions.
         struct Rig
         {
@@ -110,7 +94,7 @@ namespace multiplayer::campaign
                         Support = socket.Parent;
                     if (socket.Key == 0x15987491)
                     {
-                        if (!Orient(socket.Rotation, Socket))
+                        if (!Socket.Orient(socket.Rotation))
                             return false;
                         Barrel = socket.Parent;
                     }
@@ -167,7 +151,7 @@ namespace multiplayer::campaign
                 {
                     auto& pose = poses[k];
                     Joint local;
-                    if (!Orient(rotations[k], local))
+                    if (!local.Orient(rotations[k]))
                         return false;
                     std::copy_n(positions[k].begin(), 3, local.Position.begin());
                     if (!std::ranges::all_of(local.Position, [](float value)

@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Life.hpp>
+#include <multiplayer/campaign/Posture.hpp>
 #include <multiplayer/campaign/WeaponHold.hpp>
 
 #include <foundry/GAllocator.hpp>
@@ -208,7 +209,7 @@ namespace multiplayer::campaign
         /// @param pose Destination palette used only by the renderer.
         /// @param arms First-person wrists in eye space and magazine corrected by the grip solver.
         /// @param rest Native bind pose, before any first-person camera correction.
-        /// @param view Camera orientation relative to the animated root.
+        /// @param view Camera orientation and horizontal eye displacement relative to the animated root.
         /// @return True when the gun and both arms share one solved pose.
         bool Retarget(SupportPath& reach, std::uint64_t now, std::uint64_t key, bool pistol, black::WeaponRig& rig, std::span<MuzzleTransform> pose, ArmPose& arms, const ClipPose& rest, Joint view) noexcept
         {
@@ -219,6 +220,7 @@ namespace multiplayer::campaign
                 if (static_cast<std::size_t>(map[i]) >= pose.size())
                     return false;
             std::copy_n(rig.Palette->Current.Get(), pose.size(), pose.begin());
+            Posture::Follow(pose, { map, WeaponBones::SoldierJoints }, view.Position);
             if (pistol)
                 SquareShoulders(pose, map, 1.f - .55f * arms.Released);
             const auto left = XYZ(pose[map[WeaponBones::LeftShoulder]].Position);
@@ -519,7 +521,16 @@ namespace multiplayer::campaign
             camera = motion.Sight(time, angles, sightLine, arms.Aiming);
             path = &motion.Reach;
         }
-        const auto view = RelativeView(*body, camera.Right, camera.Up, camera.Forward);
+        auto view = RelativeView(*body, camera.Right, camera.Up, camera.Forward);
+        if (slot < Capacity)
+        {
+            // Use the sampled eye and feet together. Wrist samples carry only rotation,
+            // and the native actor can be one physics step ahead of the rendered pose.
+            const auto& player = partners[slot].Movement.GetFrame();
+            const auto& eye = player.View.Position;
+            const Joint root{ body->Basis[0].Direction, body->Basis[1].Direction, body->Basis[2].Direction };
+            view.Position = root.Inverse({ eye[0] - player.Feet[0], 0.f, eye[2] - player.Feet[2] });
+        }
         auto& pose = palettes[slot][*buffer].Transforms;
         if (!Retarget(*path, lastUpdate, key, IsSidearm(key), rig, pose, arms, rest, view))
             return false;
@@ -532,6 +543,34 @@ namespace multiplayer::campaign
         magazines[slot] = arms.Magazine;
         prepared[slot] = rig.Palette->Current;
         return true;
+    }
+
+    void Actors::AttachModels(Character& body, Palette& palette) noexcept
+    {
+        const Joint root{ body.Basis[0].Direction, body.Basis[1].Direction, body.Basis[2].Direction, XYZ(body.Position) };
+        for (std::size_t i = 0; i < body.Accessories.size(); ++i)
+        {
+            auto& mount = body.Accessories[i];
+            if (!mount || !mount->Frame)
+                continue;
+            const auto socket = body.Rig->GetSocket(mount->Frame);
+            if (!socket || socket->Parent >= palette.Transforms.size())
+                continue;
+            Joint offset;
+            if (!offset.Orient(socket->Rotation))
+                continue;
+            offset.Position = socket->Position;
+            const auto& bone = palette.Transforms[socket->Parent];
+            const Joint parent{ XYZ(bone.Right), XYZ(bone.Up), XYZ(bone.Forward), XYZ(bone.Position) };
+            const auto local = parent.Transform(offset);
+            auto& item = palette.Equipment[i];
+            item.Frame = *mount->Frame;
+            WriteJoint(item.Frame.Local, local);
+            WriteJoint(item.Frame.World, root.Transform(local));
+            item.Model = *mount;
+            item.Model.Frame = GPointer<black::WeaponFrame>::Of(&item.Frame);
+            mount = GPointer<black::CharacterAttachments>::Of(&item.Model);
+        }
     }
 
     void Actors::InstallView(foundry::HookGroup& hooks, const Life& life)
@@ -627,29 +666,30 @@ namespace multiplayer::campaign
             if (prepared[slot] != animation.Current && (!sidearm || !PoseArm(*rig, pose)))
                 return original(body, flags);
             RestorePalette restore{ animation.Current, std::exchange(animation.Current, GPointer<MuzzleTransform>::Of(pose.data())) };
+            // BLACK queues the skin and rigid models separately. Give both the same
+            // pose for this draw, then restore the live actor before simulation resumes.
+            struct RestoreSlots
+            {
+                Character& Body;
+                GPointer<black::CharacterAttachments> Primary;
+                decltype(Character::Accessories) Accessories;
+                ~RestoreSlots()
+                {
+                    Body.Attachments = Primary;
+                    Body.Accessories = Accessories;
+                }
+            } slots{ *body, body->Attachments, body->Accessories };
+            auto& palette = palettes[slot][*buffer];
+            AttachModels(*body, palette);
             if (prepared[slot] == restore.Saved && body->Attachments)
             {
                 const auto free = std::ranges::find(body->Accessories, nullptr);
-                auto& split = palettes[slot][*buffer].Split;
+                auto& split = palette.Split;
                 const auto weapon = slot < Capacity ? partners[slot].Weapon : body->Carried.Weapon->ID + 1;
                 if (free != body->Accessories.end() && parts[weapon].Place(*body->Attachments, magazines[slot], split))
                 {
-                    // BLACK queues the mesh pointers and the two world frames
-                    // in Character::Submit. No other update sees extra equipment.
-                    struct RestoreSlots
-                    {
-                        GPointer<black::CharacterAttachments>& Primary;
-                        GPointer<black::CharacterAttachments>& Extra;
-                        GPointer<black::CharacterAttachments> Saved;
-                        ~RestoreSlots()
-                        {
-                            Primary = Saved;
-                            Extra = nullptr;
-                        }
-                    } slots{ body->Attachments, *free, body->Attachments };
                     body->Attachments = GPointer<black::CharacterAttachments>::Of(&split.Gun);
                     *free = GPointer<black::CharacterAttachments>::Of(&split.Clip);
-                    return original(body, flags);
                 }
             }
             original(body, flags);

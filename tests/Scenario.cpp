@@ -816,6 +816,12 @@ namespace multiplayer::tests
                                 sample["joints"] = JSON::array();
                                 for (const auto& bone : draw.Bones)
                                     sample["joints"].push_back({ bone.Right, bone.Up, bone.Forward, bone.Position });
+                                sample["equipment"] = JSON::array();
+                                for (unsigned i = 0; i < draw.Count; ++i)
+                                {
+                                    const auto& mount = draw.Equipment[i];
+                                    sample["equipment"].push_back({ mount.Right, mount.Up, mount.Forward, mount.Position });
+                                }
                                 sample["socket"] = { draw.Socket.Right, draw.Socket.Up, draw.Socket.Forward, draw.Socket.Position };
                                 sample["basis"] = { actor.Basis[0].Direction, actor.Basis[1].Direction, actor.Basis[2].Direction };
                                 if (partner < Capacity)
@@ -1117,6 +1123,7 @@ namespace multiplayer::tests
                     draw.Distance = std::hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
                     draw.Modified = !pose.GetBuffer();
                     draw.Detached = false;
+                    draw.Count = 0;
                     const auto model = body->Attachments ? body->Attachments->Weapon.As<const black::PickupModel>() : nullptr;
                     if (model && model->Meshes && model->Count)
                         for (const auto& accessory : body->Accessories)
@@ -1128,7 +1135,9 @@ namespace multiplayer::tests
                             {
                                 draw.Magazine = accessory->Frame->World;
                                 draw.Detached = true;
+                                continue;
                             }
+                            draw.Equipment[draw.Count++] = accessory->Frame->Local;
                         }
                     for (unsigned i = 0; i < draw.Bones.size(); ++i)
                         if (valid(i))

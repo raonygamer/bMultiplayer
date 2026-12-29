@@ -180,10 +180,11 @@ To test the unpacked Release build, use a profile with a mission to continue. Th
 python3 -B tests/coop/campaign.py --scenario release --mods ../bRunner/run/mods
 ```
 
-For an archive run, pass trusted first-party files directly. Include bFoundry and bMultiplayer once each. The test checks the startup versions and verifies that the loader left the archives in place without extracting mod directories.
+For an archive run, pass trusted first-party files directly. Include bFoundry and bMultiplayer once each. A complete `.bpack` also enables each optional mod for both players in this scenario. The test checks startup versions and verifies that the loader left the archives in place without extracting mod directories.
 
 ```sh
 python3 -B tests/coop/campaign.py --scenario release --mods /path/to/bfoundry.bmod /path/to/bmultiplayer.bmod
+python3 -B tests/coop/campaign.py --scenario release --mods /path/to/release.bpack
 ```
 
 All other scenarios require a separate Linux Release staging directory with `-DBMULTIPLAYER_BUILD_SCENARIOS=ON`. This adds a write-enabled debugger command for tests only. Keep it off in distributed builds.
@@ -306,7 +307,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `protected-drop` | Leave the mission pistol at spawn, fill the pool with one inactive script slot, then recover the original magazine after a distant kill and late join. |
 | `enemy-loot`, `host-loot` | Fill the pickup pool with the players over 65 m apart. Check that the guest sees the target in the same stance as the host. The guest shoots a crouching soldier and the host shoots a standing one in separate runs. Compare the drops after a late join. After the host kill, verify that only the guest collects the rifle and its rounds. |
 | `soldier` | Replace a Veblensk patrol rifle with a pistol. Observe the shot, detached magazine, return to a two-handed grip and next shot on both machines. |
-| `recoil` | Compare barrel travel and timing on the shooter and observer during AK and Glock fire. Check that cosmetic movement cannot feed back into server aim. |
+| `recoil` | Compare barrel travel and timing on the shooter and observer during AK and Glock fire. Verify eyewear follows the head across both weapons. Check that cosmetic movement cannot feed back into server aim. |
 | `gestures`, `loadouts` | Check fire, reload, melee and throw requests on the animation rig. Switch through all 17 guns and check models, voices and wrist placement. |
 
 ## Campaign networking
@@ -316,6 +317,8 @@ Extensions can query bFoundry for the `foundry:campaign` service and subscribe t
 ### Adjust a player view
 
 The server publishes `foundry::game::PlayerViewBuilding` on the title thread before resolving a guest's actions. Include `<foundry/game/PlayerView.hpp>` and check both the context and the admitted connection. Reset per-player state on placement changes. The event supplies simulation time and sight input. Apply locally computed changes to the frame during dispatch. The server accepts a rigid frame within one metre of the original eye and preserves the direction of aim. It publishes the resulting view with the player's pose.
+
+The rendered body follows the horizontal offset of the accepted eye. The pelvis shifts, the spine tilts, and each leg bends toward its planted foot. Equipment uses the current skeleton’s attachment points so a helmet or glasses move with the head. These draw transforms leave the gameplay collision shape alone.
 
 ### Identify a packet sender
 

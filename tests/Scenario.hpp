@@ -54,6 +54,8 @@ namespace multiplayer::tests
             std::array<black::MuzzleTransform, black::WeaponBones::SoldierJoints> Bones{}; ///< Captured for the optional pose checks.
             black::MuzzleTransform Socket{};                                               ///< Actual queued model attachment.
             black::MuzzleTransform Magazine{};                                             ///< A moving attachment sharing the gun's vertex buffer.
+            std::array<black::MuzzleTransform, 7> Equipment{};                             ///< Local rigid mounts, excluding the animated magazine.
+            unsigned Count = 0;                                                            ///< Number of active mounts.
             bool Detached = false;                                                         ///< The renderer has separate magazine and gun draws.
             bool Modified = false;                                                         ///< Draw reads a private set of transforms.
         };
