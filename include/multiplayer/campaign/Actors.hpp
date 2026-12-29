@@ -36,12 +36,40 @@ namespace multiplayer::campaign
         std::uint8_t Sequence; ///< Advances on each new hit, wrapping at 256.
         std::uint8_t Clip;     ///< Native reaction kind.
         std::uint8_t Part;     ///< Struck body region.
-        std::uint8_t Flags;    ///< Back hit in bit zero, enemy generation in bits one through five.
+        std::uint8_t Flags;    ///< Back hit in bit zero, generation in bits one through five, shield in bits six and seven.
 
         /// @return Which occupant of a reusable spawn this reaction describes.
         std::uint8_t Generation() const noexcept
         {
-            return Flags >> 1;
+            return (Flags >> 1) & 31;
+        }
+
+        /// @param mount Native shield mount of the current occupant, if any.
+        /// @note Record the persistent damage stage even if the hit animation itself was lost.
+        void CaptureShield(const black::CharacterAttachments* mount) noexcept
+        {
+            Flags &= 0x3F;
+            if (mount && mount->ModelCount == 3)
+            {
+                const auto stage = mount->GetModel() ? mount->Selected : 3;
+                Flags |= static_cast<std::uint8_t>(stage << 6);
+            }
+        }
+
+        /// @param mount The same soldier's local shield. BLACK initializes all variants on a new spawn.
+        void ApplyShield(black::CharacterAttachments* mount) const noexcept
+        {
+            if (!mount || mount->ModelCount != 3)
+                return;
+            const auto stage = static_cast<std::uint8_t>(Flags >> 6);
+            if (stage == 3)
+            {
+                // 0x1E7675 selects the last stage before 0x1E5DC5 detaches it.
+                mount->Selected = 2;
+                mount->Alternates.back() = nullptr;
+            }
+            else
+                mount->Selected = stage;
         }
     };
 

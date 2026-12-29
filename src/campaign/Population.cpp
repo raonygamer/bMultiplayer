@@ -45,7 +45,10 @@ namespace multiplayer::campaign
                     sample.Actions |= 1;
             }
             if (!sample.Life && sample.Health > 0 && brain.Index < wounds.size())
+            {
                 sample.Hit = Observe(brain.Index, sample.Key);
+                sample.Hit.CaptureShield(actor.GetShield().Get());
+            }
             if (!sample.IsValid())
                 continue;
             ++size;
@@ -349,6 +352,7 @@ namespace multiplayer::campaign
             if (pose.Health > 0)
             {
                 body->Health = pose.Health;
+                pose.Hit.ApplyShield(body->GetShield().Get());
                 if (received && !suspended)
                     ApplyLoadout(*body, pose, equipment.Find(pose.Key, pose.Hit.Generation()), now);
             }

@@ -803,6 +803,11 @@ namespace multiplayer::tests
                         return { { "struck", id } };
                     }
                     result["actors"].push_back({ { "key", id }, { "type", brain.Type }, { "health", actor.Health }, { "state", actor.LifeState }, { "position", actor.Position }, { "height", actor.Height }, { "partner", partner }, { "fire", brain.Fire }, { "slot", brain.Index }, { "reload", brain.Reload }, { "melee", brain.Melee }, { "hit", actor.Hit }, { "rate", brain.Rate }, { "kinematic", actor.Kinematic } });
+                    if (const auto shield = actor.GetShield(); shield && (shield->ModelCount == 3 || shield->GetModel()))
+                    {
+                        result["actors"].back()["shield"] = shield->GetModel() ? shield->Selected : -1;
+                        result["actors"].back()["shield_damage"] = actor.ShieldDamage;
+                    }
                     if (campaign::IsReinforcement(actor.Object.Key))
                     {
                         result["actors"].back()["reinforcement"] = true;

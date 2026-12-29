@@ -51,7 +51,7 @@ namespace multiplayer::campaign
 
     bool Pose::IsValid() const noexcept
     {
-        return Key != Identity{} && !IsPartner(Key) && Hit.Generation() <= 31 && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
+        return Key != Identity{} && !IsPartner(Key) && Bounded(Feet) && Bounded(Movement) && Bounded(Aim) &&
                std::ranges::all_of(Angles, [](float value)
         {
             return std::abs(value) < 3600.f;
