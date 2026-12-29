@@ -207,7 +207,8 @@ namespace multiplayer::campaign
         if (!InstallPool(hooks) || !InstallFormation(hooks))
             return false;
         InstallView(hooks, life);
-        InstallWaves(hooks);
+        if (!InstallWaves(hooks))
+            return false;
         hooks.HookFunction(CharacterPool::Release, [this](auto& original, GPointer<CharacterPool> pool, GPointer<Character> body)
         {
             if (body && IsPartner(body->Object.Key))

@@ -1,15 +1,16 @@
 #include <multiplayer/campaign/WaveSchedule.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 namespace multiplayer::campaign
 {
     void WaveSchedule::Reset() noexcept
     {
-        // The first activation always uses slot zero. Keep its timestamp
-        // until reset, even if every spawn was skipped on that same tick.
-        if (waves.front().Activation >= 0.f)
+        if (count)
             *this = {};
+        else
+            rate = {};
     }
 
     bool WaveSchedule::Required(Identity soldier) const noexcept
@@ -28,33 +29,35 @@ namespace multiplayer::campaign
         return found == entries.end() ? nullptr : &*found;
     }
 
-    WaveSchedule::Entry* WaveSchedule::Begin(Identity source, std::uint32_t unit, float now, float delay, std::uint8_t scale, bool required) noexcept
+    bool WaveSchedule::Begin(std::span<const Arrival> attack, float now, std::uint8_t scale) noexcept
     {
-        if (auto* existing = Find(source))
-            return existing;
-        if (source == Identity{} || count == Limit || scale == ServerRules::Unit)
-            return nullptr;
-        auto batch = std::ranges::find_if(waves, [&](const Wave& wave)
+        if (scale == ServerRules::Unit || attack.size() < 2 || attack.size() > Limit - count)
+            return false;
+        bool required = false;
+        for (std::size_t i = 0; i < attack.size(); ++i)
         {
-            return wave.Unit == unit && wave.Activation == now && wave.Required == required;
-        });
-        if (batch == waves.end())
-        {
-            // Even a skipped wave may release every point in the tick that
-            // armed it. Keep its decision until the next simulation tick.
-            batch = std::ranges::find_if(waves, [now](const Wave& wave)
-            {
-                return !wave.Members && wave.Activation != now;
-            });
-            if (batch == waves.end())
-                return nullptr;
-            *batch = { unit, now, now, rate.Take(scale, required), 0, required };
+            const auto& point = attack[i];
+            const auto prior = attack.first(i);
+            if (point.Source == Identity{} || Find(point.Source) || !std::isfinite(point.Delay) || point.Delay < 0 ||
+                std::ranges::find(prior, point.Source, &Arrival::Source) != prior.end())
+                return false;
+            required |= point.Required;
         }
-        auto entry = std::ranges::find(entries, Identity{}, &Entry::Source);
-        *entry = { source, {}, delay, static_cast<std::size_t>(batch - waves.begin()), false };
-        ++batch->Members;
-        ++count;
-        return &*entry;
+
+        // Every live wave owns at least one entry. The capacity check above
+        // guarantees a free wave and space for every member before taking credit.
+        auto wave = std::ranges::find(waves, 0u, &Wave::Members);
+        *wave = { now, rate.Take(scale, required), static_cast<unsigned>(attack.size()), required };
+        const auto batch = static_cast<std::size_t>(wave - waves.begin());
+        auto entry = entries.begin();
+        for (const auto& point : attack)
+        {
+            while (entry->Source != Identity{})
+                ++entry;
+            *entry++ = { point.Source, {}, point.Delay, batch, false };
+        }
+        count += attack.size();
+        return true;
     }
 
     bool WaveSchedule::Hold(const Entry& entry, float now) const noexcept

@@ -190,7 +190,8 @@ namespace multiplayer::campaign
 
     private:
         /// @param hooks Permanent lifetime group.
-        void InstallWaves(foundry::HookGroup& hooks);
+        /// @return Whether script activation, countdown and spawn accounting are all available.
+        bool InstallWaves(foundry::HookGroup& hooks);
         /// @param hooks Permanent sensing and target scoring callbacks.
         /// @return Whether the movement action handles a lost target.
         bool InstallPerception(foundry::HookGroup& hooks);

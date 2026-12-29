@@ -42,30 +42,138 @@ namespace multiplayer::campaign
         {
             return point && point->Enabled && point->Allowed && point->Open && point->Remaining && point->Record;
         }
+
+        /// @param point Candidate after the triggering script has returned.
+        /// @return Whether this entrance describes a single arrival. Leave native
+        /// continuous patrols and finite refill chains on their own timers.
+        bool SingleArrival(const CharacterSpawn& point)
+        {
+            return Armed(&point) && point.Object.Key != Identity{} && point.Definition &&
+                   point.Definition->Kind >= CharacterDefinition::FirstEnemy && point.Definition->Kind <= CharacterDefinition::LastEnemy &&
+                   point.Remaining != CharacterSpawn::Unlimited && (point.Record->Count == 1 || point.Mode) &&
+                   point.Delay < SpawnRecord::Never && (!point.Actor || point.Actor->LifeState > 1);
+        }
+
+        /// @param point One member of an attack while all countdowns still have their authored values.
+        /// @return The part of this entrance that survives streaming and actor recycling.
+        WaveSchedule::Arrival Arrival(const CharacterSpawn& point)
+        {
+            return { point.Object.Key, std::max(0.f, point.Delay), point.Mode || point.Object.LinkCount };
+        }
+
+        /// @param point A guard already enabled at unit startup.
+        /// @param target Shared mission counter, checked by identity within this activation only.
+        /// @return Whether the guard contributes to this counter.
+        bool Linked(const CharacterSpawn& point, GPointer<ScriptObject> target)
+        {
+            for (unsigned i = 0; point.Object.Links && i < point.Object.LinkCount; ++i)
+                if (point.Object.Links[i] == target)
+                    return true;
+            return false;
+        }
+
+        /// An opening formation has no start event. Its shared death counter
+        /// identifies it without pulling in unrelated guards from the same unit.
+        /// @param waves Host reservations.
+        /// @param first First member about to start its native countdown.
+        /// @param now Current simulation time.
+        /// @param scale Population multiplier in quarters.
+        void Opening(WaveSchedule& waves, const CharacterSpawn& first, float now, std::uint8_t scale)
+        {
+            const auto* objects = MissionObjects::Get();
+            if (!objects)
+                return;
+
+            std::array<WaveSchedule::Arrival, WaveSchedule::Limit> group;
+            for (unsigned i = 0; i < first.Object.LinkCount; ++i)
+            {
+                const auto counter = first.Object.Links[i];
+                if (!counter)
+                    continue;
+                std::size_t count = 0;
+                for (const auto& [list, size] : { std::pair{ objects->Spawns, objects->SpawnCount }, std::pair{ objects->OtherSpawns, objects->OtherSpawnCount } })
+                {
+                    for (unsigned j = 0; list && j < size; ++j)
+                    {
+                        const auto point = list[j];
+                        if (!point || point->Group != first.Group || !SingleArrival(*point) || !point->Record->Enabled || !Linked(*point, counter))
+                            continue;
+                        if (count == group.size())
+                            return;
+                        group[count++] = Arrival(*point);
+                    }
+                }
+                if (count >= 2)
+                {
+                    waves.Begin(std::span(group).first(count), now, scale);
+                    return;
+                }
+            }
+        }
     }
 
-    void Actors::InstallWaves(foundry::HookGroup& hooks)
+    bool Actors::InstallWaves(foundry::HookGroup& hooks)
     {
-        hooks.HookFunction(CharacterSpawn::Update, [this](auto& original, GPointer<CharacterSpawn> point)
+        if (!CharacterSpawn::Methods || !ScriptObject::FireLinks ||
+            !hooks.HookFunction(ScriptObject::FireLinks, [this](auto& original, GPointer<ScriptObject> source, GPointer<void> instigator)
+        {
+            const auto& rules = settings.Get();
+            if (!rules || rules->EnemyCount == ServerRules::Unit || !source || !source->Links || source->LinkCount < 2 || network.GetRoom().Mode != Role::Host)
+                return original(source, instigator);
+
+            // Only consider entrances this exact event switches on. A frame can
+            // fire several unrelated relays, each with a different stagger.
+            std::array<GPointer<CharacterSpawn>, WaveSchedule::Limit> candidates;
+            std::size_t size = 0;
+            for (unsigned i = 0; i < source->LinkCount; ++i)
+            {
+                const auto link = source->Links[i];
+                if (!link || link->Methods.Get() != CharacterSpawn::Methods.Get())
+                    continue;
+                const auto point = link.As<CharacterSpawn>();
+                if (point->Enabled)
+                    continue;
+                if (size == candidates.size())
+                    return original(source, instigator);
+                candidates[size++] = point;
+            }
+            if (size < 2)
+                return original(source, instigator);
+
+            const auto scale = rules->EnemyCount;
+            original(source, instigator);
+            const auto* world = World::Get();
+            if (!world)
+                return;
+            std::array<WaveSchedule::Arrival, WaveSchedule::Limit> attack;
+            std::size_t arrivals = 0;
+            for (const auto point : std::span(candidates).first(size))
+                if (SingleArrival(*point))
+                    attack[arrivals++] = Arrival(*point);
+            waves.Begin(std::span(attack).first(arrivals), world->Timer.Time, scale);
+        }))
+            return false;
+
+        if (!hooks.HookFunction(CharacterSpawn::Update, [this](auto& original, GPointer<CharacterSpawn> point)
         {
             if (!point || point->Object.Key == Identity{} || !point->Definition || point->Definition->Kind > CharacterDefinition::LastEnemy)
                 return original(point);
             if (IsFollowing())
                 return;
             const auto& rules = settings.Get();
-            if (!rules || (rules->EnemyCount == ServerRules::Unit && waves.Empty()) || !point->Enabled || !point->Remaining ||
-                !point->Allowed || !point->Open || point->Definition->Kind < CharacterDefinition::FirstEnemy ||
-                point->Remaining == CharacterSpawn::Unlimited || !point->Record || point->Delay >= SpawnRecord::Never ||
-                (point->Actor && point->Actor->LifeState <= 1) || network.GetRoom().Mode != Role::Host)
+            if (!rules || (rules->EnemyCount == ServerRules::Unit && waves.Empty()) || !SingleArrival(*point) || network.GetRoom().Mode != Role::Host)
                 return original(point);
-            auto* world = World::Get();
+            const auto* world = World::Get();
             if (!world)
                 return original(point);
-
-            // Capture the activation, not the first successful spawn. A single
-            // Treneska attack uses delays of zero, five, ten and fifteen seconds.
             const auto now = world->Timer.Time;
-            auto* entry = waves.Begin(point->Object.Key, point->Group, now, std::max(0.f, point->Delay), rules->EnemyCount, point->Mode || point->Object.LinkCount);
+            auto* entry = waves.Find(point->Object.Key);
+            if (!entry && point->Record->Enabled && point->Object.LinkCount && point->Object.Links &&
+                point->Remaining == point->Record->Count && point->Delay == point->Record->Delay)
+            {
+                Opening(waves, *point, now, rules->EnemyCount);
+                entry = waves.Find(point->Object.Key);
+            }
             if (!entry)
                 return original(point);
             if (waves.Hold(*entry, now))
@@ -76,8 +184,9 @@ namespace multiplayer::campaign
             original(point);
             if (remaining != point->Remaining || !point->Enabled)
                 waves.Release(*entry);
-        });
-        hooks.HookFunction(CharacterSpawn::Spawn, [this](auto& original, GPointer<CharacterSpawn> point)
+        }))
+            return false;
+        return hooks.HookFunction(CharacterSpawn::Spawn, [this](auto& original, GPointer<CharacterSpawn> point)
         {
             const auto& rules = settings.Get();
             if (!rules || (waves.Empty() && rules->EnemyHealth == ServerRules::Unit) ||

@@ -61,11 +61,18 @@ namespace
     {
         campaign::WaveSchedule waves;
         const auto scale = ServerRules::PopulationLimit;
-        auto* active = waves.Begin({ 1, 1 }, 1, 10.f, 0.f, scale, true);
-        auto* waiting = waves.Begin({ 2, 1 }, 1, 10.f, 0.f, scale, true);
-        auto* delayed = waves.Begin({ 3, 1 }, 1, 10.f, 15.f, scale, true);
-        auto* patrol = waves.Begin({ 4, 1 }, 1, 10.f, 0.f, scale, false);
-        auto* other = waves.Begin({ 5, 1 }, 2, 10.f, 0.f, scale, true);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival assault[] = { { { 1, 1 }, 0, true }, { { 2, 1 }, 0, false }, { { 3, 1 }, 15, true } };
+        const Arrival ambient[] = { { { 4, 1 }, 0, false }, { { 4, 2 }, 0, false } };
+        const Arrival adjacent[] = { { { 5, 1 }, 0, true }, { { 5, 2 }, 0, true } };
+        REQUIRE(waves.Begin(assault, 10.f, scale));
+        REQUIRE(waves.Begin(ambient, 10.f, scale));
+        REQUIRE(waves.Begin(adjacent, 10.f, scale));
+        auto* active = waves.Find({ 1, 1 });
+        auto* waiting = waves.Find({ 2, 1 });
+        auto* delayed = waves.Find({ 3, 1 });
+        auto* patrol = waves.Find({ 4, 1 });
+        auto* other = waves.Find({ 5, 1 });
         REQUIRE(active && waiting && delayed && patrol && other);
         active->Soldier = { 6, 1 };
         waves.Advance(10.f);
@@ -102,12 +109,21 @@ namespace
     {
         campaign::WaveSchedule waves;
         constexpr auto Triple = ServerRules::PopulationLimit;
-        auto* opening = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, Triple, true);
-        auto* waiting = waves.Begin({ 2, 1 }, 5, 0.f, 5.f, Triple, true);
-        auto* other = waves.Begin({ 3, 1 }, 5, .05f, 0.f, Triple, true);
-        auto* far = waves.Begin({ 4, 1 }, 6, 0.f, 0.f, Triple, true);
-        auto* patrol = waves.Begin({ 5, 1 }, 5, 0.f, 0.f, Triple, false);
-        auto* guard = waves.Begin({ 6, 1 }, 5, 0.f, 0.f, Triple, false);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival assault[] = { { { 1, 1 }, 0, true }, { { 2, 1 }, 5, false } };
+        const Arrival second[] = { { { 3, 1 }, 0, true }, { { 3, 2 }, 0, true } };
+        const Arrival adjacent[] = { { { 4, 1 }, 0, true }, { { 4, 2 }, 0, true } };
+        const Arrival guards[] = { { { 5, 1 }, 0, false }, { { 6, 1 }, 0, false } };
+        REQUIRE(waves.Begin(assault, 0.f, Triple));
+        REQUIRE(waves.Begin(second, .05f, Triple));
+        REQUIRE(waves.Begin(adjacent, 0.f, Triple));
+        REQUIRE(waves.Begin(guards, 0.f, Triple));
+        auto* opening = waves.Find({ 1, 1 });
+        auto* waiting = waves.Find({ 2, 1 });
+        auto* other = waves.Find({ 3, 1 });
+        auto* far = waves.Find({ 4, 1 });
+        auto* patrol = waves.Find({ 5, 1 });
+        auto* guard = waves.Find({ 6, 1 });
         REQUIRE(opening && waiting && other && far && patrol && guard);
         REQUIRE(!waves.CanReuse(*waiting, *opening, 8.f));
         opening->Cleared = true;
@@ -139,9 +155,19 @@ namespace
     {
         campaign::WaveSchedule waves;
         const auto triple = ServerRules::PopulationLimit;
-        auto* front = waves.Begin({ 1, 1 }, 5, 10.f, 0.f, triple, true);
-        auto* rear = waves.Begin({ 2, 1 }, 5, 10.f, 15.f, triple, true);
-        auto* adjacent = waves.Begin({ 3, 1 }, 6, 10.f, 0.f, triple, true);
+        using Arrival = campaign::WaveSchedule::Arrival;
+        const Arrival attack[] = { { { 1, 1 }, 0, false }, { { 2, 1 }, 15, true } };
+        const Arrival concurrent[] = { { { 3, 1 }, 0, true }, { { 4, 1 }, 0, true } };
+        const Arrival repeated[] = { attack[0], attack[0] };
+        REQUIRE(!waves.Begin(repeated, 10.f, triple));
+        REQUIRE(!waves.Begin(std::span(attack).first(1), 10.f, triple));
+        REQUIRE(!waves.Begin(attack, 10.f, ServerRules::Unit));
+        REQUIRE(waves.Empty());
+        REQUIRE(waves.Begin(attack, 10.f, triple));
+        REQUIRE(waves.Begin(concurrent, 10.f, triple));
+        auto* front = waves.Find({ 1, 1 });
+        auto* rear = waves.Find({ 2, 1 });
+        auto* adjacent = waves.Find({ 3, 1 });
         REQUIRE(front && rear && adjacent && front->Batch == rear->Batch && front->Batch != adjacent->Batch);
         REQUIRE(waves.Due(*front, 10.f) && !waves.Due(*rear, 24.9f));
         front->Soldier = { 9, 9 };
@@ -155,7 +181,8 @@ namespace
         waves.Advance(26.f);
         REQUIRE(!waves.Due(*front, 28.f) && waves.Due(*front, 29.f));
         REQUIRE(!waves.Due(*rear, 43.f) && waves.Due(*rear, 44.f));
-        REQUIRE(waves.Begin({ 1, 1 }, 5, 45.f, 0.f, ServerRules::Unit, true) == front);
+        REQUIRE(!waves.Begin(attack, 45.f, triple));
+        REQUIRE(waves.Find({ 1, 1 }) == front);
         front->Cleared = rear->Cleared = true;
         waves.Advance(46.f);
         REQUIRE(waves.Hold(*rear, 47.f) && !waves.Hold(*rear, 49.f) && !waves.Skip(*front));
@@ -167,34 +194,50 @@ namespace
         waves.Release(*front);
         waves.Release(*rear);
         waves.Release(*adjacent);
+        waves.Release(*waves.Find({ 4, 1 }));
         REQUIRE(waves.Empty());
+
+        const Arrival patrol[] = { { { 1, 2 }, 0, false }, { { 2, 2 }, 2, false } };
         for (unsigned i = 0; i < 8; ++i)
         {
             const float time = 50.f + static_cast<float>(i);
-            for (unsigned j = 0; j < 5; ++j)
+            REQUIRE(!waves.Begin(std::span(patrol).first(1), time, 2));
+            REQUIRE(waves.Begin(patrol, time, 2));
+            REQUIRE(waves.Begin(attack, time, 2));
+            for (const auto& arrival : patrol)
             {
-                auto* point = waves.Begin({ j + 1, 2 }, 7, time, 0.f, 2, false);
+                auto* point = waves.Find(arrival.Source);
                 REQUIRE(point && waves.Skip(*point) == (i % 2 != 0));
                 waves.Release(*point);
             }
-            auto* required = waves.Begin({ 1, 3 }, 7, time, 0.f, 2, true);
-            REQUIRE(required && !waves.Skip(*required));
-            waves.Release(*required);
+            for (const auto& arrival : attack)
+            {
+                auto* point = waves.Find(arrival.Source);
+                REQUIRE(point && !waves.Skip(*point));
+                waves.Release(*point);
+            }
         }
-        for (unsigned i = 0; i < waves.Entries().size(); ++i)
-            REQUIRE(waves.Begin({ i + 1, 5 }, 5, 61.f, 0.f, triple, true));
-        REQUIRE(!waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+
+        // No partial reservations or credit changes with one remaining slot.
+        std::array<Arrival, campaign::WaveSchedule::Limit - 1> full{};
+        for (unsigned i = 0; i < full.size(); ++i)
+            full[i].Source = { i + 1, 5 };
+        REQUIRE(waves.Begin(full, 61.f, triple));
+        REQUIRE(!waves.Begin(attack, 61.f, triple));
+        REQUIRE(!waves.Find(attack[0].Source) && !waves.Find(attack[1].Source));
         waves.Release(waves.Entries().front());
-        REQUIRE(waves.Begin({ 100, 5 }, 5, 61.f, 0.f, triple, true));
+        REQUIRE(waves.Begin(attack, 61.f, triple));
         waves.Reset();
         REQUIRE(waves.Empty());
         for (int i = 0; i < 2; ++i)
         {
-            auto* patrol = waves.Begin({ 1, 1 }, 5, 0.f, 0.f, 2, false);
-            REQUIRE(patrol && !waves.Skip(*patrol));
-            patrol->Soldier = { 2, 4 };
-            REQUIRE(!waves.Required(patrol->Soldier));
-            waves.Release(*patrol);
+            REQUIRE(waves.Begin(patrol, 0.f, 2));
+            auto* member = waves.Find(patrol[0].Source);
+            REQUIRE(member && !waves.Skip(*member));
+            member->Soldier = { 2, 4 };
+            REQUIRE(!waves.Required(member->Soldier));
+            for (const auto& arrival : patrol)
+                waves.Release(*waves.Find(arrival.Source));
             waves.Reset();
         }
     }

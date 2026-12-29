@@ -251,6 +251,9 @@ def defend(host, guest):
         0xD149, 0xD14A, 0xD14B, 0xDDEF, 0xDE13,
         0xD172, 0xD171, 0xD170, 0xD16F, 0xD197, 0xD199,
         0xD1E3, 0xD1E4, 0xD1C4, 0xD1C3, 0xD1C2, 0xD1C1, 0xDDF4, 0xDDF2, 0xDDF1)}
+    # The opening relay also sends three soldiers without a death counter.
+    # Clear those with their wave, leaving the twenty mission checks intact.
+    escorts = {0x72AE332601C70000 | index for index in (0xDDF3, 0xDDF0, 0xD6E9)}
     seat = guest.probe("lobby")["slot"]
     seen = {key: set() for key in attackers}
     attempts = {}
@@ -298,10 +301,11 @@ def defend(host, guest):
         target = None
         for key, actor in roster.items():
             source = actor.get("source", key)
-            if source not in attackers or key not in peers:
+            if key not in peers or (source not in attackers and source not in escorts):
                 continue
             assert peers[key].get("source", key) == source
-            seen[source].add(key)
+            if source in attackers:
+                seen[source].add(key)
             # Avoid pursuing one moving target while ignoring everyone else.
             if target is None or attempts.get(key, 0) < attempts.get(target, 0):
                 target = key
