@@ -128,7 +128,7 @@ namespace multiplayer::session
         // one batch so a new guest can't crowd out a death or projectile.
         constexpr std::size_t ReplayLimit = 20;
         const auto operation = static_cast<Operation>(wire[8]);
-        if ((operation == Operation::Prop || operation == Operation::Item || operation == Operation::Objective) && Outgoing.World.Size() >= ReplayLimit)
+        if ((operation == Operation::Prop || operation == Operation::Motion || operation == Operation::Script || operation == Operation::Item || operation == Operation::Objective) && Outgoing.World.Size() >= ReplayLimit)
             return false;
         if (Outgoing.World.Push(wire, true, now))
             return true;

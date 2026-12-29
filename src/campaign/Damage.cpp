@@ -180,7 +180,7 @@ namespace multiplayer::campaign
                 power *= actors.EnemyDamage();
             if (!player)
             {
-                injuries.Hurt(slot, power);
+                injuries.Hurt(slot, power, attacker ? &attacker->Position : nullptr);
                 cpu.ContinueAt(StrikeEnd.Address);
             }
             else if (actors.IsFollowing() && (hostile || source != Unassigned))
@@ -232,7 +232,7 @@ namespace multiplayer::campaign
             {
                 // The delayed shock wave now includes simultaneous contributions.
                 // The player handler multiplies the total by 0.8 at 0x1ED571.
-                injuries.Hurt(PartnerSlot(body->Object.Key), power * .8f);
+                injuries.Hurt(PartnerSlot(body->Object.Key), power * .8f, origin.Get());
                 return;
             }
             Impact(body, [&]

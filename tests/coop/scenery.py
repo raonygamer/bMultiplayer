@@ -60,3 +60,155 @@ def scenery(party, host, compound):
         print("Late join also reproduced the final component table", expected, flush=True)
     for client in (host, guest):
         assert "queue rejected" not in client.lines()
+
+
+def vehicle(party, ready):
+    """Check live durability and state after parts move, including a late join."""
+    host = party.add("Host", host=True)
+    host.enter(0, difficulty=3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest = party.add("Guest")
+    guest.join()
+    ready(host, guest)
+    targets = (0x90CD810C4DBC1E00, 0x90CD810C60D1DC00, 0x90CD810C66EA6800, 0x90CD810C60AACC00)
+
+    def pieces(client, target):
+        return client.probe("props", target=target, part=256)["props"]
+
+    def snapshot(client, target):
+        return [(item["state"], item["health"]) for item in pieces(client, target)]
+
+    def compare(client, target):
+        client.wait(lambda: snapshot(host, target) == snapshot(client, target),
+                    f"match each component on {target:x}", 6)
+
+    for target in targets:
+        compare(guest, target)
+        initial = snapshot(host, target)
+        assert len(initial) > 1
+        changed = 0
+        for i in range(10):
+            remaining = [p for p in pieces(host, target) if p["damageable"] and p["health"] > 0]
+            if not remaining:
+                break
+            previous = snapshot(host, target)
+            # Hit a different end of BLACK's new table after each compaction.
+            damage(host, remaining[0 if i % 2 else -1])
+            # A damageable piece can still be blocked by its neighbours.
+            # BLACK checks that before deducting any health at 0x1E5090.
+            time.sleep(.2)
+            changed += snapshot(host, target) != previous
+            compare(guest, target)
+        assert changed >= 3 and snapshot(host, target) != initial, (target, changed)
+        print(f"Live {target:x} matched {changed} changes, {len(pieces(host, target))} parts", flush=True)
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+    for target in targets:
+        compare(guest, target)
+        compare(late, target)
+    print("Late player and active guest match all four component tables", flush=True)
+
+
+def breach(party, ready):
+    """Breach the entrance with a guest shotgun, then reach the scripted museum explosion."""
+    import math
+    from combat import enemies, equip
+    from travel import centre, triggers
+
+    host = party.add("Host", host=True, rules={"enemy_damage": .25})
+    host.enter(0, difficulty=3)
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    guest = party.add("Guest")
+    guest.join()
+    ready(host, guest)
+    pair = (host, guest)
+    equip(guest, "BG1_SHG", 4)
+    time.sleep(1.5)
+
+    def clear(client):
+        ray = {"from": [-5.68, 1., 60.58], "to": [-5.68, 1., 63.2]}
+        return client.probe("surface", **ray)["clear"]
+
+    guest.move([-4.95, -.33, 57.4])
+    host.move([-6.28, -.33, 58.2])
+    x, _, z = guest.probe()["position"][:3]
+    guest.look(math.atan2(-5.68 - x, 61.7 - z), -.098)
+    time.sleep(.3)
+    assert not any(clear(c) for c in pair)
+    guest.key("Mouse1", .135)
+    guest.wait(lambda: all(clear(c) for c in pair), "clear the entrance on both machines", 5)
+    print("The guest shotgun cleared the collision on both machines", flush=True)
+
+    def pose(client, target):
+        return client.probe("props", target=target)["props"][0]["position"][:3]
+
+    doors = (0x90CD810C664D2E00, 0x90CD810C664E2800)
+    initial = [pose(host, target) for target in doors]
+    host.move([-5.95, -.33, 60.3])
+    host.look(.25, 0)
+    host.key("w", 1.2)
+    assert host.call("player", action="invulnerable", enabled=True)["ok"]
+    assert host.call("enemy", action="freeze_all", enabled=False)["ok"]
+    assert host.call("enemy", action="ignore", enabled=True)["ok"]
+    areas = triggers(host, True)
+    # Enter the actual boxes in order. Skipping the doorway leaves the tower
+    # patrol unarmed and changes which counter should start the demolition.
+    route = (0x38CB6E, 0x38CBBB, 0x39ABA5, 0x39C5E8, 0x38DEA9, 0x38D0BD,
+             0x39B20C, 0x39B964, 0x38D0C1, 0x38DEAB, 0x38E37C, 0x39B20D)
+    for key in route:
+        host.move(centre(areas[0x72AE2D2C50000000 | key]))
+        time.sleep(.4)
+    host.move([-69.34, -3.698, 35.15])
+    guest.move([-68.2, -3.698, 34.1])
+    for client in pair:
+        client.look(-2.38, 0)
+
+    def exploded():
+        return all(math.dist(before, pose(host, target)) > 1. for before, target in zip(initial, doors))
+
+    for _ in range(34):
+        for actor in enemies(host).values():
+            for _ in range(5):
+                if not host.probe("strike", target=actor["key"]).get("struck"):
+                    break
+                time.sleep(.035)
+        time.sleep(.7)
+        if exploded():
+            break
+    assert exploded(), [pose(host, target) for target in doors]
+    time.sleep(2)
+    for target in doors:
+        guest.wait(lambda: math.dist(pose(host, target), pose(guest, target)) < .02,
+                   f"settle the two copies of door {target:x} together", 7)
+    for client, verb in ((host, "sent"), (guest, "received")):
+        for key in ("72ae2d2c5039a6a4", "72ae2d2c5039abcb"):
+            assert client.lines().count(f"{verb} link {key} ") == 1, (client.name, key)
+    print("Each demolition fired once and both door poses settled within 2 cm", flush=True)
+
+    # Compare the entire ordered stream, including repeated timer and counter
+    # outputs. The two door links alone do not cover the mission graph.
+    def links(client):
+        marker = "sent link " if client is host else "received link "
+        return [line.split(marker, 1)[1] for line in client.lines().splitlines() if marker in line]
+
+    def same_stream():
+        return links(host) == links(guest)
+
+    guest.wait(same_stream, "match the full ordered script stream", 8)
+    stream = links(host)
+    assert len(stream) > 100 and len({line.split()[2] for line in stream}) > 5
+    assert sum(line.endswith(" burst") for line in stream) >= 2
+    late = party.add("Late")
+    late.join()
+    ready(host, late)
+
+    def caught_up():
+        return links(late) == [line for line in stream if not line.endswith(" burst")] + links(host)[len(stream):]
+
+    late.wait(caught_up, "restore scripts without any past explosions", 8)
+    for target in doors:
+        late.wait(lambda: math.dist(pose(host, target), pose(late, target)) < .02,
+                  f"restore door {target:x} on late join", 7)
+    guest.wait(same_stream, "keep the original guest in sync after arrival", 8)
+    print(f"Matched {len(links(host))} script calls in order, {len(links(late))} on late join", flush=True)

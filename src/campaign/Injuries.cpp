@@ -6,6 +6,7 @@
 #include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 namespace multiplayer::campaign
@@ -23,18 +24,19 @@ namespace multiplayer::campaign
         constexpr CodeSite ShooterType = { { 0x00189EC1 }, "8B 81 A8 0C 00 00 83 F8 1D 74 0A 83 F8 1E 74 05" };
     }
 
-    Injuries::Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots) noexcept :
+    Injuries::Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots, Events& channel) noexcept :
         network(service),
         armory(supplies),
         actors(characters),
-        combat(shots)
+        combat(shots),
+        events(channel)
     {
     }
 
     bool Injuries::Install(foundry::HookGroup& hooks)
     {
         constexpr std::array Sites = { SquadTarget, ShooterType };
-        if (!Character::TakeDamage || !LookController::Message || !treatment.Install(hooks) ||
+        if (!Character::TakeDamage || !LookController::Message || !treatment.Install(hooks) || !InstallHits(hooks) ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "squad live fire", Sites))
             return false;
         hooks.HookInstruction(SquadTarget.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -53,7 +55,15 @@ namespace multiplayer::campaign
                 if (slot == Unassigned)
                     target->Hit = 1;
                 else if (server && shooter)
-                    Bullet(slot, *shooter, power);
+                {
+                    BulletHit hit{};
+                    hit.Direction = GPointer<const Vector4>(second);
+                    hit.Damage = power;
+                    hit.Part = fourth;
+                    hit.Weapon = std::bit_cast<std::int32_t>(fifth);
+                    hit.Shooter = shooter;
+                    Bullet(slot, *target, hit);
+                }
                 return 0u;
             }
             if (target && combat.GetShooter() != Unassigned)
@@ -78,30 +88,13 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Injuries::Bullet(std::uint8_t slot, const Character& shooter, float power)
-    {
-        const auto source = combat.GetShooter();
-        if (source != Unassigned || shooter.Type == Character::Player)
-        {
-            if (!actors.FriendlyFire() || slot == source || (source == Unassigned && network.GetRoom().IsDedicatedServer()))
-                return;
-        }
-        else
-        {
-            if (!Actors::IsEnemy(shooter) || !shooter.Brain || !shooter.Brain->LiveFire)
-                return;
-            power *= actors.EnemyDamage();
-        }
-        Hurt(slot, power);
-    }
-
-    void Injuries::Hurt(std::uint8_t slot, float power)
+    void Injuries::Hurt(std::uint8_t slot, float power, const black::Vector4* origin)
     {
         if (!server || !slot || slot >= Capacity || server != network.GetParticipant(0))
             return;
         const auto* player = network.GetPlayer(slot);
         const auto member = network.GetMember(slot);
-        if (!player || player->Down || !player->Ready || player->Joining || !member.ID)
+        if (!player || player->Down || !player->Ready || player->Joining || !member.ID || member.Index >= patients.size())
             return;
         auto& victim = patients[member.Index];
         if (victim.Owner != member.ID || victim.Connection != network.GetParticipant(slot))
@@ -109,6 +102,12 @@ namespace multiplayer::campaign
         if (!victim.Points.Hurt(power))
             return;
         network.SetHealth(slot, victim.Points.Remaining());
+        if (origin && victim.Points.Remaining() > 0.f)
+        {
+            // One reaction per tick, including all pellets of a single discharge.
+            victim.Power += power;
+            std::copy_n(origin->begin(), 3, victim.Origin.begin());
+        }
     }
 
     void Injuries::Update(const Player& local)
@@ -126,7 +125,7 @@ namespace multiplayer::campaign
         {
             const auto member = network.GetMember(slot);
             const auto* peer = network.GetPlayer(slot);
-            if (!member.ID || !peer || !peer->Ready || peer->Joining || peer->Level != local.Level || !network.GetPlacement(slot))
+            if (!member.ID || member.Index >= patients.size() || !peer || !peer->Ready || peer->Joining || peer->Level != local.Level || !network.GetPlacement(slot))
                 continue;
             auto& patient = patients[member.Index];
             const auto id = network.GetParticipant(slot);
@@ -136,10 +135,23 @@ namespace multiplayer::campaign
             {
                 // Reconnecting does not heal a wound or grant a revival.
                 patient.Connection = id;
+                patient.Power = 0;
                 if (!patient.Points.Remaining())
                     network.SetHealth(slot, 0);
             }
             patient.Points.Observe(member.ID, local.Difficulty, peer->Down);
+            if (peer->Down || !patient.Points.Remaining())
+                patient.Power = 0;
+            else if (patient.Power > 0.f)
+            {
+                Event event(Operation::Wound);
+                event.Data[7] = slot;
+                protocol::Write(event.Data, 10, id);
+                protocol::Write(event.Data, 14, patient.Power);
+                protocol::Write(event.Data, 18, patient.Origin);
+                if (events.SendTo(slot, event))
+                    patient.Power = 0;
+            }
             if (network.TakeAction(slot, protocol::Action::Treat))
                 treatment.Apply(slot, member.ID, patient.Points, armory, false);
             network.SetHealth(slot, patient.Points.Remaining());

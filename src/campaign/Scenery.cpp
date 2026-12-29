@@ -1,54 +1,20 @@
 #include <multiplayer/campaign/Scenery.hpp>
 
+#include "Placements.hpp"
+
 #include <algorithm>
-#include <bit>
 #include <cmath>
 
 namespace multiplayer::campaign
 {
     using namespace black;
+    using namespace placements;
 
     namespace
     {
         constexpr std::uint8_t Compact = 255; ///< Sentinel in BKCO's part field.
         constexpr std::size_t Limit = 32768;  ///< Bound per mission, including inactive units.
 
-        /// @param object Entry of a resident unit pool.
-        /// @return Persistent identity even after destruction clears the live key.
-        std::uint64_t Name(const UnitProp& object)
-        {
-            if (const auto placement = object.Placement)
-                return (static_cast<std::uint64_t>(placement->Keys[3]) << 32) | placement->Keys[2];
-            return std::bit_cast<std::uint64_t>(object.Key);
-        }
-
-        /// @tparam Prop Kind of placed object.
-        /// @param object Candidate placement.
-        /// @param pool Resident array start.
-        /// @param count Entries in the resident array.
-        /// @return True only for a unit placement, excluding debris and temporary physics objects.
-        template <typename Prop>
-        bool Contains(const UnitProp& object, GPointer<Prop> pool, int count)
-        {
-            if (!pool || count <= 0)
-                return false;
-            const auto offset = GPointer<const UnitProp>::Of(&object).GetAddress() - pool.GetAddress();
-            return offset % sizeof(Prop) == 0 && offset / sizeof(Prop) < static_cast<std::size_t>(count);
-        }
-
-        /// @tparam Prop Kind of placed object.
-        /// @param pool Resident array start.
-        /// @param count Entries in the resident array.
-        /// @param id Stable placement key.
-        /// @return A live title pointer only for the duration of this operation.
-        template <typename Prop>
-        GPointer<Prop> Find(GPointer<Prop> pool, int count, std::uint64_t id)
-        {
-            for (int i = 0; pool && i < count; ++i)
-                if (Name(pool[i].Object) == id)
-                    return GPointer<Prop>::Of(&pool[i]);
-            return {};
-        }
     }
 
     Scenery::Scenery(API& service, Events& channel) :
@@ -59,35 +25,78 @@ namespace multiplayer::campaign
 
     bool Scenery::Install(foundry::HookGroup& hooks)
     {
-        if (!CompactProp::Change || !CompoundProp::Change || !CompactProp::Damage || !CompoundProp::Damage || !UnitSlot::Activate)
+        if (!CompactProp::Change || !CompoundProp::Change || !CompactProp::Damage || !CompoundProp::Damage || !UnitSlot::Activate ||
+            !InstallMotion(hooks) || !InstallLinks(hooks))
             return false;
         hooks.HookFunction(CompactProp::Damage, [this](auto& original, GPointer<CompactProp> prop, float amount)
         {
-            if (!prop || !IsReplica(prop->Object, true))
-                original(prop, amount);
+            if (prop && IsReplica(prop->Object, true))
+                return;
+            const float initial = prop ? prop->Health : 0;
+            const int state = prop ? prop->State : -1;
+            original(prop, amount);
+            if (owner && !applying && prop && state == prop->State && prop->Health < initial)
+                Capture(prop->Object, Compact, state, state, prop->Health);
         });
         hooks.HookFunction(CompoundProp::Damage, [this](auto& original, GPointer<CompoundProp> prop, unsigned part, float amount, unsigned flags)
         {
-            if (!prop || !IsReplica(prop->Object, false))
-                original(prop, part, amount, flags);
+            if (prop && IsReplica(prop->Object, false))
+                return;
+            if (!prop || !prop->Parts || part >= prop->Count)
+                return;
+            const auto initial = prop->Parts[part];
+            original(prop, part, amount, flags);
+            if (owner && !applying && prop->Parts && part < prop->Count && initial.State == prop->Parts[part].State &&
+                prop->Parts[part].Health < initial.Health)
+                Capture(prop->Object, part, initial.State, initial.State, prop->Parts[part].Health);
         });
         hooks.HookFunction(CompactProp::Change, [this](auto& original, GPointer<CompactProp> prop, unsigned destroy, unsigned flags)
         {
-            if (owner && !applying && prop)
-                Capture(prop->Object, Compact, prop->State, destroy & 255);
+            const int before = prop ? prop->State : -1;
             original(prop, destroy, flags);
+            if (owner && !applying && prop && before != prop->State)
+                Capture(prop->Object, Compact, before, prop->State);
         });
         hooks.HookFunction(CompoundProp::Change, [this](auto& original, GPointer<CompoundProp> prop, unsigned part, unsigned destroy)
         {
-            if (owner && !applying && prop && prop->Parts && part < prop->Count)
-                Capture(prop->Object, part, prop->Parts[part].State, destroy & 255);
+            const int before = prop && prop->Parts && part < prop->Count ? prop->Parts[part].State : -1;
+            if (owner && !applying && before >= 0 && network.GetRoom().Mode == Role::Host)
+                if (const auto* world = World::Get())
+                    for (const auto& slot : world->Slots)
+                        if (slot.State == UnitSlot::Ready && slot.Active && slot.Resident > 0 && slot.Resident <= 255 && Index(prop->Object, slot.Compound, slot.CompoundCount) >= 0)
+                            Observe(*prop, static_cast<std::uint8_t>(slot.Resident));
             original(prop, part, destroy);
+            if (owner && !applying && before >= 0)
+            {
+                const int after = prop->Parts && part < prop->Count ? prop->Parts[part].State : -1;
+                if (before != after)
+                    Capture(prop->Object, part, before, after);
+            }
         });
         hooks.HookFunction(UnitSlot::Activate, [this](auto& original, GPointer<UnitSlot> slot)
         {
             original(slot);
             if (owner && slot && slot->Active)
-                replay = 0;
+            {
+                // The neighbouring unit can still be running. Replaying its links
+                // here would restart timers and fire already consumed triggers.
+                std::erase_if(deferred, [&](const Deferred& entry)
+                {
+                    return history[entry.Index].Unit == slot->Resident;
+                });
+                for (std::size_t i = 0; i < history.size(); ++i)
+                    if (history[i].Unit == slot->Resident && !history[i].Transient)
+                        deferred.push_back({ i, true });
+                for (auto& [key, body] : bodies)
+                    if (key.Unit == slot->Resident)
+                    {
+                        body.Restore = true;
+                        body.Blending = false;
+                        body.Received = 0;
+                        body.Attempts = 0;
+                        body.Next = 0;
+                    }
+            }
         });
         return true;
     }
@@ -101,9 +110,13 @@ namespace multiplayer::campaign
         load = local.Load;
         pending.clear();
         history.clear();
+        bodies.clear();
+        for (auto& queue : motion)
+            queue.clear();
+        nextSample = 0;
+        deferred.clear();
         seen.clear();
         cursors = {};
-        replay = 0;
     }
 
     bool Scenery::IsReplica(const UnitProp& object, bool compact) const noexcept
@@ -119,13 +132,13 @@ namespace multiplayer::campaign
         {
             if (!slot.Active || slot.State != UnitSlot::Ready)
                 continue;
-            if (compact ? Contains(object, slot.Compact, slot.CompactCount) : Contains(object, slot.Compound, slot.CompoundCount))
+            if (compact ? Index(object, slot.Compact, slot.CompactCount) >= 0 : Index(object, slot.Compound, slot.CompoundCount) >= 0)
                 return true;
         }
         return false;
     }
 
-    void Scenery::Capture(const UnitProp& object, unsigned part, int before, bool destroy)
+    void Scenery::Capture(const UnitProp& object, unsigned part, int before, int after, float health)
     {
         const auto* world = World::Get();
         if (network.GetRoom().Mode != Role::Host || !world || before < 0 || before >= 255 || world->LoadState != UnitSlot::Ready)
@@ -134,21 +147,17 @@ namespace multiplayer::campaign
         {
             if (slot.State != UnitSlot::Ready || !slot.Active || slot.Resident < 1 || slot.Resident > 255)
                 continue;
-            const bool placed = part == Compact ? Contains(object, slot.Compact, slot.CompactCount) : Contains(object, slot.Compound, slot.CompoundCount);
+            const bool placed = part == Compact ? Index(object, slot.Compact, slot.CompactCount) >= 0 : Index(object, slot.Compound, slot.CompoundCount) >= 0;
             if (!placed)
                 continue;
             const auto model = object.Model.As<PropModel>();
             if (!model || !model->Parts || before >= model->StateCount)
                 return;
-            if (part != Compact)
-            {
-                const auto offset = GPointer<const UnitProp>::Of(&object).GetAddress() - slot.Compound.GetAddress();
-                Observe(slot.Compound[offset / sizeof(CompoundProp)], static_cast<std::uint8_t>(slot.Resident));
-            }
-            const auto next = destroy ? -1 : model->Parts[before].Next;
-            if (next < -1 || next >= model->StateCount || before == next)
+            if (after < -1 || after >= model->StateCount || !(health >= 0 && std::isfinite(health)))
                 return;
-            Remember({ Name(object), static_cast<std::int16_t>(next), static_cast<std::uint8_t>(before), static_cast<std::uint8_t>(part), static_cast<std::uint8_t>(slot.Resident) });
+            if (after != before && after != model->Parts[before].Next)
+                after = -1;
+            Remember({ Name(object), static_cast<std::int16_t>(after), static_cast<std::uint8_t>(before), static_cast<std::uint8_t>(part), static_cast<std::uint8_t>(slot.Resident), health });
             return;
         }
     }
@@ -204,13 +213,33 @@ namespace multiplayer::campaign
         });
     }
 
-    void Scenery::Remember(Change change)
+    bool Scenery::Remember(Change change)
     {
-        if (!change.ID || history.size() >= Limit || !seen.emplace(change.ID, change.Unit, change.Before).second)
-            return;
-        if (replay == history.size())
-            ++replay;
+        if (!change.ID || history.size() >= Limit)
+            return false;
+        if (change.List == 255 && change.Before != change.After && !seen.emplace(change.ID, change.Unit, change.Before).second)
+            return false;
         history.push_back(change);
+        return true;
+    }
+
+    void Scenery::ReceiveChange(const Change& change, World& world, bool quiet)
+    {
+        if (!Remember(change))
+            return;
+        const auto index = history.size() - 1;
+        if (!deferred.empty())
+        {
+            deferred.push_back({ index, quiet });
+            return;
+        }
+        applying = true;
+        const bool applied = Apply(change, world, quiet);
+        applying = false;
+        // The unit can be activating this tick. Inactive units also restore
+        // from history when BLACK later makes their scripts resident.
+        if (!applied && change.List == 255)
+            deferred.push_back({ index, true });
     }
 
     bool Scenery::Apply(const Change& change, World& world, bool quiet)
@@ -221,6 +250,8 @@ namespace multiplayer::campaign
         });
         if (slot == world.Slots.end())
             return false;
+        if (change.List != 255)
+            return Fire(change, *slot, world, quiet);
         const bool compact = change.Part == Compact;
         GPointer<CompactProp> single;
         GPointer<CompoundProp> multiple;
@@ -251,7 +282,7 @@ namespace multiplayer::campaign
         if (!model || !model->Parts || change.Before >= model->StateCount || change.After < -1 || change.After >= model->StateCount)
             return false;
         const auto& definition = model->Parts[change.Before];
-        if (change.After != -1 && change.After != definition.Next)
+        if (change.After != change.Before && change.After != -1 && change.After != definition.Next)
             return false;
         const auto state = [&]() -> int
         {
@@ -265,6 +296,18 @@ namespace multiplayer::campaign
             return false;
 
         const float health = compact ? single->Health : multiple->Parts[part].Health;
+        // Some assets cross thresholds for smoke, movement or animation without changing model.
+        // Only reproduce the difference, so a delayed record cannot heal a part or fire it twice.
+        if (change.After == change.Before)
+        {
+            if (!std::isfinite(health) || health <= change.Health)
+                return true;
+            if (compact)
+                CompactProp::Damage(single, health - change.Health);
+            else
+                CompoundProp::Damage(multiple, part, health - change.Health, 0);
+            return state() != change.Before || (compact ? single->Health : multiple->Parts[part].Health) <= change.Health;
+        }
         if (!quiet && (definition.Flags & 3) && definition.Next == change.After && std::isfinite(health))
         {
             const float amount = std::max(health, 0.f) + 1;
@@ -283,20 +326,30 @@ namespace multiplayer::campaign
         return state() != change.Before;
     }
 
-    void Scenery::Receive(const Event& event, World& world)
+    void Scenery::Receive(const Event& event, World& world, std::uint64_t now)
     {
         const auto& data = event.Data;
+        if (event.Type() == Operation::Motion)
+        {
+            ReceiveMotion(event, now);
+            return;
+        }
+        if (event.Type() == Operation::Script)
+        {
+            if (network.GetRoom().Mode != Role::Guest || event.Actor() || !event.ID() || !data[7] || !world.Definition ||
+                data[7] > world.Definition->UnitCount || data[20] >= 17 || data[21] != 1 || data[22] > 1 || data[23] > 1)
+                return;
+            const Change link{ .ID = event.ID(), .After = 0, .Before = 0, .Part = 0, .Unit = data[7], .Index = protocol::Read<std::uint16_t>(data, 18), .List = data[20], .Instigated = data[22] != 0 };
+            ReceiveChange(link, world, data[23] != 0);
+            return;
+        }
         if (network.GetRoom().Mode != Role::Guest || event.Actor() || data[24] > 1 || (data[20] != 3 && data[20] != 4) || (data[20] == 3) != (data[7] == Compact) || data[21] != 1)
             return;
-        const Change change{ event.ID(), protocol::Read<std::int16_t>(data, 18), data[22], data[7], data[23] };
+        const Change change{ event.ID(), protocol::Read<std::int16_t>(data, 18), data[22], data[7], data[23], protocol::Read<float>(data, 26) };
         if (!change.ID || !change.Unit || !world.Definition || change.Unit > world.Definition->UnitCount || change.After < -1 || change.After > 254 ||
-            change.Before == 255 || change.Before == change.After || seen.contains({ change.ID, change.Unit, change.Before }))
+            change.Before == 255 || !(change.Health >= 0 && std::isfinite(change.Health)) || seen.contains({ change.ID, change.Unit, change.Before }))
             return;
-        // The decision may arrive before the recipient activates the target unit.
-        applying = true;
-        Apply(change, world, data[24] != 0);
-        applying = false;
-        Remember(change);
+        ReceiveChange(change, world, data[24] != 0);
     }
 
     void Scenery::Flush(std::uint8_t slot, const Player& local)
@@ -307,11 +360,39 @@ namespace multiplayer::campaign
             return;
         const auto id = network.GetParticipant(slot);
         if (id != cursor.Participant || target->Load != cursor.Load)
+        {
             cursor = { 0, history.size(), id, target->Load };
+            motion[slot].clear();
+            for (auto& [key, body] : bodies)
+                if (body.Sample.Valid())
+                {
+                    body.Dirty.set(slot);
+                    motion[slot].push_back(key);
+                }
+        }
         unsigned budget = 6;
         while (budget && cursor.Index < history.size())
         {
             const auto& change = history[cursor.Index];
+            if (change.List != 255)
+            {
+                const bool quiet = cursor.Index < cursor.Baseline;
+                if (!quiet || !change.Transient)
+                {
+                    Event event(Operation::Script);
+                    event.Data[7] = change.Unit;
+                    protocol::Write(event.Data, 10, change.ID);
+                    protocol::Write(event.Data, 18, change.Index);
+                    event.Data[20] = change.List;
+                    event.Data[22] = change.Instigated;
+                    event.Data[23] = quiet;
+                    if (!events.SendTo(slot, event))
+                        return;
+                    --budget;
+                }
+                ++cursor.Index;
+                continue;
+            }
             Event event(Operation::Prop);
             event.Data[7] = change.Part;
             protocol::Write(event.Data, 10, change.ID);
@@ -320,18 +401,22 @@ namespace multiplayer::campaign
             event.Data[22] = change.Before;
             event.Data[23] = change.Unit;
             event.Data[24] = cursor.Index < cursor.Baseline;
+            protocol::Write(event.Data, 26, change.Health);
             if (!events.SendTo(slot, event))
                 return;
             --budget;
             ++cursor.Index;
         }
+        if (cursor.Index == history.size())
+            SendMotion(slot);
     }
 
-    void Scenery::Update(const Player& local, World& world)
+    void Scenery::Update(const Player& local, World& world, std::uint64_t now)
     {
         if (!owner)
             return;
         const auto room = network.GetRoom();
+        Simulate(world, now);
         if (room.Mode == Role::Host)
         {
             Reconcile(world);
@@ -340,10 +425,13 @@ namespace multiplayer::campaign
                     Flush(slot, local);
         }
 
-        const auto end = std::min(history.size(), replay + 24);
         applying = true;
-        while (replay < end)
-            Apply(history[replay++], world, true);
+        for (unsigned i = 0; i < 24 && !deferred.empty(); ++i)
+        {
+            const auto entry = deferred.front();
+            deferred.pop_front();
+            Apply(history[entry.Index], world, entry.Quiet);
+        }
         applying = false;
     }
 }

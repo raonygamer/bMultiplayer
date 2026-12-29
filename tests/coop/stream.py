@@ -18,6 +18,10 @@ POPULATION = packet_id("population")
 CONTROLS = packet_id("controls")
 ARMS = packet_id("arms")
 
+# Sizes include the reliable sequence. Projectiles and moving props carry
+# additional state after the common world event.
+WORLD_SIZE = {3: 138, 4: 78}
+
 
 def observe(link, down, frame):
     """Observe the application tickets before delaying delivery to the receiver."""
@@ -48,7 +52,7 @@ def observe(link, down, frame):
             assert down
             if action == 3:
                 link.grants.add(ticket)
-        offset += 138 if kind == 3 else 46
+        offset += WORLD_SIZE.get(kind, 46)
     assert offset == len(body)
 
 

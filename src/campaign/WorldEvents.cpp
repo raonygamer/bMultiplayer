@@ -8,7 +8,7 @@ namespace multiplayer::campaign
         network(service),
         armory(supplies),
         events(service),
-        injuries(service, supplies, characters, shots),
+        injuries(service, supplies, characters, shots, events),
         projectiles(service, events, characters, shots),
         damage(service, characters, events, shots, projectiles, injuries),
         travel(service, characters),
@@ -55,7 +55,7 @@ namespace multiplayer::campaign
         if (game->Next || room.Local >= Capacity || (game->MissionState.Flags & 2) || game->MissionState.Phase.Get() == &game->Ending || !objectives.Update(local, *world, now))
             return;
         items.Update(local, now);
-        scenery.Update(local, *world);
+        scenery.Update(local, *world, now);
         if (room.Mode == Role::Host && local.Playing)
             for (std::uint8_t slot = 1; slot < room.RouteLimit(); ++slot)
             {
@@ -73,10 +73,15 @@ namespace multiplayer::campaign
                     items.Receive(source, event);
                     break;
                 case Operation::Prop:
-                    scenery.Receive(event, *world);
+                case Operation::Script:
+                case Operation::Motion:
+                    scenery.Receive(event, *world, now);
                     break;
                 case Operation::Death:
                     damage.Apply(event, *world);
+                    break;
+                case Operation::Wound:
+                    injuries.React(event, world->Local);
                     break;
                 case Operation::Flow:
                     outcome.Apply(event);

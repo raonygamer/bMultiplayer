@@ -1220,7 +1220,7 @@ namespace
             REQUIRE(((death.Data[20] & Event::Credit) != 0) == (slot == 2));
             REQUIRE((death.Data[20] & Event::Hit) && death.Data[19] == 0x20);
         }
-        for (auto type : { Operation::Prop, Operation::Projectile, Operation::Flow, Operation::Objective, Operation::Impact })
+        for (auto type : { Operation::Prop, Operation::Motion, Operation::Script, Operation::Wound, Operation::Projectile, Operation::Flow, Operation::Objective, Operation::Impact })
         {
             Event event(type);
             event.Address(3, 0xFF);
@@ -1230,7 +1230,7 @@ namespace
         REQUIRE(!Event(static_cast<Operation>(255)).Targets(1));
 
         std::array<std::uint8_t, 4 + Event::Short> swing = {};
-        swing[8] = 4; // Removed client-authored target and hit ray.
+        swing[8] = 4; // A legacy client ray cannot be interpreted as a server motion record.
         Write(swing, 42, 0xFFFFFFFFu);
         REQUIRE(!RecordSize(Kind::World, swing));
         Write(swing, 26, 0xFFFFFFFFu);
@@ -1241,6 +1241,63 @@ namespace
         step[11] = 3;
         Write(step, 14, std::uint64_t{ 0x72AE2D2C5038DE03 });
         REQUIRE(!RecordSize(Kind::World, step));
+    }
+
+    /// A private reaction cannot be redirected, and a moving fixture must be delivered whole.
+    void TestDamageRecords()
+    {
+        using campaign::Event;
+        std::array<std::uint8_t, 4 + Event::Short> wound = {};
+        wound[8] = static_cast<std::uint8_t>(Operation::Wound);
+        wound[11] = 1;
+        Write(wound, 14, 11u);
+        Write(wound, 18, 156.f);
+        REQUIRE(RecordSize(Kind::World, wound) == wound.size());
+        wound[12] = 1;
+        REQUIRE(!RecordSize(Kind::World, wound));
+        wound[12] = 0;
+        Write(wound, 18, -1.f);
+        REQUIRE(!RecordSize(Kind::World, wound));
+        Write(wound, 18, 156.f);
+        Write(wound, 22, 0x7fc00000u);
+        REQUIRE(!RecordSize(Kind::World, wound));
+        std::array<std::uint8_t, 4 + Event::Motion> motion = {};
+        motion[8] = static_cast<std::uint8_t>(Operation::Motion);
+        Write(motion, 14, std::uint64_t{ 1 });
+        motion[22] = motion[25] = 1;
+        Write(motion, 50, 1.f);
+        REQUIRE(RecordSize(Kind::World, motion) == motion.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(motion).first(motion.size() - 1)));
+        motion[12] = 2;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[12] = 0;
+        motion[24] = 2;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[24] = 1;
+        for (std::uint8_t state = 0; state != 4; ++state)
+        {
+            motion[11] = state;
+            REQUIRE(RecordSize(Kind::World, motion) == motion.size());
+        }
+        motion[11] = 4;
+        REQUIRE(!RecordSize(Kind::World, motion));
+        motion[11] = 0;
+        Write(motion, 74, 0xff800000u);
+        REQUIRE(!RecordSize(Kind::World, motion));
+
+        std::array<std::uint8_t, 4 + Event::Short> link = {};
+        link[8] = static_cast<std::uint8_t>(Operation::Script);
+        Write(link, 14, std::uint64_t{ 42 });
+        link[11] = link[25] = 1;
+        link[24] = 16;
+        REQUIRE(RecordSize(Kind::World, link) == link.size());
+        REQUIRE(!RecordSize(Kind::World, Bytes(link).first(link.size() - 1)));
+        for (auto at : { 11, 12, 14, 24, 25, 26, 27 })
+        {
+            auto invalid = link;
+            invalid[at] = at == 11 || at == 14 ? 0 : 255;
+            REQUIRE(!RecordSize(Kind::World, invalid));
+        }
     }
 
     /// A replaying guest retains live changes, including a whole wave killed before its first receipt.
@@ -2570,6 +2627,7 @@ static int Run()
     TestAreaSequence();
     TestVolume();
     TestDestinations();
+    TestDamageRecords();
     TestWorldWindow();
     TestWorldOverflow();
     TestWorldReconnect();

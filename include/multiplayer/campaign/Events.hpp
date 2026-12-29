@@ -15,6 +15,7 @@ namespace multiplayer::campaign
         static constexpr std::uint8_t Credit = 2;  ///< The recipient owns this kill.
         static constexpr std::uint8_t Stamped = 4; ///< Death includes the recipient's mission generation and kill category.
         static constexpr std::size_t Short = 42;   ///< Common size without the projectile extension.
+        static constexpr std::size_t Motion = 74;  ///< Placement, fixture and simulation sample.
         std::array<std::uint8_t, 134> Data = {};   ///< Unaligned wire fields.
 
         /// @param kind Operation to construct.
@@ -22,6 +23,9 @@ namespace multiplayer::campaign
 
         /// @return Operation carried by a validated record.
         Operation Type() const noexcept;
+
+        /// @return Number of bytes occupied by this operation, excluding the transport sequence.
+        std::size_t Size() const noexcept;
 
         /// @param slot Destination participant.
         /// @param load Destination's current mission generation.

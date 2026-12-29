@@ -41,6 +41,12 @@ namespace multiplayer::campaign
         /// @return Whether the native pickup and treatment paths can be isolated.
         bool Install(foundry::HookGroup& hooks);
 
+        /// @param slot Active human route.
+        /// @param member Permanent identity of this seat's owner.
+        /// @param points Authoritative health before a hit or treatment.
+        /// @return A separate player-sized record in title memory, or null when unavailable.
+        foundry::GPointer<black::Character> Player(std::uint8_t slot, std::uint32_t member, const Health& points);
+
         /// Tests a proposed pickup using the title's own admission rules before reserving it.
         /// @param slot Playing guest on the local server.
         /// @param member Current owner of the seat.

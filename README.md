@@ -154,6 +154,10 @@ Guests send trigger presses. The server uses the last validated look input befor
 
 Mission restarts and unit changes follow the host. One-shot scripts follow the host's firing order when a guest arrives after the team has left the trigger. Guests restore the host's objective table, mission counters and collected items before accepting new world events. Each secondary objective action counts once across the party. The host times rescues and checks each helper’s distance and identity. A downed guest returns only after the host places them at a safe landing. The same ordered update carries the server’s health balance, so delayed hits cannot undo the rescue. The server resolves combat and moving-object hits against each guest’s character. BLACK handles magazine changes and reload animations locally.
 
+The host sends mission links in the order BLACK activates them, including links started by timers, collisions and other scripts. Each machine resolves targets in its own loaded unit. A joining player catches up on world changes without replaying past blasts. Destructible parts keep their individual durability and state even when BLACK moves them in the component list. The host samples moving scenery at 30 Hz and sends changed poses. Guests interpolate position and rotation between samples.
+
+The host resolves enemy hits on each player's server-side character. A surviving guest receives the impact direction for BLACK's damage indicator. Applying the effect never deducts health twice.
+
 Hand grenades, launcher rounds and rockets use each game’s native projectile pool. Guests send a throw or a launcher button. The server checks the weapon, reserve and recovery time shared with primary fire. It resolves the muzzle against cover and sends the launch to every guest, including the shooter. BLACK calculates its flight, bounces and fuse. The host confirms the explosion point. A guest that hits something first waits up to 320 ms of simulation time for the answer, then uses its own contact. Late replies cannot detonate a reused slot. A melee press names no victim. The server sweeps the weapon butt against the nearest exposed character, checks friendly fire and lets BLACK calculate the damage. Broken objects persist for late joiners and stream back in with their unit. When a teammate reaches the next area, the other copies activate it too. An advance waits for the remaining players before unloading the previous area. Backing out through the doorway cancels the request. Downed players rejoin at a clear landing by a surviving teammate. There is no public matchmaking service.
 
 ## Building from source
@@ -244,6 +248,8 @@ Pass one name to `--scenario`. For example, run `--scenario story --level 3` to 
 | `reentry` | Join a running mission at each successive pair of resident units. Check both colliders and weapon models as the extra seat comes and goes. Use `--level 1` for Treneska or `--level 5` for Naszran Town. |
 | `passages` | Trigger both Asylum ambushes (`--level 4`) or both Gulag blast doors (`--level 8`) with a guest ahead. Check collision through the openings on both machines as the script runs and on a third machine after a late join. |
 | `door-regroup` | Regroup away from a door, send the host through alone, then cross together. The host must wait for a fresh guest crossing. |
+| `vehicle` | Break components on four Veblensk placements. Compare states and durability at every step and after late join. |
+| `breach` | Fire a guest shotgun through the Veblensk entrance, clear the plaza waves and compare the museum doors on both machines. |
 | `scenery`, `compound` | Restore destruction on a late join. Reject a local break on the guest, then replicate the server’s break for single and multipart objects. |
 
 Use `--level` with `story`, `travel`, `reentry` or `passages`. The mission IDs in campaign order are 0, 1, 5, 3, 4, 6, 7 and 8. Level 0 has no streaming doors.
@@ -277,6 +283,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `body-contact` | Move one soldier against the stationary host and guest in both directions. Compare displacement on the server and check that the guest settles at the corrected position. |
 | `contact`, `firefight`, `strike` | Exercise autonomous targeting, lethal fire and field rescue on Hard, a two-way firefight and guest melee. |
 | `falling-objects` | Reject weak, retreating and client-only contacts. Check player damage and incapacitation from two server collisions. |
+| `player-hits` | Fire blanks, misses, edge hits and centre hits at both players with 4× enemy damage. Verify each health debit. |
 | `wounds` | Test bullet and melee damage through local invulnerability, two simultaneous shock waves, an acquired kit and a locally fabricated kit. |
 | `dedicated-kits` | Wound two guests by different amounts and spend their health packs in reverse order. Check both balances and the server's HUD calls. |
 | `dedicated-duel` | On a headless server, refuse a strike across the room, then check close hits in both directions between the guests. |
