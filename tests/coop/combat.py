@@ -980,7 +980,33 @@ def recoil(host, guest):
         return [sum(a * b for a, b in zip(axis[:3], vector))
                 for axis in head[:3] for vector in (*glasses[:3], delta)]
 
+    def record(sample, until):
+        # A probe waits for its own game's next frame. Making the faster
+        # observer wait for the shooter here can skip an entire recoil peak.
+        rows = []
+        while time.monotonic() < until:
+            tick = time.monotonic()
+            gun, eye = sample()
+            rows.append((time.monotonic(), elevation(gun), elevation(eye)))
+            time.sleep(max(0, tick + .015 - time.monotonic()))
+        return rows
+
+    def shooter():
+        shot = guest.probe("weapon_pose")
+        return shot["world"], shot["eye"]
+
     mount = None
+
+    def observer():
+        nonlocal mount
+        draw = partner()
+        assert draw["posed"] and draw["requests"] == before
+        current = head_mount(draw)
+        if mount is None:
+            mount = current
+        assert math.dist(mount, current) < .003, (tag, mount, current)
+        return draw["socket"], draw["eye"]
+
     for tag, rounds in (("AK1", 25), ("GK1", 9)):
         name = "BG1_" + tag
         equip(guest, name, rounds)
@@ -989,42 +1015,32 @@ def recoil(host, guest):
         with guest.holding("Mouse3"), ThreadPoolExecutor(max_workers=2) as pool:
             time.sleep(.95)
             before = partner()["requests"]
-            records = []
             start = time.monotonic()
-            press = None
-            while time.monotonic() - start < 1.75:
-                tick = time.monotonic()
-                if press is None and tick - start >= .2:
-                    press = pool.submit(guest.key, "Mouse1", .6)
-                local = pool.submit(guest.probe, "weapon_pose")
-                draw = partner()
-                shot = local.result()
-                assert draw["posed"] and draw["requests"] == before
-                current = head_mount(draw)
-                if mount is None:
-                    mount = current
-                assert math.dist(mount, current) < .003, (tag, mount, current)
-                records.append((tick - start, elevation(shot["world"]), elevation(draw["socket"]),
-                                elevation(shot["eye"]), elevation(draw["eye"])))
-                time.sleep(max(0, tick + .025 - time.monotonic()))
-            press.result()
-            assert shot["rounds"] < rounds
-        # Compare angular travel independently of the world model's resting tilt.
-        # Permit a missing first peak and up to six display frames of local delay.
-        def trace(column, lag=0):
-            return [min(records, key=lambda sample: abs(sample[0] - row[0] - lag))[column]
-                    for row in records if row[0] < 1.5]
+            local_frames = pool.submit(record, shooter, start + 1.75)
+            remote_frames = pool.submit(record, observer, start + 1.75)
+            time.sleep(.2)
+            guest.key("Mouse1", .6)
+            source, observed = local_frames.result(), remote_frames.result()
+            assert guest.probe("weapon_pose")["rounds"] < rounds
 
-        def span(series):
-            return max(series) - min(series)
+        # Compare travel at each display's native cadence. Align the two
+        # timelines only to measure correlation and presentation delay.
+        def span(rows, column):
+            values = [row[column] for row in rows]
+            return max(values) - min(values)
 
-        source = trace(1)
-        observed = trace(2)
-        local, remote = span(source), span(observed)
-        assert local > .5 and .6 * local < remote < 1.35 * local, (tag, local, remote)
-        match, delay = max((statistics.correlation(source, trace(2, lag / 1000)), lag) for lag in range(0, 201, 5))
+        local, remote = span(source, 1), span(observed, 1)
+        assert local > .5 and .8 * local < remote < 1.25 * local, (tag, local, remote)
+        samples = [(tick, value) for tick, value, _ in source if tick < start + 1.5]
+        angles = [angle for _, angle in samples]
+
+        def correlation(lag):
+            aligned = [min(observed, key=lambda row: abs(row[0] - tick - lag))[1] for tick, _ in samples]
+            return statistics.correlation(angles, aligned)
+
+        match, delay = max((correlation(lag / 1000), lag) for lag in range(0, 201, 5))
         assert match > .72, (tag, match, delay)
-        assert span(trace(4)) <= span(trace(3)) + .25, (tag, span(trace(3)), span(trace(4)))
+        assert span(observed, 2) <= span(source, 2) + .25, (tag, span(source, 2), span(observed, 2))
         print(f"{tag} travel {local:.2f}/{remote:.2f} deg, correlation {match:.3f} at {delay} ms", flush=True)
 
 

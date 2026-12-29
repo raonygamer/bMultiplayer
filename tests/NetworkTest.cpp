@@ -408,6 +408,55 @@ namespace
         REQUIRE(!sample.Encode(player, sent, 64));
     }
 
+    /// A 20 Hz sender and a 30 Hz display alternate two presentation ticks with one.
+    /// Both the muzzle rise and the dip must survive the early recovery packet.
+    void TestRecoilExtrema()
+    {
+        using campaign::Joint;
+        Player player = {};
+        player.Weapon = 5;
+        player.Stance = Player::Firing;
+        const auto sample = [&](campaign::ArmTrack& track, std::uint64_t sent, std::uint64_t received, float pitch)
+        {
+            campaign::ArmPose pose;
+            pose.View = Joint::View(0, pitch * .2f);
+            pose.Gun = Joint::View(0, pitch * .8f);
+            pose.Support.Position[1] = pitch * .01f;
+            campaign::ArmSample packet;
+            REQUIRE(packet.Encode(player, pose, sent));
+            REQUIRE(track.Push(player, packet, received));
+        };
+        const auto check = [](const campaign::ArmTrack& track, std::uint64_t now, float pitch)
+        {
+            campaign::ArmPose pose;
+            REQUIRE(track.Present(now, {}, pose));
+            REQUIRE(std::abs(pose.View.Rotate(pose.Gun.Forward)[1] - Joint::View(0, pitch).Forward[1]) < .0002f);
+            REQUIRE(std::abs(pose.Support.Position[1] - pitch * .01f) < .0002f);
+        };
+        for (const auto sign : { -1.f, 1.f })
+        {
+            campaign::ArmTrack track;
+            sample(track, 0, 100, 0);
+            sample(track, 50, 167, sign * 7);
+            sample(track, 100, 200, sign * 5);
+            check(track, 200, sign * 7);
+            check(track, 250, sign * 5);
+        }
+
+        // A continuation should keep blending. A network burst arriving on
+        // the same display tick must not force an instantaneous full kick.
+        campaign::ArmTrack rising;
+        sample(rising, 0, 100, 0);
+        sample(rising, 50, 167, 4);
+        sample(rising, 100, 200, 7);
+        check(rising, 200, 4 * .66f);
+        campaign::ArmTrack burst;
+        sample(burst, 0, 100, 0);
+        sample(burst, 50, 167, 7);
+        sample(burst, 100, 167, 0);
+        check(burst, 167, 0);
+    }
+
     /// A change of direction cannot exchange the two planted feet in one draw.
     void TestFootwork()
     {
@@ -2505,6 +2554,7 @@ static int Run()
     TestArmContinuity();
     TestServerEye();
     TestRecoilPlayback();
+    TestRecoilExtrema();
     TestFootwork();
     TestGrip();
     TestRescue();
