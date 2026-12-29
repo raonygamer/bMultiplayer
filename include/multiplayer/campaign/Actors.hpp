@@ -141,6 +141,10 @@ namespace multiplayer::campaign
             return suspended && lastUpdate - lastReceived >= 1000 && IsFollowing();
         }
 
+        /// @param slot Confirmed remote shooter.
+        /// @param id Zero-based weapon ID in the server's shot record.
+        void PartnerShot(std::uint8_t slot, std::uint8_t id) noexcept;
+
         /// @param body Actual shooter in the current world.
         /// @param time Simulation time of the discharge.
         /// @param interval Current fire mode's interval in seconds.

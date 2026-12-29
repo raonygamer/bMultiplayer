@@ -65,6 +65,10 @@ namespace multiplayer::campaign
     class MULTIPLAYER_API CueTrack
     {
     public:
+        /// @param now Local clock at a confirmed discharge, in milliseconds.
+        /// @note Only server shots can cover the two mechanical sounds of a firing cycle.
+        void Discharge(std::uint64_t now) noexcept;
+
         /// @param events Authored triggers in clip and time order.
         /// @param action Playhead of the rendered hands.
         /// @param now Local clock in milliseconds.
@@ -72,8 +76,12 @@ namespace multiplayer::campaign
         std::span<const WeaponCue> Advance(std::span<const WeaponCue> events, ActionTime action, std::uint64_t now) noexcept;
 
     private:
-        ActionTime previous{};     ///< Previous playhead in the same weapon and load.
-        std::uint64_t updated = 0; ///< Last local playback time.
-        std::uint64_t next = 0;    ///< Earliest time a full burst of cues can be admitted again.
+        static constexpr unsigned Burst = 4;     ///< Maximum triggers from a single animation update.
+        static constexpr unsigned Interval = 80; ///< Milliseconds per unconfirmed cue.
+        ActionTime previous{};                   ///< Previous playhead in the same weapon and load.
+        std::uint64_t updated = 0;               ///< Last local playback time.
+        std::uint64_t firing = 0;                ///< Last locally confirmed fire event.
+        unsigned parts = 0;                      ///< Firing triggers still covered by recent discharges.
+        std::uint64_t next = 0;                  ///< Earliest time a full burst of cues can be admitted again.
     };
 }

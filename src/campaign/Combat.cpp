@@ -293,6 +293,7 @@ namespace multiplayer::campaign
         }
         block->Origin = shot.Pellets.front().Origin;
         block->Origin[3] = 1;
+        actors.PartnerShot(slot, shot.Type);
         Announce(slot, shot, *entry, *block);
         for (unsigned i = 0; i < shot.Count; ++i)
         {

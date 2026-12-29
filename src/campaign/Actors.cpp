@@ -529,6 +529,12 @@ namespace multiplayer::campaign
         }
     }
 
+    void Actors::PartnerShot(std::uint8_t slot, std::uint8_t id) noexcept
+    {
+        if (slot < partners.size() && partners[slot].Weapon == id + 1)
+            partners[slot].Cues.Discharge(lastUpdate);
+    }
+
     void Actors::Equip(PartnerState& state, std::uint8_t weapon, std::uint64_t now)
     {
         auto attachments = state.Body->Attachments;

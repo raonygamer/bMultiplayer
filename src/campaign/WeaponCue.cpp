@@ -119,6 +119,14 @@ namespace multiplayer::campaign
         }
     }
 
+    void CueTrack::Discharge(std::uint64_t now) noexcept
+    {
+        // A full-auto clip can have two pin sounds per round. Cover only
+        // shots confirmed by the simulation, within the arm track's lifetime.
+        parts = std::min(Burst, (now - firing <= 200 ? parts : 0u) + 2);
+        firing = now;
+    }
+
     std::span<const WeaponCue> CueTrack::Advance(std::span<const WeaponCue> events, ActionTime action, std::uint64_t now) noexcept
     {
         if (!action.Valid() || (previous.Clip == action.Clip && previous.Tick == action.Tick))
@@ -137,13 +145,18 @@ namespace multiplayer::campaign
         {
             return stamp < Order(cue);
         });
-        // Limit a remote playhead to four simultaneous cues and one new
-        // event every 80 ms, independent of the sender's reported clip time.
+        // Never spend a shot on reloads, draws or a different action.
+        const bool cycling = (action.Clip == 100 || action.Clip == 114) && now - firing <= 200;
         next = std::max(next, now);
         auto allowed = first;
-        while (allowed != end && next - now < 320)
+        while (allowed != end && allowed - first < Burst)
         {
-            next += 80;
+            if (cycling && parts)
+                --parts;
+            else if (next - now < Burst * Interval)
+                next += Interval;
+            else
+                break;
             ++allowed;
         }
         return { first, allowed };

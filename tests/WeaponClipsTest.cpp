@@ -272,6 +272,29 @@ namespace
             played += static_cast<unsigned>(track.Advance(sounds.Events, { 502, 55 }, 1000).size());
         }
         REQUIRE(played == 4);
+
+        // A burst on INSANE crosses two pin triggers per shot. Each actual
+        // discharge covers its own animation without starving the next reload.
+        constexpr WeaponCue cycle[] = { { { 100, 4 }, 1, false }, { { 100, 12 }, 2, false }, { { 101, 4 }, 3, false } };
+        CueTrack burst;
+        for (unsigned i = 0; i < 20; ++i)
+        {
+            const auto now = 1000 + 60 * i;
+            burst.Discharge(now);
+            REQUIRE(burst.Advance(cycle, { 100, 4 }, now).size() == 1);
+            REQUIRE(burst.Advance(cycle, { 100, 12 }, now + 30).size() == 1);
+        }
+        REQUIRE(burst.Advance(cycle, { 101, 6 }, 2200).size() == 1);
+        track.Discharge(1000);
+        REQUIRE(track.Advance(cycle, { 101, 6 }, 1000).empty());
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1000).size() == 2);
+        track.Advance(cycle, {}, 1000);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1000).empty());
+        track.Discharge(1000);
+        track.Advance(cycle, {}, 1201);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1201).size() == 2);
+        track.Advance(cycle, {}, 1201);
+        REQUIRE(track.Advance(cycle, { 100, 13 }, 1201).size() == 1);
     }
 
     /// The view weapon's skew and depth must not move the world stock or support palm.
