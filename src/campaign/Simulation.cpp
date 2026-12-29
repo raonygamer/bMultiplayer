@@ -2,6 +2,9 @@
 
 #include <multiplayer/campaign/Locomotion.hpp>
 
+#include <foundry/Runtime.hpp>
+#include <foundry/game/PlayerView.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -111,7 +114,7 @@ namespace multiplayer::campaign
         }
     }
 
-    void Simulation::Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled)
+    void Simulation::Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled, float delta)
     {
         const auto* pad = enabled && body ? network.GetControls(slot) : nullptr;
         Player result;
@@ -157,6 +160,22 @@ namespace multiplayer::campaign
         result.View = { orientation.Right, orientation.Up, orientation.Forward, result.Feet };
         const float height = body ? body->Height : 1.8f;
         result.View[3][1] += std::clamp(height - .20f, .85f, 1.45f);
+        if (result.Playing && !prior.Joining && result.Weapon && delta > 0.f)
+        {
+            foundry::game::PlayerViewBuilding view;
+            view.Context = network.GetContextID();
+            view.Connection = network.GetConnectionID(slot);
+            view.Placement = network.GetPlacement(slot);
+            view.Delta = delta;
+            view.Aiming = pad->Buttons & Controls::Aim;
+            view.Frame = { { result.View[0], 0 }, { result.View[1], 0 }, { result.View[2], 0 }, { result.View[3], 0 } };
+            if (view.Connection)
+            {
+                foundry::GetRuntime().GetEvents().Publish(view);
+                const auto& frame = view.Frame;
+                Joint{ frame.Right.Direction, frame.Up.Direction, frame.Forward.Direction, frame.Position.Direction }.Adjust(result.View);
+            }
+        }
         network.Resolve(slot, result);
     }
 
@@ -224,7 +243,7 @@ namespace multiplayer::campaign
                 Settle(*world, slot, *player, now);
             if (!player->Down && network.GetPlacement(slot))
             {
-                Drive(slot, *player, actors.Simulated(slot), local.Playing);
+                Drive(slot, *player, actors.Simulated(slot), local.Playing, world->Timer.Delta);
                 const auto member = network.GetMember(slot);
                 if (member.ID && !player->Joining)
                     departures[member.Index] = { player->Feet, player->Yaw, member.ID, player->Unit };

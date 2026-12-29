@@ -200,6 +200,19 @@ namespace multiplayer::session
         /// @return True after publishing a new placement.
         bool Deploy(std::uint8_t slot, const Vector& point, float yaw) noexcept;
 
+        /// @return ID of the live network context or zero outside a campaign.
+        foundry::Identifier GetContextID() const noexcept
+        {
+            return registration.GetContext().GetID();
+        }
+
+        /// @param slot Admitted seat.
+        /// @return Direct connection serial for this admission, zero for a local or relayed seat.
+        std::uint64_t GetConnectionID(std::uint8_t slot) const noexcept
+        {
+            return slot < Capacity && peers[slot].Link ? peers[slot].Link->GetID() : 0;
+        }
+
         /// Publish the results of the server's physics and equipment simulation.
         /// @param slot Guest owned by the server.
         /// @param body Resolved character motion and view.

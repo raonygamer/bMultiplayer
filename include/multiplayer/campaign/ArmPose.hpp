@@ -42,6 +42,11 @@ namespace multiplayer::campaign
         /// @return View for resolving a discrete action.
         static ViewFrame Sight(float yaw, float pitch, const Vector& eye) noexcept;
 
+        /// Apply a server view adjustment without changing the accepted line of aim.
+        /// @param view Original sight frame, replaced only on success.
+        /// @return Whether the adjusted eye is nearby and the basis is still rigid.
+        bool Adjust(ViewFrame& view) const noexcept;
+
         /// @param from First orientation and position.
         /// @param to Second orientation and position.
         /// @param t Fraction between zero and one.

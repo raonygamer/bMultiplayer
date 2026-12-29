@@ -313,6 +313,10 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 
 Extensions can query bFoundry for the `foundry:campaign` service and subscribe to context lifecycle events. The `multiplayer:campaign` context publishes `multiplayer:admitted`, `multiplayer:members`, `multiplayer:dedicated` and `multiplayer:local_slot`. A bit in the members mask represents a playing seat. Keep at least 16 bits for this mask. Seat eight uses bit 8. Use the context’s packet listeners for your own namespaced messages. Keep extension rules, state and validation in the extension. See [bFoundry networking](https://github.com/raonygamer/bFoundry/blob/dev/docs/networking.md).
 
+### Adjust a player view
+
+The server publishes `foundry::game::PlayerViewBuilding` on the title thread before resolving a guest's actions. Include `<foundry/game/PlayerView.hpp>` and check both the context and the admitted connection. Reset per-player state on placement changes. The event supplies simulation time and sight input. Apply locally computed changes to the frame during dispatch. The server accepts a rigid frame within one metre of the original eye and preserves the direction of aim. It publishes the resulting view with the player's pose.
+
 ### Identify a packet sender
 
 A connected socket can still be waiting for version checks or a free seat. For a packet delivered by this context’s listener, compare the sender’s local `Connection::GetID()` with the latest `multiplayer:connection_N` property. On the server, N is the admitted guest’s seat (1 through 7 on a listen host, 1 through 8 on a dedicated server). A guest sees only `multiplayer:connection_0`, its link to the server. Pending connections and other guests behind the server have no entry.

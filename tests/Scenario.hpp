@@ -83,6 +83,17 @@ namespace multiplayer::tests
 
         std::map<std::uint32_t, Playback> playback; ///< Per-slot counts, observed only in scenario builds.
 
+        /// Title-side trajectory, captured after BLACK accepts a travelling bullet.
+        struct BulletSample
+        {
+            unsigned Sequence = 0;         ///< Successful launches since boot.
+            black::Vector4 Origin = {};    ///< Argument passed to the native spawn.
+            black::Vector4 Direction = {}; ///< Direction including spread.
+            float Reach = 0.f;             ///< Distance to the first contact.
+        };
+
+        std::array<BulletSample, Capacity> bullets{}; ///< Last shot from each direct partner.
+
         /// Actual sound requests observed at a dictionary or in the positional queue.
         struct Cue
         {

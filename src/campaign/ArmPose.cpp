@@ -129,6 +129,19 @@ namespace multiplayer::campaign
         return { aim.Right, aim.Up, aim.Forward, eye };
     }
 
+    bool Joint::Adjust(ViewFrame& view) const noexcept
+    {
+        const auto offset = Add(Position, view[3], -1.f);
+        // A camera can move within reach and roll. Only the accepted controls direct a shot.
+        if (Forward != view[2] || !(Dot(offset, offset) <= 1.f) || !(std::abs(Dot(Right, Right) - 1.f) < .001f) ||
+            !(std::abs(Dot(Up, Up) - 1.f) < .001f) || !(std::abs(Dot(Right, Up)) < .001f) ||
+            !(std::abs(Dot(Right, Forward)) < .001f) || !(std::abs(Dot(Up, Forward)) < .001f) ||
+            !(Dot(Cross(Right, Up), Forward) > .999f))
+            return false;
+        view = { Right, Up, Forward, Position };
+        return true;
+    }
+
     Vector Joint::Rotate(Vector local) const noexcept
     {
         return Add(Add(Add({}, Right, local[0]), Up, local[1]), Forward, local[2]);

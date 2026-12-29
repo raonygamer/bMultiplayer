@@ -51,7 +51,8 @@ namespace multiplayer::campaign
         /// @param prior Last server observation, never the guest prediction.
         /// @param body Native body at the end of the previous physics step.
         /// @param enabled World is accepting movement and weapon input.
-        void Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled);
+        /// @param delta Server simulation time in seconds.
+        void Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled, float delta);
 
         /// Server-only landing history. Never derived from a guest's prediction.
         struct Departure

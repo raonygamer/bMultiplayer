@@ -1218,8 +1218,12 @@ def loadouts(host, guest):
         time.sleep(.3)
         observed = model()
         assert observed and observed not in models, (name, models.get(observed))
-        partner = next(a for a in host.probe("actors")["actors"] if a["partner"] == 1)
+        partner = next(a for a in host.probe("actors", materials=True)["actors"] if a["partner"] == 1)
         assert partner.get("held") == name and partner.get("claimed"), (name, partner)
+        textures = partner.get("textures", [])
+        assert textures and len(textures) == partner.get("details"), (name, partner)
+        assert all(pointer and (kind & 0x70000) == 0x40000 and data and fmt
+                   for pointer, kind, data, fmt in textures), (name, textures)
 
         def grip():
             draw = next(a for a in host.probe("actors", joints=True)["actors"] if a["partner"] == 1)

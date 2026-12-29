@@ -343,6 +343,40 @@ namespace
         REQUIRE(!sample.Encode(player, pose, 65596));
     }
 
+    /// Only a bounded translation and rotation about the accepted shot direction can change the view.
+    void TestServerEye()
+    {
+        using campaign::Joint;
+        const auto base = Joint::Sight(42.f, -10.f, { 2.f, 3.f, 4.f });
+        auto eye = base;
+        Joint frame{ base[1], {}, base[2], { 2.38f, 2.95f, 4.f } };
+        for (unsigned i = 0; i < 3; ++i)
+            frame.Up[i] = -base[0][i];
+        REQUIRE(frame.Adjust(eye) && eye[0] == base[1] && eye[2] == base[2] && eye[3] == frame.Position);
+        const auto valid = eye;
+        for (unsigned i = 0; i < 3; ++i)
+        {
+            auto invalid = frame;
+            invalid.Position[i] = std::numeric_limits<float>::quiet_NaN();
+            REQUIRE(!invalid.Adjust(eye) && eye == valid);
+            invalid = frame;
+            invalid.Up[i] = std::numeric_limits<float>::infinity();
+            REQUIRE(!invalid.Adjust(eye) && eye == valid);
+        }
+        auto invalid = frame;
+        invalid.Position[0] += 1.01f;
+        REQUIRE(!invalid.Adjust(eye) && eye == valid);
+        invalid = frame;
+        std::swap(invalid.Up, invalid.Right);
+        REQUIRE(!invalid.Adjust(eye) && eye == valid);
+        invalid = frame;
+        invalid.Forward[1] += .001f;
+        REQUIRE(!invalid.Adjust(eye) && eye == valid);
+        invalid = frame;
+        invalid.Up = invalid.Right;
+        REQUIRE(!invalid.Adjust(eye) && eye == valid);
+    }
+
     /// The eye and the wrist reach a short recoil peak together, even if the next aim is already known.
     void TestRecoilPlayback()
     {
@@ -2469,6 +2503,7 @@ static int Run()
     TestPlayerTrack();
     TestArmPose();
     TestArmContinuity();
+    TestServerEye();
     TestRecoilPlayback();
     TestFootwork();
     TestGrip();

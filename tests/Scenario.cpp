@@ -237,6 +237,8 @@ namespace multiplayer::tests
                 return result;
             result["position"] = player->Feet;
             result["view"] = player->View;
+            const auto& shot = bullets[slot];
+            result["bullet"] = { { "sequence", shot.Sequence }, { "origin", shot.Origin }, { "direction", shot.Direction }, { "reach", shot.Reach } };
             if (const auto* display = black::Display::Get(); display && display->Camera.Render)
             {
                 const auto& projection = display->Camera.Render->Projection;
@@ -746,6 +748,22 @@ namespace multiplayer::tests
                     }
                     if (actor.Attachments)
                         result["actors"].back()["model"] = actor.Attachments->Weapon.GetAddress();
+                    if (actor.Attachments && request.Arguments.value("materials", false))
+                    {
+                        auto& sample = result["actors"].back();
+                        const auto model = actor.Attachments->Weapon.As<const PickupModel>();
+                        if (model && model->Meshes && model->Count && model->Count < 32)
+                        {
+                            sample["details"] = model->Count;
+                            sample["material_bytes"] = model->MaterialBytes;
+                            if (model->Materials && model->MaterialBytes == sizeof(PickupMaterial) * model->Count)
+                                for (unsigned lod = 0; lod < model->Count; ++lod)
+                                {
+                                    const auto texture = model->Materials[lod].Diffuse;
+                                    sample["textures"].push_back({ texture.GetAddress(), texture ? texture->Common : 0u, texture ? texture->Data : 0u, texture ? texture->Format : 0u });
+                                }
+                        }
+                    }
                     if (const auto weapon = actor.Carried.Weapon)
                     {
                         auto& sample = result["actors"].back();
@@ -968,6 +986,21 @@ namespace multiplayer::tests
             if (pool && grenade)
                 recordImpact(pool->GrenadePool, pool->GrenadeSides, *grenade);
             original(pool, grenade);
+        });
+        hooks.HookFunction(BulletPool::Spawn, [this](auto& original, GPointer<const Vector4> point, GPointer<BulletPool> pool, GPointer<FireMode> gun, GPointer<const Vector4> direction, float range, float speed, std::uint32_t flags)
+        {
+            const auto actor = gun && gun->Weapon ? gun->Weapon->Owner : nullptr;
+            const auto slot = actor ? PartnerSlot(actor->Object.Key) : Unassigned;
+            if (slot >= Capacity || !point || !direction || !pool)
+                return original(point, pool, gun, direction, range, speed, flags);
+            const auto free = std::ranges::find(pool->Shots, 0, &Bullet::Live);
+            BulletSample next{ bullets[slot].Sequence + 1, *point, *direction };
+            if (!original(point, pool, gun, direction, range, speed, flags))
+                return false;
+            if (free != pool->Shots.end())
+                next.Reach = free->Reach;
+            bullets[slot] = next;
+            return true;
         });
         // Observe native deaths separately from the guest's score counter.
         // A swing can reach an unrelated patrolman before the intended target.
