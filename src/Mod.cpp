@@ -14,6 +14,7 @@
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/HUD.hpp>
 #include <multiplayer/ui/Lobby.hpp>
+#include <multiplayer/ui/MissionResults.hpp>
 #include <multiplayer/ui/RadioControl.hpp>
 
 #include <foundry/Features.hpp>
@@ -22,6 +23,7 @@
 #include <foundry/Runtime.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/events/EventBus.hpp>
+#include <foundry/ui/FrontEndPageRegistry.hpp>
 #include <foundry/ui/debug/DebugMenuAccess.hpp>
 
 #include <nlohmann/json.hpp>
@@ -308,6 +310,11 @@ namespace multiplayer
             campaign::Armory Supplies = { Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
             campaign::Combat Shots = { Network, Characters, Supplies };                         ///< Native shot replay.
             campaign::WorldEvents Effects = { Network, Characters, Shots, Settings, Supplies }; ///< Host-confirmed world events.
+            /// Lifetime of the native results-page extension.
+            foundry::events::EventBus::Subscription results = foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::PageSceneMade>([this](auto& page)
+            {
+                ui::MissionResults(page, Effects.GetScores(), Network.GetRoom());
+            });
 
 #if defined(MULTIPLAYER_SCENARIOS)
             std::optional<tests::Scenario> Probe; ///< Private debugger test driver.

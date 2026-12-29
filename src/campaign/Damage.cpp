@@ -4,6 +4,7 @@
 #include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/Melee.hpp>
 #include <multiplayer/campaign/Projectiles.hpp>
+#include <multiplayer/campaign/Scorecard.hpp>
 #include <multiplayer/protocol/Control.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -77,13 +78,14 @@ namespace multiplayer::campaign
         }
     }
 
-    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients) :
+    Damage::Damage(API& service, Actors& characters, Events& channel, const Combat& replay, const Projectiles& explosives, Injuries& patients, Scorecard& ledger) :
         network(service),
         actors(characters),
         events(channel),
         shots(replay),
         projectiles(explosives),
-        injuries(patients)
+        injuries(patients),
+        scores(ledger)
     {
     }
 
@@ -117,12 +119,13 @@ namespace multiplayer::campaign
         if (body && actors.IsRemote(*body))
             return;
         const auto room = network.GetRoom();
-        if (!body || room.Mode != Role::Host || room.Members == 1 || body->Type == Character::Player || !body->Brain || body->LifeState != Character::Alive || body->Object.Key == Identity{})
+        if (!body || room.Mode != Role::Host || body->Type == Character::Player || !body->Brain || body->LifeState != Character::Alive || body->Object.Key == Identity{})
             return hit();
 
         // The blast and physics death paths can clear the script key before
         // returning. Save the identity first, then publish only actual deaths.
         const auto key = body->Object.Key;
+        const bool enemy = Actors::IsEnemy(*body);
         Vector4 direction = { 0, 0, 1, 0 };
         if (origin)
             for (unsigned i = 0; i < 3; ++i)
@@ -143,7 +146,7 @@ namespace multiplayer::campaign
         if (!reported && (body->LifeState != Character::Alive || body->Health <= 0))
         {
             auto* world = World::Get();
-            Send(side == ProjectilePool::Player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
+            Send(enemy, side == ProjectilePool::Player && world ? &world->Local : nullptr, key, 0, 0, direction, power);
         }
         kind = category;
         source = attacker;
@@ -285,8 +288,8 @@ namespace multiplayer::campaign
             if (!applying && victim && victim->Brain && victim->Type != Character::Player && victim->Object.Key != Identity{})
             {
                 const auto room = network.GetRoom();
-                if (room.Mode == Role::Host && room.Members != 1 && !IsPartner(victim->Object.Key))
-                    Send(shooter.Get(), victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
+                if (room.Mode == Role::Host && !IsPartner(victim->Object.Key))
+                    Send(Actors::IsEnemy(*victim), shooter.Get(), victim->Object.Key, noise, part, direction ? *direction : Vector4{ 0, 0, 1, 0 }, damage);
                 else if (actors.IsFollowing() && !IsPartner(victim->Object.Key))
                 {
                     victim->Health = std::max(1.f, victim->Health);
@@ -298,7 +301,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Damage::Send(Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
+    void Damage::Send(bool enemy, Character* shooter, Identity key, unsigned noise, unsigned part, const Vector4& direction, float damage)
     {
         const auto* host = network.GetSample(0);
         if (!host || !host->Ready)
@@ -319,6 +322,10 @@ namespace multiplayer::campaign
         }
         else
             event.Data[19] = std::exchange(kind, 0);
+        if (enemy && event.Data[9] < Capacity)
+            scores.Kill(event.Data[9]);
+        if (!network.GetRoom().Guests())
+            return;
         Write(event.Data, 10, key);
         event.Data[20] = Event::Hit;
         event.SetGeneration(actors.ConfirmDeath(key));

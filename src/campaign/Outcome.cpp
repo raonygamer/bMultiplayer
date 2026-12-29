@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Objectives.hpp>
 #include <multiplayer/campaign/Outcome.hpp>
+#include <multiplayer/campaign/Scorecard.hpp>
 #include <multiplayer/campaign/Stage.hpp>
 
 #include <foundry/Logger.hpp>
@@ -11,16 +12,15 @@ namespace multiplayer::campaign
 {
     using namespace black;
 
-    namespace
-    {
-        constexpr std::size_t ReportOffset = 22; ///< Unused direction words in a flow record.
-        static_assert(ReportOffset + sizeof(protocol::MissionReport) <= Event::Short);
-    }
+    using protocol::MissionResult;
+    static_assert(MissionResult::Offset + sizeof(MissionResult) <= std::tuple_size_v<decltype(Event::Data)>);
+    static_assert(3 + sizeof(MissionResult) <= protocol::MaxValue);
 
-    Outcome::Outcome(API& service, Events& channel, Life& recovery) :
+    Outcome::Outcome(API& service, Events& channel, Life& recovery, Scorecard& ledger) :
         network(service),
         events(channel),
-        life(recovery)
+        life(recovery),
+        scores(ledger)
     {
     }
 
@@ -74,18 +74,21 @@ namespace multiplayer::campaign
         const auto room = network.GetRoom();
         if (applying || room.Mode != Role::Host)
             return;
-        protocol::MissionReport report;
+        if (request == Request::Continue)
+            scores.Continue();
+        MissionResult report;
         if (request == Request::Complete)
         {
+            scores.Capture(report);
             const auto score = *MissionScore::Current;
             if (score && score->Values)
             {
                 // Objective::Advance sets the clear flag at 0x1BA56A immediately
                 // before requesting completion. Reports read it at 0x1F5C55.
-                report.Version = 1;
-                std::copy_n(score->Values->Counts.begin(), report.Counts.size(), report.Counts.begin());
-                if (!report.Valid())
-                    report = {};
+                report.Objectives.Version = 1;
+                std::copy_n(score->Values->Counts.begin(), report.Objectives.Counts.size(), report.Objectives.Counts.begin());
+                if (!report.Objectives.Valid())
+                    report.Objectives = {};
             }
         }
         // A guest in its loading screen cannot yet receive a world event.
@@ -96,7 +99,7 @@ namespace multiplayer::campaign
             {
                 std::array<std::uint8_t, 3 + sizeof(report)> state = { host->LoadLevel, host->Load, static_cast<std::uint8_t>(request) };
                 protocol::Write(state, 3, report);
-                network.Publish(protocol::FlowChannel, Bytes(state).first(report.Valid() ? state.size() : 3));
+                network.Publish(protocol::FlowChannel, Bytes(state).first(request == Request::Complete ? state.size() : 3));
             }
         }
         if (room.Members == 1 || request == Request::Quit)
@@ -105,7 +108,8 @@ namespace multiplayer::campaign
         event.Data[7] = static_cast<std::uint8_t>(request);
         if (const auto* game = Game::Get(); request == Request::Continue && game && ValidStage(game->Level, game->Stage))
             event.Data[9] = game->Stage;
-        protocol::Write(event.Data, ReportOffset, report);
+        if (request == Request::Complete)
+            protocol::Write(event.Data, MissionResult::Offset, report);
         events.Post(event);
         foundry::Logger::Info("multiplayer: mission request {}", event.Data[7]);
     }
@@ -132,10 +136,13 @@ namespace multiplayer::campaign
     void Outcome::Apply(const Event& event)
     {
         if (event.Actor() == 0 && network.GetRoom().Mode == Role::Guest)
-            Apply(static_cast<Request>(event.Data[7]), protocol::Read<protocol::MissionReport>(event.Data, ReportOffset), event.Data[9]);
+        {
+            const auto request = static_cast<Request>(event.Data[7]);
+            Apply(request, request == Request::Complete ? protocol::Read<MissionResult>(event.Data, MissionResult::Offset) : MissionResult{}, event.Data[9]);
+        }
     }
 
-    void Outcome::Apply(Request request, const protocol::MissionReport& report, std::uint8_t stage)
+    void Outcome::Apply(Request request, const MissionResult& report, std::uint8_t stage)
     {
         auto* game = Game::Get();
         if (!game || !game->IsInMission() || game->Next)
@@ -165,7 +172,8 @@ namespace multiplayer::campaign
             GameState::Fail(GPointer<GameState>::Of(&state), 0);
         else
         {
-            Objectives::Finish(report);
+            scores.Finish(report);
+            Objectives::Finish(report.Objectives);
             GameState::Complete(GPointer<GameState>::Of(&state), 0);
         }
         applying = false;
@@ -190,8 +198,9 @@ namespace multiplayer::campaign
         }
         const auto* host = network.GetSample(0);
         const auto state = host && !host->Playing ? network.GetValue(protocol::FlowChannel) : Bytes{};
-        const bool reported = state.size() == 3 + sizeof(protocol::MissionReport);
-        if ((state.size() == 3 || reported) && state[0] == local.Level && state[1] == host->Load)
+        const bool reported = state.size() == 3 + sizeof(MissionResult);
+        if ((state.size() == 3 || reported) && state[0] == local.Level && state[1] == host->Load &&
+            reported == (state[2] == MissionResult::Complete))
         {
             // The reliable request follows any objective changes on the same
             // tick. Reserve the retained copy for a missed or late load.
@@ -199,7 +208,7 @@ namespace multiplayer::campaign
             if (!fallback)
                 fallback = now + 1000;
             if (request == Request::Quit || (now >= fallback && (request == Request::Complete || request == Request::Fail)))
-                Apply(request, reported ? protocol::Read<protocol::MissionReport>(state, 3) : protocol::MissionReport{});
+                Apply(request, reported ? protocol::Read<MissionResult>(state, 3) : MissionResult{});
         }
         else
             fallback = 0;

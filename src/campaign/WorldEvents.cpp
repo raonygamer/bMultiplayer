@@ -10,10 +10,11 @@ namespace multiplayer::campaign
         events(service),
         injuries(service, supplies, characters, shots, events),
         projectiles(service, events, characters, shots),
-        damage(service, characters, events, shots, projectiles, injuries),
+        scores(service),
+        damage(service, characters, events, shots, projectiles, injuries, scores),
         travel(service, characters),
         life(service, travel, rules, characters, sight),
-        outcome(service, events, life),
+        outcome(service, events, life, scores),
         scenery(service, events),
         items(service, events, rules, supplies, injuries, characters, sight),
         objectives(service, events)
@@ -43,6 +44,7 @@ namespace multiplayer::campaign
     void WorldEvents::Update(const Player& local, std::uint64_t now, bool allowView)
     {
         injuries.Update(local);
+        scores.Update(local);
         travel.Update(local);
         life.Update(local, now, allowView);
         auto* world = local.Ready ? World::Get() : nullptr;

@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Events.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 
 namespace multiplayer::campaign
 {
@@ -16,6 +17,8 @@ namespace multiplayer::campaign
     {
         if (Type() == Operation::Projectile)
             return Data.size();
+        if (Type() == Operation::Flow && Data[7] == protocol::MissionResult::Complete)
+            return protocol::MissionResult::Offset + sizeof(protocol::MissionResult);
         return Type() == Operation::Motion ? Motion : Short;
     }
 

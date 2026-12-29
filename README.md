@@ -4,7 +4,7 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.17 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Install bFoundry 1.4.27 or later. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
 F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 
@@ -19,6 +19,8 @@ F7 requires `--cheats` at launch. Joining a room closes the workspace and disabl
 The host picks the mission. Guests follow automatically, including players who join during a mission. LAN is the default and uses unencrypted traffic on your local network. For Internet play, set **LINK ADDRESS** to a reachable IPv4 address and make the listening port reachable over TCP and UDP. No port changes are needed between machines that can already reach each other.
 
 If a join fails with a version mismatch, compare the BLACK revision, bRunner, bJIT, bKRNL, bFoundry and the list of enabled mods with the host. Admission checks the campaign protocol and each loaded mod’s identity and version before assigning a seat. Disabled packages do not participate.
+
+The mission results screen shows each player’s **K/D** beside the objectives. The host counts enemy kills and records one death each time a player goes down. Reviving a player keeps that death on the scorecard. A checkpoint retry keeps the totals. Restarting the mission clears them.
 
 ### Lobby controls
 

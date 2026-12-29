@@ -2,6 +2,7 @@
 
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/protocol/Chat.hpp>
+#include <multiplayer/protocol/Mission.hpp>
 #include <multiplayer/protocol/Voice.hpp>
 
 #include <algorithm>
@@ -181,8 +182,15 @@ namespace multiplayer::protocol
                            data[25] == 1 && IsFinite(data, 26, 13)
                        ? 78
                        : 0;
+        case Operation::Flow: {
+            if (data[12])
+                return 0;
+            constexpr auto size = 4 + MissionResult::Offset + sizeof(MissionResult);
+            if (data[11] == MissionResult::Complete)
+                return data.size() >= size ? size : 0;
+            return 46;
+        }
         case Operation::Prop:
-        case Operation::Flow:
         case Operation::Death:
             return IsFinite(data, 26, 5) ? 46 : 0;
         }
