@@ -3,6 +3,12 @@
 import time
 
 
+def mission_links(client):
+    """Return the ordered target identities in this process, including repeated activations."""
+    marker = "sent link " if client.host else "received link "
+    return [line.split(marker, 1)[1] for line in client.lines().splitlines() if marker in line]
+
+
 def available(client, compound):
     """Return damageable placements from the current active unit."""
     return [item for item in client.probe("props", limit=128, compound=compound)["props"]
@@ -188,15 +194,11 @@ def breach(party, ready):
 
     # Compare the entire ordered stream, including repeated timer and counter
     # outputs. The two door links alone do not cover the mission graph.
-    def links(client):
-        marker = "sent link " if client is host else "received link "
-        return [line.split(marker, 1)[1] for line in client.lines().splitlines() if marker in line]
-
     def same_stream():
-        return links(host) == links(guest)
+        return mission_links(host) == mission_links(guest)
 
     guest.wait(same_stream, "match the full ordered script stream", 8)
-    stream = links(host)
+    stream = mission_links(host)
     assert len(stream) > 100 and len({line.split()[2] for line in stream}) > 5
     assert sum(line.endswith(" burst") for line in stream) >= 2
     late = party.add("Late")
@@ -204,11 +206,11 @@ def breach(party, ready):
     ready(host, late)
 
     def caught_up():
-        return links(late) == [line for line in stream if not line.endswith(" burst")] + links(host)[len(stream):]
+        return mission_links(late) == [line for line in stream if not line.endswith(" burst")] + mission_links(host)[len(stream):]
 
     late.wait(caught_up, "restore scripts without any past explosions", 8)
     for target in doors:
         late.wait(lambda: math.dist(pose(host, target), pose(late, target)) < .02,
                   f"restore door {target:x} on late join", 7)
     guest.wait(same_stream, "keep the original guest in sync after arrival", 8)
-    print(f"Matched {len(links(host))} script calls in order, {len(links(late))} on late join", flush=True)
+    print(f"Matched {len(mission_links(host))} script calls in order, {len(mission_links(late))} on late join", flush=True)
