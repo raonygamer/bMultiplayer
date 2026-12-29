@@ -31,6 +31,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <thread>
@@ -2303,6 +2304,45 @@ namespace
         REQUIRE(stalled->Campaign.Receive(0, Stream::World, event) == event.size() && event[10] == 73);
     }
 
+    /// Only accepted host edits survive a restart. Guests and session overrides leave the profile alone.
+    void TestRulePreferences()
+    {
+        using campaign::RoomSettings;
+        auto host = std::make_unique<Node>(Image);
+        auto guest = std::make_unique<Node>(Image);
+        REQUIRE(host->Campaign.Start(Role::Host, Loopback, 0, "Host"));
+        const auto port = host->Campaign.GetRoom().Port;
+        REQUIRE(guest->Campaign.Start(Role::Guest, Loopback, port, "Guest"));
+        const auto path = std::filesystem::temp_directory_path() / ("bmultiplayer-rules-" + std::to_string(port) + ".json");
+        REQUIRE(!std::filesystem::exists(path));
+        ServerRules saved = { RuleMode::On, ServerRules::Health | ServerRules::Weapons, RuleMode::Off, 2, 13, 8, true, ServerRules::NoRegroup, 35 };
+        {
+            RoomSettings settings(path);
+            settings.Update(host->Campaign);
+            REQUIRE(settings.Get() == ServerRules{});
+            REQUIRE(settings.Set(host->Campaign, saved));
+            settings.Save();
+            REQUIRE(std::filesystem::is_regular_file(path));
+        }
+        {
+            RoomSettings restored(path);
+            restored.Update(host->Campaign);
+            REQUIRE(restored.Get() == saved && ServerRules::Decode(host->Campaign.GetValue(ServerRules::Channel)) == saved);
+            REQUIRE(restored.Publish(host->Campaign, ServerRules{}));
+            REQUIRE(restored.GetDefaults() == saved);
+            REQUIRE(!restored.Set(guest->Campaign, ServerRules{}));
+        }
+        {
+            RoomSettings again(path);
+            REQUIRE(again.GetDefaults() == saved);
+            saved.RegroupDelay = 750;
+            saved.RespawnHealth = 100;
+            REQUIRE(again.Set(host->Campaign, saved));
+        }
+        REQUIRE(RoomSettings(path).GetDefaults() == saved);
+        REQUIRE(std::filesystem::remove(path));
+    }
+
     /// Exercises real sockets, routed guests, replication and timeouts.
     void TestRoom()
     {
@@ -2657,6 +2697,7 @@ static int Run()
     TestCorrections(true);
     TestAdmission(false);
     TestAdmission(true);
+    TestRulePreferences();
     TestRoom();
     return 0;
 }

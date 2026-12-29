@@ -91,6 +91,8 @@ namespace multiplayer::ui
 
     bool LobbyScene::Release()
     {
+        if (page == LobbyPage::Rules)
+            lobby.Settings.Save();
         leaving = true;
         clipboard.reset();
         SetWantsText(false);
@@ -108,6 +110,8 @@ namespace multiplayer::ui
 
     void LobbyScene::Open(LobbyPage destination)
     {
+        if (page == LobbyPage::Rules)
+            lobby.Settings.Save();
         page = destination;
         selected = first = 0;
         error = notice = {};

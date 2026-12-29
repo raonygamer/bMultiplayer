@@ -72,6 +72,8 @@ When down, use **Fire** to cycle between the right shoulder, left shoulder and e
 
 Under **SERVER RULES → RESPAWN HEALTH**, the host sets the percentage of maximum HP a downed player gets back from a teammate or checkpoint. The default is 100%. The menu moves in five-point steps. Hosts and dedicated servers can set any whole percentage from 1 to 100 with `"respawn_health_percent": 35` in `session.json`. The rule leaves starting health, living players and regrouping alone.
 
+Leaving **SERVER RULES** saves the host’s choices in `mods/data/bmultiplayer/server_rules.json`. New rooms reuse them after a restart. Joining someone else’s room leaves those choices alone. Explicit values in `session.json` override the saved defaults for that launch.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json

@@ -57,6 +57,7 @@ namespace multiplayer
                 texts(foundry::GetRuntime().GetTexts().Attach(context.ID, context.Directory)),
                 validation(image),
                 configuration(context.DataDirectory / "session.json"),
+                Settings(context.DataDirectory / "server_rules.json"),
                 Network(foundry::GetRuntime().GetNetworkContexts(), context.Self, context.DataDirectory / "bans.txt"),
                 radio(context),
                 debugMenu(foundry::GetRuntime().GetEvents().Subscribe<foundry::ui::debug::DebugMenuAccess>([this](auto& access)
@@ -90,38 +91,40 @@ namespace multiplayer
                     const auto mode = options.value("role", "offline");
                     if (mode == "offline")
                         return;
-                    ServerRules rules;
+                    auto rules = Settings.GetDefaults();
                     const bool server = mode == "dedicated";
                     if (server || mode == "host")
                     {
-                        const auto toggle = [&](const char* key)
+                        const auto toggle = [&](const char* key, RuleMode fallback)
                         {
                             if (!options.contains(key))
-                                return RuleMode::Campaign;
+                                return fallback;
                             return options.at(key).get<bool>() ? RuleMode::On : RuleMode::Off;
                         };
-                        const auto multiplier = [&](const char* key, unsigned upper)
+                        const auto multiplier = [&](const char* key, unsigned upper, std::uint8_t fallback)
                         {
-                            const auto value = options.value(key, 1.) * ServerRules::Unit;
+                            const auto value = options.value(key, static_cast<double>(ServerRules::Scale(fallback))) * ServerRules::Unit;
                             if (!(value >= 1 && value <= upper && std::floor(value) == value))
                                 throw std::invalid_argument(key);
                             return static_cast<std::uint8_t>(value);
                         };
-                        const auto delay = options.value("regroup_delay_ms", nlohmann::json(ServerRules::DefaultRegroup));
+                        const bool enabled = rules.RegroupDelay != ServerRules::NoRegroup;
+                        const auto delay = options.value("regroup_delay_ms", nlohmann::json(enabled ? rules.RegroupDelay : ServerRules::DefaultRegroup));
                         if (!delay.is_number_unsigned() || delay > ServerRules::MaximumRegroup)
                             throw std::invalid_argument("regroup_delay_ms");
-                        rules.RegroupDelay = options.value("regroup", true) ? delay.get<std::uint16_t>() : ServerRules::NoRegroup;
-                        const auto percent = options.value("respawn_health_percent", nlohmann::json(ServerRules::FullHealth));
+                        rules.RegroupDelay = options.value("regroup", enabled || options.contains("regroup_delay_ms")) ? delay.get<std::uint16_t>() : ServerRules::NoRegroup;
+                        const auto percent = options.value("respawn_health_percent", nlohmann::json(rules.RespawnHealth));
                         if (!percent.is_number_unsigned() || percent == 0 || percent > ServerRules::FullHealth)
                             throw std::invalid_argument("respawn_health_percent");
                         rules.RespawnHealth = percent.get<std::uint8_t>();
-                        rules.FriendlyFire = options.value("friendly_fire", false);
-                        rules.EnemyDamage = multiplier("enemy_damage", ServerRules::Maximum);
-                        rules.EnemyHealth = multiplier("enemy_health", ServerRules::Maximum);
-                        rules.EnemyCount = multiplier("enemy_count", ServerRules::PopulationLimit);
-                        rules.Infinite = toggle("infinite_ammo");
-                        rules.M16A2 = toggle("m16a2");
-                        rules.Exclusive = options.value("exclusive_pickups", true) ? ServerRules::All : 0;
+                        rules.FriendlyFire = options.value("friendly_fire", rules.FriendlyFire);
+                        rules.EnemyDamage = multiplier("enemy_damage", ServerRules::Maximum, rules.EnemyDamage);
+                        rules.EnemyHealth = multiplier("enemy_health", ServerRules::Maximum, rules.EnemyHealth);
+                        rules.EnemyCount = multiplier("enemy_count", ServerRules::PopulationLimit, rules.EnemyCount);
+                        rules.Infinite = toggle("infinite_ammo", rules.Infinite);
+                        rules.M16A2 = toggle("m16a2", rules.M16A2);
+                        if (options.contains("exclusive_pickups"))
+                            rules.Exclusive = options.at("exclusive_pickups").get<bool>() ? ServerRules::All : 0;
                     }
                     auto address = options.value("address", "127.0.0.1");
                     const auto port = options.value("port", nlohmann::json(DefaultPort));
@@ -158,7 +161,7 @@ namespace multiplayer
                         return;
                     }
                     if (server || mode == "host")
-                        Settings.Set(Network, rules);
+                        Settings.Publish(Network, rules);
                     lobby.Name = ui::Caption(options.value("name", "Player"));
                     if (mode == "guest")
                         lobby.Address = address;
