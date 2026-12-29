@@ -710,6 +710,13 @@ namespace multiplayer::tests
                 if (const auto* ai = AIManager::Get())
                 {
                     result["behaviours"] = ai->Count;
+                    if (ai->Count <= 64 && ai->Used && ai->Behaviours)
+                    {
+                        unsigned spare = 0;
+                        for (unsigned i = 0; i < ai->Count; ++i)
+                            spare += !ai->Used[i] && ai->Behaviours[i];
+                        result["spare"] = spare;
+                    }
                     unsigned free = 0;
                     for (auto it = ai->Free; it; it = it->NextFree)
                     {

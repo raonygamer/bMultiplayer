@@ -64,7 +64,7 @@ def activity_input(client):
         with open(env["SDL_AUDIO_DISK_INPUT_FILE"], "wb") as f:
             high = array("f", (.32 * math.sin(math.tau * TONES["Two"] * i / RATE) for i in range(RATE)))
             low = array("f", (.07 * math.sin(math.tau * 2261 * i / RATE) for i in range(RATE)))
-            for _ in range(36):
+            for _ in range(60):
                 high.tofile(f)
                 low.tofile(f)
     return env
@@ -114,6 +114,30 @@ def settings_path(client):
     category = next(entry["index"] for entry in client.call("settings") if entry["id"] == "sound")
     rows = client.call("settings", path=[category])["rows"]
     return [category, next(row["row"] for row in rows if row["label"] == "SQUAD RADIO")]
+
+
+def menu_activity(host, guest, where):
+    """Read the far end's mix while changing modes with the room already open."""
+    page = settings_path(guest)
+    path = host.root / "radio.f32"
+
+    def mode(direction, name):
+        assert guest.call("option", path=page, changes=[{"row": 0, "direction": direction}])["ok"]
+        assert guest.call("settings", path=page)["rows"][0]["value"] == name
+        time.sleep(.5)
+
+    def audible(expected):
+        start = path.stat().st_size
+        time.sleep(2.45 if expected else 1.25)
+        count = sum(value > .065 for value in measure(path, start, TONES["Two"]))
+        assert (count >= 22 if expected else count == 0), (where, count, expected)
+
+    audible(True)
+    mode(1, "LISTEN ONLY")
+    audible(False)
+    mode(-1, "VOICE ACTIVATION")
+    audible(True)
+    print(f"Activation, listen only and activation again verified in {where}", flush=True)
 
 
 def activity(host, guest):
@@ -228,18 +252,21 @@ def radio(party, ready, scenario):
         assert not (server.root / "radio.f32").exists()
     else:
         first = party.add("One", host=True)
-        if scenario == "radio":
+        if scenario in ("radio", "radio-activation"):
             first.boot()
         else:
             first.enter(3)
         server = first
     second = party.add("Two")
-    if scenario == "radio":
+    if scenario in ("radio", "radio-activation"):
         second.boot()
         first.wait(lambda: first.probe("lobby")["members"] == 3, "connect before entering a mission", 15)
         time.sleep(.7)
-        menu_voice(first, second, "lobby")
-        menu_voice(second, first, "lobby")
+        if scenario == "radio-activation":
+            menu_activity(first, second, "lobby")
+        else:
+            menu_voice(first, second, "lobby")
+            menu_voice(second, first, "lobby")
         first.enter(3)
     second.join()
     ready(first, second)
@@ -255,6 +282,10 @@ def radio(party, ready, scenario):
         return
     if scenario == "radio-activation":
         activity(first, second)
+        first.key("Escape")
+        second.wait(lambda: second.probe()["paused"], "receive the host pause", 8)
+        second.key("Escape")
+        menu_activity(first, second, "guest pause menu")
         return
     transmit(second, first)
     transmit(first, second)

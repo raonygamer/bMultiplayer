@@ -216,6 +216,22 @@ namespace
         options.Gain = 2.f;
         sample.fill(.006f);
         RUNNER_CHECK(gate.Process(sample, options).size() == 1);
+
+        // The new threshold must take effect even if continuous room
+        // noise is above the release level of the previous transmission.
+        options.Threshold = .018f;
+        RUNNER_CHECK(gate.Process(sample, options).empty() && !gate.IsOpen());
+        options.Input = Mode::PushToTalk;
+        RUNNER_CHECK(gate.Process(sample, options).size() == 1);
+        options.Input = Mode::VoiceActivity;
+        RUNNER_CHECK(gate.Process(sample, options).empty());
+        sample.fill(.011f);
+        RUNNER_CHECK(gate.Process(sample, options).size() == 2);
+        options.Gain = 1.f;
+        RUNNER_CHECK(gate.Process(sample, options).empty());
+        options.Volume = 0.f;
+        sample.fill(.025f);
+        RUNNER_CHECK(gate.Process(sample, options).size() == 2);
     }
 
     /// One continuous transmission crosses the boundary twice, including room and elevation changes.

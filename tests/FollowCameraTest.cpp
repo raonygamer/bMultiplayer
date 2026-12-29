@@ -66,6 +66,25 @@ namespace
         RUNNER_CHECK(other.Position == full.Position);
     }
 
+    /// Keep the watched soldier visible between a wall and their raised weapon.
+    void Wall()
+    {
+        FollowCamera follow;
+        const Joint eye;
+        for (float sign : { -1.f, 1.f })
+        {
+            const auto view = follow.Advance(eye, 16.f, true, [](const Vector&, const Vector& point)
+            {
+                return point[2] < -.5f ? -.5f / point[2] : 1.f;
+            });
+            RUNNER_CHECK(follow.ShowsBody());
+            RUNNER_CHECK(view.Position[2] >= -.5f && view.Position[2] <= 0.f);
+            RUNNER_CHECK(view.Position[0] * sign > .55f && view.Forward[0] * sign < -.4f);
+            RUNNER_CHECK(std::abs(view.Inverse(view.Forward)[2] - 1.f) < .00001f);
+            follow.Cycle();
+        }
+    }
+
     /// Missing or invalid collision data cannot authorize a displaced camera.
     void Blocked()
     {
@@ -84,5 +103,6 @@ namespace
 
     const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);   ///< Shoulder and eye views.
     const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);     ///< Obstruction and recovery.
+    const Suite Cover(BRUNNER_TEST_NAME, "wall", Wall);          ///< A shoulder still fits.
     const Suite Failures(BRUNNER_TEST_NAME, "invalid", Blocked); ///< Failed probe.
 }

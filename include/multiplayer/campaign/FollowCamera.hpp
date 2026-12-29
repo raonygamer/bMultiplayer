@@ -55,37 +55,63 @@ namespace multiplayer::campaign
             const float shoulder = mode == Mode::Left ? .64f : -.64f;
             lateral = cut ? shoulder : std::lerp(lateral, shoulder, 1.f - std::exp(-.022f * elapsed));
             constexpr float Arm = 1.88f;
-            const auto offset = eye.Rotate({ lateral, .13f, -Arm });
-            auto end = eye.Position;
-            for (unsigned i = 0; i < 3; ++i)
-                end[i] += offset[i];
-            const auto trace = [&](const Vector& point)
+            // Test the whole near plane. A centre ray alone can slip
+            // through a doorway with a corner still inside the wall.
+            const auto sweep = [&](const Joint& frame, float margin)
             {
-                const float hit = distance(eye.Position, point);
-                if (!(hit > 0.f) || !std::isfinite(hit))
-                    return 0.f;
-                return hit >= 1.f ? 1.f : std::max(0.f, hit - .13f / Arm);
+                float limit = 1.f;
+                const auto trace = [&](float x, float y)
+                {
+                    if (limit <= 0.f)
+                        return;
+                    auto point = frame.Position;
+                    for (unsigned i = 0; i < 3; ++i)
+                        point[i] += x * frame.Right[i] + y * frame.Up[i];
+                    const float hit = distance(eye.Position, point);
+                    if (!(hit > 0.f) || !std::isfinite(hit))
+                        limit = 0.f;
+                    else if (hit < 1.f)
+                        limit = std::min(limit, std::max(0.f, hit - margin));
+                };
+                trace(0, 0);
+                for (float x : { -.18f, .18f })
+                    for (float y : { -.12f, .12f })
+                        trace(x, y);
+                return limit;
             };
-            // The centre alone can clear the edge of a door while a corner
-            // of the near plane sees through it. Cover both diagonals.
-            float limit = trace(end);
-            for (float x : { -.18f, .18f })
-                for (float y : { -.12f, .12f })
-                    if (limit > 0.f)
-                    {
-                        auto corner = end;
-                        for (unsigned i = 0; i < 3; ++i)
-                            corner[i] += x * eye.Right[i] + y * eye.Up[i];
-                        limit = std::min(limit, trace(corner));
-                    }
-            // Obstructions shorten the arm immediately. On clearing one,
-            // allow the camera to extend slowly and avoid toggling the model
-            // every frame against a column.
-            reach = cut ? limit : std::min(limit, std::lerp(reach, limit, 1.f - std::exp(-.009f * elapsed)));
-            outside = reach > (outside && !cut ? .49f : .56f);
             auto view = eye;
+            const auto offset = eye.Rotate({ lateral, .13f, -Arm });
             for (unsigned i = 0; i < 3; ++i)
-                view.Position[i] += reach * offset[i];
+                view.Position[i] += offset[i];
+            const float limit = sweep(view, .13f / Arm);
+            reach = cut ? limit : std::min(limit, std::lerp(reach, limit, 1.f - std::exp(-.009f * elapsed)));
+            for (unsigned i = 0; i < 3; ++i)
+                view.Position[i] = eye.Position[i] + reach * offset[i];
+
+            // Back against cover, slide along the shoulder instead of
+            // retracting into the skull. Turn towards the weapon so the
+            // watched player stays in frame as they raise their sights.
+            const float depth = reach * Arm;
+            const float slide = std::clamp((1.25f - depth) / .8f, 0.f, 1.f);
+            float side = lateral * reach;
+            if (slide > 0.f && (limit < 1.f || outside))
+            {
+                const float x = std::lerp(side, lateral * .95f, slide);
+                // Leave room for the near plane to turn away from the wall.
+                const float back = std::max(0.f, depth - .42f * slide);
+                const float z = back + .38f;
+                const float length = std::sqrt(z * z + x * x * slide * slide);
+                const float sine = -x * slide / length;
+                const float cosine = z / length;
+                const auto candidate = eye.Transform({ { cosine, 0, -sine }, { 0, 1, 0 }, { sine, 0, cosine }, { x, .13f, -back } });
+                if (sweep(candidate, .15f) == 1.f)
+                {
+                    view = candidate;
+                    side = x;
+                }
+            }
+            const float clearance = outside && !cut ? .48f : .55f;
+            outside = side * side + depth * depth > clearance * clearance;
             return view;
         }
 

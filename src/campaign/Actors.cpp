@@ -165,6 +165,10 @@ namespace multiplayer::campaign
 
     bool Actors::YieldPartner(CharacterPool& pool, const Character* incoming)
     {
+        // Only the fallback pool shares controllers. An extended partner
+        // cannot free a mission controller and must survive a pending spawn.
+        if (reserve.Extended(pool))
+            return false;
         const auto* world = World::Get();
         if (!world || world->Transition || world->LoadState != black::UnitSlot::Ready)
             return false;

@@ -63,6 +63,7 @@ def spectator(host, guest, ally):
     guest.wait(lambda: following(0, 0), "watch from the right shoulder", 10)
     assert guest.probe()["can_switch"]
     visible = set()
+    aimed = False
     for turn in range(8):
         host.look(math.remainder(heading + math.pi * .5 * turn, math.tau))
         time.sleep(.5)
@@ -77,7 +78,15 @@ def spectator(host, guest, ally):
                    ((6, 16), (8, 9), (9, 10), (17, 18), (22, 23))]
         assert min(lengths) > .07 and subject["posed"], (turn, lengths, subject["posed"])
         visible.add(subject["draw"])
-    assert len(visible) >= 3, visible
+        if not aimed:
+            with guest.holding("Mouse3"), host.holding("Mouse3"):
+                host.wait(lambda: host.probe("weapon_pose")["aiming"], "raise watched sights", 4)
+                time.sleep(.45)
+                assert following(0, 0) and guest.probe()["body_visible"]
+                copy = next(a for a in guest.probe("actors")["actors"] if a["partner"] == 0)
+                assert copy["draw"] != subject["draw"], "shoulder view lost the aimed actor"
+                aimed = True
+    assert aimed and len(visible) >= 3, visible
 
     with guest.holding("Mouse1"):
         time.sleep(.6)

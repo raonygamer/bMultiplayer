@@ -107,7 +107,9 @@ namespace multiplayer::campaign
         const bool changed = selected != target || member != id;
         const bool cut = changed || jump > 9.f || now - last > 250;
         auto placed = eye;
-        if (pose && black::Character::Submit)
+        // A render pose can arrive one tick after the player's view.
+        // Preserve the chosen shoulder while the remote rig catches up.
+        if (black::Character::Submit)
             placed = camera.Advance(eye, static_cast<float>(now - last), cut, [&](const Vector& from, const Vector& to)
             {
                 black::WorldHit obstacle{};

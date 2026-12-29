@@ -214,3 +214,49 @@ def breach(party, ready):
                   f"restore door {target:x} on late join", 7)
     guest.wait(same_stream, "keep the original guest in sync after arrival", 8)
     print(f"Matched {len(mission_links(host))} script calls in order, {len(mission_links(late))} on late join", flush=True)
+    second_street(host, guest, late, areas)
+
+
+def second_street(host, guest, late, areas):
+    """An unacknowledged order in the plaza used to consume every AI target on guests."""
+    import math
+    from travel import centre
+
+    assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
+    players = (host, guest, late)
+    seats = {c: c.probe("lobby")["slot"] for c in players}
+
+    def roster(client):
+        pool = client.probe("actors")
+        bodies = {a["partner"] for a in pool["actors"] if a["partner"] != 15 and not a["state"]}
+        mission = {a["key"] for a in pool["actors"] if a["partner"] == 15 and not a["state"]}
+        if pool["count"] + pool["spare"] != pool["behaviours"] or bodies != set(seats.values()) - {seats[client]}:
+            return None
+        return mission
+
+    # Keep the original guest in front, with the late joiner behind it.
+    # Compare script identities rather than assuming local pool order.
+    for key in (0x38DE08, 0x38D86A, 0x39B284, 0x39CBDA, 0x39B87A):
+        x, y, z = centre(areas[0x72AE2D2C50000000 | key])
+        guest.move([x, y, z])
+        time.sleep(.6)
+        host.move([x + 2.1, y, z + .65])
+        late.move([x - 2, y, z - .8])
+        time.sleep(.85)
+        guest.wait(lambda: bool(live := roster(host)) and live == roster(guest) == roster(late),
+                   f"balance behaviour slots and match live soldiers after {key:x}", 8)
+
+    # Moving nameplates alone are insufficient. Verify fresh skinned draws.
+    for watcher, watched in ((guest, host), (late, guest)):
+        target = watched.probe()["position"][:3]
+        eye = watcher.call("mission")["camera"]["position"]
+        dx, dy, dz = (target[i] - eye[i] for i in range(3))
+        watcher.look(math.atan2(dx, dz), math.atan2(dy + 1.08, math.hypot(dx, dz)))
+
+        def drawn():
+            return next((a["draw"] for a in watcher.probe("actors")["actors"]
+                         if a["partner"] == seats[watched] and a.get("posed")), 0)
+
+        previous = drawn()
+        watcher.wait(lambda: drawn() > previous, f"draw {watched.name} from {watcher.name} on final approach", 5)
+    print("Both guests retained both teammates and matched mission soldiers through the final approach", flush=True)
