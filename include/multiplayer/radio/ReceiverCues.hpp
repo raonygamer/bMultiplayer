@@ -3,27 +3,24 @@
 #include <multiplayer/protocol/Voice.hpp>
 
 #include <span>
+#include <vector>
 
 namespace multiplayer::radio
 {
     /// Shared mono receiver sounds, prepared once on the local voice worker.
-    class MULTIPLAYER_API ReceiverCues
+    struct MULTIPLAYER_API ReceiverCues
     {
-    public:
+        std::array<std::vector<float>, 2> Starts; ///< Alternate key-down sounds.
+        std::array<std::vector<float>, 2> Ends;   ///< Alternate release sounds.
+
         /// Prepare the static on either side of the Treneska calls. No dialogue is played.
         /// @param bank English speech bank on the mounted disc, or empty if unavailable.
-        /// @return Whether all four sections matched. Missing sections use local noise.
-        bool Prepare(std::span<const std::byte> bank) noexcept;
+        /// @return Only verified sections. A missing bank gives silent key changes.
+        static ReceiverCues Read(std::span<const std::byte> bank);
 
         /// @param burst Transmission number, offset by seat.
         /// @param closing True for the sound after the last word.
-        /// @return One complete receiver cue in the voice mixer's sample format.
+        /// @return A verified cue, or an empty span when neither take is available.
         std::span<const float> Get(unsigned burst, bool closing) const noexcept;
-
-    private:
-        static constexpr auto Opening = 9 * protocol::Voice::Samples;  ///< 180 ms, ducked by incoming speech.
-        static constexpr auto Closing = 18 * protocol::Voice::Samples; ///< 360 ms, interruptible on the next word.
-        std::array<std::array<float, Opening>, 2> starts{};            ///< Alternate key-down sounds.
-        std::array<std::array<float, Closing>, 2> ends{};              ///< Alternate release sounds.
     };
 }

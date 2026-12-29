@@ -10,7 +10,6 @@
 #include <chrono>
 #include <cmath>
 #include <utility>
-#include <vector>
 
 namespace multiplayer::radio
 {
@@ -57,12 +56,11 @@ namespace multiplayer::radio
         {
             const auto* disc = foundry::GetRunner().Disc;
             constexpr auto Path = "levels/level_01/spch_en.bks";
-            if (!cues.Prepare(disc && disc->Contains(Path) ? disc->ReadFile(Path) : std::vector<std::byte>{}))
-                foundry::Logger::Warn("multiplayer: using fallback radio static for missing or modified speech");
+            if (disc && disc->Contains(Path))
+                cues = ReceiverCues::Read(disc->ReadFile(Path));
         }
         catch (const std::exception& error)
         {
-            cues.Prepare({});
             foundry::Logger::Warn("multiplayer: reading radio static: {}", error.what());
         }
         while (!stop.stop_requested())

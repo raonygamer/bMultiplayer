@@ -275,7 +275,6 @@ namespace
         options.Colour = false;
         Acoustics speaker;
         ReceiverCues cues;
-        cues.Prepare({});
         OutputBlock result;
         auto render = [&]
         {
@@ -307,19 +306,11 @@ namespace
     /// Measure the receiver alone without the speech or music masking a one-sample click.
     void Squelch()
     {
-        ReceiverCues cues;
-        RUNNER_CHECK(!cues.Prepare({}));
+        auto cues = ReceiverCues::Read({});
+        RUNNER_CHECK(cues.Get(0, true).empty() && cues.Get(1, false).empty());
         // A bank with valid offsets and unrelated content must never play arbitrary dialogue.
-        const auto expected = cues.Get(0, true)[600];
-        RUNNER_CHECK(!cues.Prepare(std::vector<std::byte>(3506176, std::byte{ 0x12 })));
-        RUNNER_CHECK(cues.Get(0, true)[600] == expected);
-        for (bool closing : { false, true })
-        {
-            const auto first = cues.Get(0, closing);
-            RUNNER_CHECK(first.size() == (closing ? 18 : 9) * protocol::Voice::Samples);
-            RUNNER_CHECK(first.front() == 0.f && first.back() == 0.f);
-            RUNNER_CHECK(!std::ranges::equal(first, cues.Get(1, closing)));
-        }
+        cues = ReceiverCues::Read(std::vector<std::byte>(3506176, std::byte{ 0x12 }));
+        RUNNER_CHECK(cues.Get(1, true).empty() && cues.Get(0, false).empty());
         Acoustics speaker;
         SoundField field;
         Preferences options;
@@ -339,6 +330,18 @@ namespace
             return std::sqrt(energy / block.Left.size());
         };
         RUNNER_CHECK(render(Signal::Quiet) == 0.f);
+        RUNNER_CHECK(!render(Signal::Voice) && !render(Signal::Release) && !speaker.HasTail());
+        Block speech;
+        speech.fill(.15f);
+        OutputBlock voice;
+        speaker.Add(speech, Signal::Voice, options, cues, voice);
+        RUNNER_CHECK(voice.Left[3] > .05f && voice.Left[3] != speech[3]);
+        speaker.Reset();
+        // One available recording of either edge is enough. Both seats can use it.
+        cues.Starts[1].resize(9 * Voice::Samples, .03f);
+        cues.Ends[0].resize(18 * Voice::Samples, .04f);
+        RUNNER_CHECK(cues.Get(0, false).data() == cues.Starts[1].data());
+        RUNNER_CHECK(cues.Get(1, true).data() == cues.Ends[0].data());
         for (unsigned i = 0; i < 9; ++i)
             RUNNER_CHECK(render(i == 1 ? Signal::Repaired : Signal::Voice) > .01f);
         RUNNER_CHECK(render(Signal::Voice) == 0.f);

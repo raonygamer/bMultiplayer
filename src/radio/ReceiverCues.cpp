@@ -16,8 +16,8 @@ namespace multiplayer::radio
         };
 
         /// Treneska speech entries 21 and 5 before speech, 8 and 2 after it.
-        constexpr Section Starts[] = { { 166, 0, 0x8854081cf7185738ULL }, { 24, 350, 0x8def8d3d0aa4e2f3ULL } };
-        constexpr Section Ends[] = { { 50, 136, 0x917296e04747b8d9ULL }, { 11, 270, 0x3601cbfb4eb0e0b9ULL } };
+        constexpr Section KeyDown[] = { { 166, 0, 0x8854081cf7185738ULL }, { 24, 350, 0x8def8d3d0aa4e2f3ULL } };
+        constexpr Section KeyUp[] = { { 50, 136, 0x917296e04747b8d9ULL }, { 11, 270, 0x3601cbfb4eb0e0b9ULL } };
 
         /// @param source One complete 32 kHz mono XAS frame.
         /// @param pcm Two predictors followed by thirty reconstructed samples.
@@ -41,85 +41,64 @@ namespace multiplayer::radio
 
         /// @param bank Mounted speech bank.
         /// @param section Known nonverbal portion of a transmission.
-        /// @param output Whole milliseconds at the voice sample rate.
-        /// @return False for truncated, localized or replaced material. Never guess speech boundaries.
-        bool Read(std::span<const std::byte> bank, Section section, std::span<float> output) noexcept
+        /// @param frames Duration in milliseconds.
+        /// @return Decoded receiver sound or silence for truncated, localized or replaced material.
+        std::vector<float> ReadCue(std::span<const std::byte> bank, Section section, unsigned frames)
         {
             static_assert(protocol::Voice::Rate == 48000);
             const auto offset = section.Page * 16384u + section.Millisecond * 19u;
-            const auto frames = output.size() / 48;
             if (offset > bank.size() || frames * 19 > bank.size() - offset)
-                return false;
+                return {};
             const auto window = bank.subspan(offset, frames * 19);
             std::uint64_t hash = 14695981039346656037ULL;
             for (const auto value : window)
                 hash = (hash ^ std::to_integer<std::uint8_t>(value)) * 1099511628211ULL;
             if (hash != section.Signature)
-                return false;
+                return {};
 
             // Interpolate across frame boundaries as well as inside each frame.
             const auto* data = reinterpret_cast<const std::uint8_t*>(window.data());
+            std::vector<float> samples(frames * 48);
+            auto output = std::span(samples);
             float previous = 0.f;
             for (std::size_t i = 0; i < frames; ++i)
             {
-                float samples[32];
-                Decode(data + i * 19, samples);
+                float pcm[32];
+                Decode(data + i * 19, pcm);
                 for (unsigned j = 0; j < 32; j += 2)
                 {
-                    output[0] = std::lerp(previous, samples[j], 1.f / 3);
-                    output[1] = samples[j];
-                    output[2] = std::lerp(samples[j], samples[j + 1], 2.f / 3);
-                    previous = samples[j + 1];
+                    output[0] = std::lerp(previous, pcm[j], 1.f / 3);
+                    output[1] = pcm[j];
+                    output[2] = std::lerp(pcm[j], pcm[j + 1], 2.f / 3);
+                    previous = pcm[j + 1];
                     output = output.subspan(3);
                 }
             }
-            return true;
-        }
-
-        /// @param bank Original game data, discarded as soon as preparation finishes.
-        /// @param section Static to read, also seeds the fallback for other disc revisions.
-        /// @param output Decoded receiver sound with short click-free edges.
-        /// @return Whether the disc supplied this cue.
-        bool PrepareCue(std::span<const std::byte> bank, Section section, std::span<float> output) noexcept
-        {
-            const bool loaded = Read(bank, section, output);
-            if (!loaded)
+            // Keep the crackle, taper only the edges that were cut from longer recordings.
+            for (std::size_t i = 0; i < samples.size(); ++i)
             {
-                auto noise = static_cast<std::uint32_t>(section.Signature);
-                float low = 0, high = 0;
-                for (auto& sample : output)
-                {
-                    noise = noise * 1664525u + 1013904223u;
-                    const float white = static_cast<float>(noise >> 8) / 8388608.f - 1.f;
-                    low += .13f * (white - low);
-                    high += .34f * (white - low - high);
-                    sample = high * 1.8f;
-                }
+                const float fade = std::min({ 1.f, i / 96.f, (samples.size() - 1 - i) / 240.f });
+                samples[i] *= .14f * fade;
             }
-            for (std::size_t i = 0; i < output.size(); ++i)
-            {
-                const float fade = std::min({ 1.f, i / 96.f, (output.size() - 1 - i) / 240.f });
-                output[i] *= .14f * fade;
-            }
-            return loaded;
+            return samples;
         }
     }
 
-    bool ReceiverCues::Prepare(std::span<const std::byte> bank) noexcept
+    ReceiverCues ReceiverCues::Read(std::span<const std::byte> bank)
     {
-        bool matched = true;
-        for (unsigned i = 0; i < starts.size(); ++i)
+        ReceiverCues cues;
+        for (unsigned i = 0; i < cues.Starts.size(); ++i)
         {
-            matched &= PrepareCue(bank, Starts[i], starts[i]);
-            matched &= PrepareCue(bank, Ends[i], ends[i]);
+            cues.Starts[i] = ReadCue(bank, KeyDown[i], 180);
+            cues.Ends[i] = ReadCue(bank, KeyUp[i], 360);
         }
-        return matched;
+        return cues;
     }
 
     std::span<const float> ReceiverCues::Get(unsigned burst, bool closing) const noexcept
     {
-        if (closing)
-            return ends[burst % ends.size()];
-        return starts[burst % starts.size()];
+        const auto& takes = closing ? Ends : Starts;
+        const auto first = burst % takes.size();
+        return takes[first].empty() ? takes[1 - first] : takes[first];
     }
 }

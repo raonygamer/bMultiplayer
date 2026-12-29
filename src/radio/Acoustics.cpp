@@ -82,6 +82,8 @@ namespace multiplayer::radio
         }
         else if (closing == keyed)
             remaining = cue.size();
+        else if (remaining > cue.size())
+            remaining = 0;
         for (std::size_t i = 0; i < samples.size(); ++i)
         {
             const float t = static_cast<float>(i + 1) / static_cast<float>(samples.size());

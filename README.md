@@ -52,7 +52,7 @@ A speaking teammate has three short bars beside their callsign. **RADIO** marks 
 
 Within 50 m in the same unit you hear each teammate from their position. Beyond that, their voice fades to a centered radio signal. Walk back within 45 m to return to directional speech. Both routes feed the listener’s current room effect. When BLACK leaves that effect muted, short collision probes around the listener select a voice-only response for open ground, partial cover, small rooms or large interiors. Adjust the range, microphone gain, threshold, playback volume, reverb and radio filter locally. Set the range to zero for radio only.
 
-**RADIO FILTER** uses the static before and after Treneska transmissions from your own disc. The opening ducks under the first word and a fresh transmission cuts off the closing burst. Replaced or missing recordings use generated static. Nearby voices stay clear.
+**RADIO FILTER** uses the static before and after Treneska transmissions from your own disc. The opening ducks under the first word and a fresh transmission cuts off the closing burst. If neither recording matches, the filter passes speech without adding static. Nearby voices stay clear.
 
 Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.
 
