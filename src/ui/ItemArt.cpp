@@ -53,11 +53,13 @@ namespace multiplayer::ui
             const auto manager = black::PickupManager::Current ? *black::PickupManager::Current : nullptr;
             if (!manager || !manager->Catalog || !manager->Models)
                 return nullptr;
-            const auto variant = item.Variant(*manager);
-            if (variant < 0)
-                return nullptr;
             constexpr std::array<unsigned, 5> Table = { 2, 1, 0, 3, 4 };
             const auto table = Table[static_cast<unsigned>(item.Kind)];
+            // All attachment entries use the same case. A starting suppressor
+            // can lack a droppable variant, but still uses the shared artwork.
+            const auto variant = item.Kind == ItemKind::Suppressor ? 0 : item.Variant(*manager);
+            if (variant < 0 || variant >= manager->Catalog->Counts[table])
+                return nullptr;
             unsigned index = static_cast<unsigned>(variant);
             for (unsigned i = 0; i < table; ++i)
                 index += manager->Catalog->Counts[i];
