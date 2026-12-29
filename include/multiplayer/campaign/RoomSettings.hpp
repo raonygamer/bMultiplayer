@@ -24,6 +24,12 @@ namespace multiplayer::campaign
             return active;
         }
 
+        /// @return Percent of the difficulty's health pool to restore on the next revival.
+        std::uint8_t RespawnPercent() const noexcept
+        {
+            return active ? active->RespawnHealth : ServerRules::FullHealth;
+        }
+
         /// @return The override for the current party, if any.
         std::optional<bool> Unlimited() const noexcept
         {

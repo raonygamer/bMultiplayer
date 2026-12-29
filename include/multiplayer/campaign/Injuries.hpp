@@ -13,6 +13,7 @@ namespace multiplayer::campaign
 {
     class Actors;
     class Combat;
+    class RoomSettings;
 
     /// Authoritative damage and treatment for players represented by squad actors.
     class MULTIPLAYER_API Injuries
@@ -23,7 +24,8 @@ namespace multiplayer::campaign
         /// @param characters Native party actors.
         /// @param shots Current projectile replay source.
         /// @param channel Reliable private damage reactions.
-        Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots, Events& channel) noexcept;
+        /// @param rules Host policy for recovery after a fall.
+        Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots, Events& channel, const RoomSettings& rules) noexcept;
         /// Release the aligned reaction buffer in title memory.
         ~Injuries();
 
@@ -86,6 +88,7 @@ namespace multiplayer::campaign
         Actors& actors;                                   ///< Player representations in the simulation.
         const Combat& combat;                             ///< Replay attribution.
         Events& events;                                   ///< Private reactions sent only to the victim.
+        const RoomSettings& settings;                     ///< Current server recovery rules.
         HitCall* call = nullptr;                          ///< Borrowed for the duration of a nested title call.
         foundry::GPointer<void> reaction;                 ///< Aligned scratch vectors shared by successive local reactions.
         Treatment treatment;                              ///< Runs the same player kit code used by the host.

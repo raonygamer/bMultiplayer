@@ -111,6 +111,10 @@ namespace multiplayer
                         if (!delay.is_number_unsigned() || delay > ServerRules::MaximumRegroup)
                             throw std::invalid_argument("regroup_delay_ms");
                         rules.RegroupDelay = options.value("regroup", true) ? delay.get<std::uint16_t>() : ServerRules::NoRegroup;
+                        const auto percent = options.value("respawn_health_percent", nlohmann::json(ServerRules::FullHealth));
+                        if (!percent.is_number_unsigned() || percent == 0 || percent > ServerRules::FullHealth)
+                            throw std::invalid_argument("respawn_health_percent");
+                        rules.RespawnHealth = percent.get<std::uint8_t>();
                         rules.FriendlyFire = options.value("friendly_fire", false);
                         rules.EnemyDamage = multiplier("enemy_damage", ServerRules::Maximum);
                         rules.EnemyHealth = multiplier("enemy_health", ServerRules::Maximum);

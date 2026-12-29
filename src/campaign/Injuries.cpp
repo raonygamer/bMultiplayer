@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/Combat.hpp>
 #include <multiplayer/campaign/Injuries.hpp>
+#include <multiplayer/campaign/RoomSettings.hpp>
 
 #include <foundry/Runner.hpp>
 #include <foundry/game/CodeSearch.hpp>
@@ -24,12 +25,13 @@ namespace multiplayer::campaign
         constexpr CodeSite ShooterType = { { 0x00189EC1 }, "8B 81 A8 0C 00 00 83 F8 1D 74 0A 83 F8 1E 74 05" };
     }
 
-    Injuries::Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots, Events& channel) noexcept :
+    Injuries::Injuries(API& service, Armory& supplies, Actors& characters, const Combat& shots, Events& channel, const RoomSettings& rules) noexcept :
         network(service),
         armory(supplies),
         actors(characters),
         combat(shots),
-        events(channel)
+        events(channel),
+        settings(rules)
     {
     }
 
@@ -139,7 +141,7 @@ namespace multiplayer::campaign
                 if (!patient.Points.Remaining())
                     network.SetHealth(slot, 0);
             }
-            patient.Points.Observe(member.ID, local.Difficulty, peer->Down);
+            patient.Points.Observe(member.ID, local.Difficulty, peer->Down, settings.RespawnPercent());
             if (peer->Down || !patient.Points.Remaining())
                 patient.Power = 0;
             else if (patient.Power > 0.f)

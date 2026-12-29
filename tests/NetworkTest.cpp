@@ -2427,6 +2427,20 @@ namespace
         REQUIRE(authority.Set(host->Campaign, settings));
         REQUIRE(std::ranges::equal(host->Campaign.GetValue(ServerRules::Channel), Previous));
         REQUIRE(!settings.FriendlyFire && ServerRules::Scale(settings.EnemyDamage) == 1.f);
+        REQUIRE(authority.RespawnPercent() == 100);
+        settings.RespawnHealth = 35;
+        REQUIRE(authority.Set(host->Campaign, settings));
+        REQUIRE(ServerRules::Decode(host->Campaign.GetValue(ServerRules::Channel)) == settings);
+        REQUIRE(authority.RespawnPercent() == 35);
+        for (unsigned percent = 0; percent <= 255; ++percent)
+        {
+            auto changed = settings;
+            changed.RespawnHealth = static_cast<std::uint8_t>(percent);
+            REQUIRE((ServerRules::Decode(changed.Encode()) == changed) == (percent && percent <= 100));
+        }
+        constexpr std::array<std::uint8_t, 10> Prior = { 3, 1, ServerRules::Weapons | ServerRules::Health, 2, 4, 4, 4, 0, 0xEE, 2 };
+        const auto legacy = ServerRules::Decode(Prior);
+        REQUIRE(legacy && legacy->RespawnHealth == 100 && legacy->RegroupDelay == 750);
         settings.EnemyDamage = 3;
         settings.EnemyHealth = 11;
         settings.EnemyCount = 9;
@@ -2529,6 +2543,7 @@ namespace
         follower.Update(first->Campaign);
         REQUIRE(follower.Get() == settings && follower.Unlimited() == false);
         REQUIRE(ServerRules::Decode(second->Campaign.GetValue(ServerRules::Channel)) == settings);
+        REQUIRE(follower.RespawnPercent() == 35);
         Buffer output = {};
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, {}) == arms.size());
         REQUIRE(second->Campaign.Receive(1, Stream::Arms, output) == arms.size() && std::ranges::equal(arms, Bytes(output).first(ArmsSize)));

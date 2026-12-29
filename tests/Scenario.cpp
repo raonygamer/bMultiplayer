@@ -149,7 +149,7 @@ namespace multiplayer::tests
             const auto rules = ServerRules::Decode(service.GetValue(ServerRules::Channel));
             if (!rules)
                 return JSON::object();
-            return { { "enemy_damage", ServerRules::Scale(rules->EnemyDamage) }, { "enemy_health", ServerRules::Scale(rules->EnemyHealth) }, { "enemy_count", ServerRules::Scale(rules->EnemyCount) }, { "friendly_fire", rules->FriendlyFire }, { "exclusive", rules->Exclusive }, { "m16a2", static_cast<int>(rules->M16A2) }, { "ammo", static_cast<int>(rules->Infinite) } };
+            return { { "enemy_damage", ServerRules::Scale(rules->EnemyDamage) }, { "enemy_health", ServerRules::Scale(rules->EnemyHealth) }, { "enemy_count", ServerRules::Scale(rules->EnemyCount) }, { "friendly_fire", rules->FriendlyFire }, { "respawn_health_percent", rules->RespawnHealth }, { "exclusive", rules->Exclusive }, { "m16a2", static_cast<int>(rules->M16A2) }, { "ammo", static_cast<int>(rules->Infinite) } };
         }
         if (action == "lobby")
         {

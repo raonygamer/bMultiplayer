@@ -293,6 +293,7 @@ def main():
             # The guest fights every wave at melee distance. Keep hostile AI live and use the
             # server damage rule since client-side invulnerability cannot protect a guest.
             modes = {"waves": {"enemy_count": 2, "enemy_damage": .25}, "shared-pickups": {"exclusive_pickups": False},
+                     "team-rescue": {"respawn_health_percent": 35},
                      "fallen-host": {"enemy_damage": .25}, "fallen-guest": {"enemy_damage": .25},
                      "split-focus": {"enemy_damage": .25}, "crowded-focus": {"enemy_damage": .25}, "squad-focus": {"enemy_damage": .25}}
             host = party.add("Host", host=True, rules=modes.get(args.scenario))

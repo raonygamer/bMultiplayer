@@ -70,6 +70,8 @@ Press **I** or **Back + D-pad Up** to open the inventory during a mission. Weapo
 
 When down, use **Fire** to cycle between the right shoulder, left shoulder and eye level. The camera moves in at walls. Use **Previous Weapon** and **Switch Weapon** to change teammates. **Reload** also advances to the next teammate. The spectator display follows your keyboard or controller bindings. Revival restores the HUD.
 
+Under **SERVER RULES → RESPAWN HEALTH**, the host sets the percentage of maximum HP a downed player gets back from a teammate or checkpoint. The default is 100%. The menu moves in five-point steps. Hosts and dedicated servers can set any whole percentage from 1 to 100 with `"respawn_health_percent": 35` in `session.json`. The rule leaves starting health, living players and regrouping alone.
+
 For scripted testing, create `mods/data/bmultiplayer/session.json` before launching.
 
 ```json

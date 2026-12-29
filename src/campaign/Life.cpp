@@ -1,3 +1,4 @@
+#include <multiplayer/campaign/Health.hpp>
 #include <multiplayer/campaign/Life.hpp>
 
 #include <foundry/Features.hpp>
@@ -126,7 +127,7 @@ namespace multiplayer::campaign
         // overtake the placement which released it, even across a unit gate.
         if ((body.LifeState == 2 || body.LifeState == 3) && down && !world->Transition &&
             world->LoadState == UnitSlot::Ready && world->Unit == update.Unit)
-            Revive(*world, *game, nullptr, (update.Flags & protocol::Feedback::Checkpoint) != 0);
+            Revive(*world, *game, nullptr, (update.Flags & protocol::Feedback::Checkpoint) != 0, update.Health);
         if (body.LifeState == Character::Alive)
         {
             local.Down = 0;
@@ -165,7 +166,7 @@ namespace multiplayer::campaign
         return HasSupport(world->Level);
     }
 
-    bool Life::Revive(World& world, Game& game, const Player* helper, bool checkpoint)
+    bool Life::Revive(World& world, Game& game, const Player* helper, bool checkpoint, float points)
     {
         auto& body = world.Local;
         const auto own = GPointer<LookController>::Of(&body.Controls);
@@ -181,7 +182,7 @@ namespace multiplayer::campaign
         body.Brain = own.As<AIBrain>();
         body.LifeState = Character::Alive;
         body.Object.Key = name;
-        body.Health = std::max(health, 1.f);
+        body.Health = points;
         if (game.PauseRequest == 1 || game.Paused)
             game.PauseRequest = game.Paused ? 2 : 0;
         game.ShowPause = 0;
@@ -350,6 +351,7 @@ namespace multiplayer::campaign
         if (game->Sequence == 1)
             game->Sequence = 0;
         const bool checkpoint = room.Mode == Role::Host && (Completed(*world) > completed || local.Unit > unit);
+        const float points = Health::AtPercent(local.Difficulty, rules.RespawnPercent());
         bool blocked = false;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
@@ -362,14 +364,14 @@ namespace multiplayer::campaign
             }
             if (room.Mode == Role::Host && (checkpoint || peer->Unit > unit) && peer->Unit == local.Unit && !world->Transition && now >= landingAt)
             {
-                if (Revive(*world, *game, peer, true))
+                if (Revive(*world, *game, peer, true, points))
                     return;
                 blocked = true;
             }
             const bool helping = (peer->Stance & Player::Using) && network.GetSampleAge(slot) <= Rescue::Freshness && Rescue::InReach(local, *peer);
             const bool complete = hold.Step(helping ? network.GetParticipant(slot) : 0, now);
             // Remote progress is visual feedback. Only the server can release a guest.
-            if (room.Mode == Role::Host && complete && Revive(*world, *game, peer, false))
+            if (room.Mode == Role::Host && complete && Revive(*world, *game, peer, false, points))
                 return;
         }
         if (blocked)

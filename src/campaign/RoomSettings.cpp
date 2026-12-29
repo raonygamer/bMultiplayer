@@ -34,7 +34,8 @@ namespace multiplayer::campaign
             return false;
         // Rooms using the original rules still speak the four-byte format.
         Bytes wire(data);
-        if (settings.RegroupDelay == ServerRules::DefaultRegroup && !settings.FriendlyFire && settings.EnemyCount == ServerRules::Unit && settings.EnemyHealth == ServerRules::Unit && settings.EnemyDamage == ServerRules::Unit)
+        if (settings.RespawnHealth == ServerRules::FullHealth && settings.RegroupDelay == ServerRules::DefaultRegroup && !settings.FriendlyFire &&
+            settings.EnemyCount == ServerRules::Unit && settings.EnemyHealth == ServerRules::Unit && settings.EnemyDamage == ServerRules::Unit)
         {
             data[0] = 1;
             wire = wire.first(4);

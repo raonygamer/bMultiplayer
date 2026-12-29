@@ -54,6 +54,38 @@ namespace
         RUNNER_CHECK(points.Remaining() == 750);
     }
 
+    /// A rescue restores a fraction of full HP once. Healing can still reach the original pool.
+    void Respawn()
+    {
+        for (unsigned difficulty = 0; difficulty < 4; ++difficulty)
+        {
+            const float full = difficulty < 2 ? 1200.f : 750.f;
+            Health points;
+            for (std::uint8_t percent = 1; percent <= 100; ++percent)
+            {
+                points.Observe(1, difficulty, false, percent);
+                RUNNER_CHECK(points.Remaining() == full);
+                RUNNER_CHECK(points.Hurt(full));
+                points.Observe(1, difficulty, true, 100);
+                points.Observe(1, difficulty, true, percent);
+                RUNNER_CHECK(!points.Remaining());
+                points.Observe(1, difficulty, false, percent);
+                const float restored = full * percent / 100.f;
+                RUNNER_CHECK(points.Remaining() == restored && points.Injured() == (percent < 100));
+                RUNNER_CHECK(points.Hurt(1.f));
+                points.Observe(1, difficulty, false, 100);
+                RUNNER_CHECK(points.Remaining() == restored - 1.f);
+                RUNNER_CHECK(points.ApplyTreatment(restored - 1.f, full, []
+                {
+                    return true;
+                }));
+            }
+            points.Observe(1, difficulty, true, 25);
+            points.Observe(2, difficulty, false, 25);
+            RUNNER_CHECK(points.Remaining() == full);
+        }
+    }
+
     /// Only the server's validated treatment result can credit a living account or debit a pouch.
     void Pouch()
     {
@@ -163,6 +195,7 @@ namespace
     const Suite Blasts(BRUNNER_TEST_NAME, "blast-ownership", Explosions); ///< Every side and guest identity.
     const Suite Seats(BRUNNER_TEST_NAME, "occupants", Lifetime);          ///< Seat reuse.
     const Suite Falls(BRUNNER_TEST_NAME, "lethal", Knockdown);            ///< Lethal edge.
+    const Suite Revivals(BRUNNER_TEST_NAME, "respawn-health", Respawn);   ///< Per-difficulty recovery.
     const Suite Kits(BRUNNER_TEST_NAME, "kit-amounts", Pouch);            ///< Exact healing.
     const Suite Measured(BRUNNER_TEST_NAME, "wounded", Wounded);          ///< Native fractional health.
     const Suite Invalid(BRUNNER_TEST_NAME, "invalid-hit", Inputs);        ///< Nonfinite damage.

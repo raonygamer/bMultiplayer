@@ -8,7 +8,7 @@ namespace multiplayer::campaign
         network(service),
         armory(supplies),
         events(service),
-        injuries(service, supplies, characters, shots, events),
+        injuries(service, supplies, characters, shots, events, rules),
         projectiles(service, events, characters, shots),
         scores(service),
         damage(service, characters, events, shots, projectiles, injuries, scores),

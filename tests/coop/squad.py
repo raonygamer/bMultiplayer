@@ -126,6 +126,10 @@ def team_rescue(host, guest, ally):
         client.wait(lambda: client.probe()["state"] in (2, 3), "fall", 4)
 
     centre, left, right = map(position, clients)
+    maximum = host.probe()["health"]
+    assert all(client.probe("rules")["respawn_health_percent"] == 35 for client in clients)
+    assert all(client.probe()["health"] == maximum for client in clients)
+    restored = maximum * .35
 
     def arrange():
         for client, feet in zip(clients, (left, right, centre)):
@@ -144,6 +148,7 @@ def team_rescue(host, guest, ally):
         assert during["rescue"] > .52 or during["control"], during
         first.result()
         guest.wait(lambda: guest.probe()["control"], "keep first helper's progress", 1)
+        assert math.isclose(guest.probe()["health"], restored)
 
         arrange()
         down(host)
@@ -167,6 +172,8 @@ def team_rescue(host, guest, ally):
         assert math.dist(position(guest), shared) > .75
     time.sleep(.8)
     positions = list(map(position, clients))
+    assert all(math.isclose(client.probe()["health"], restored) for client in (host, guest))
+    assert ally.probe()["health"] == maximum
     for a, b in itertools.combinations(positions, 2):
         assert math.dist(a, b) > .75, positions
     print("Helpers kept separate progress. Two teammates revived and separated on one hold.", flush=True)
