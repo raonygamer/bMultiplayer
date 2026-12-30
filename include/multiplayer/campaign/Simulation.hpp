@@ -6,6 +6,8 @@
 #include <multiplayer/campaign/Locomotion.hpp>
 #include <multiplayer/session/Session.hpp>
 
+#include <foundry/game/PlayerBody.hpp>
+
 namespace multiplayer::campaign
 {
     /// Owns remote spawn and control decisions on the simulation thread.
@@ -27,14 +29,15 @@ namespace multiplayer::campaign
         /// State that may never outlive its seat's current occupant.
         struct Controller
         {
-            Locomotion Movement;           ///< Local velocity for this body and placement.
-            RegroupHold Regroup;           ///< Server hold, including the release latch.
-            Vector Landing = {};           ///< Feet before the native solver settles a spawn.
-            std::uint64_t Retry = 0;       ///< Earliest retry for a blocked landing.
-            std::uint64_t SettleUntil = 0; ///< Deadline for resolving simultaneous landings.
-            std::uint32_t Participant = 0; ///< Admitted human.
-            std::uint32_t Placement = 0;   ///< Spawn or regroup being settled.
-            std::uint8_t Unit = 0;         ///< Never carry a landing through a transition.
+            foundry::game::PlayerBody Binding; ///< Last native character announced for this admission.
+            Locomotion Movement;               ///< Local velocity for this body and placement.
+            RegroupHold Regroup;               ///< Server hold, including the release latch.
+            Vector Landing = {};               ///< Feet before the native solver settles a spawn.
+            std::uint64_t Retry = 0;           ///< Earliest retry for a blocked landing.
+            std::uint64_t SettleUntil = 0;     ///< Deadline for resolving simultaneous landings.
+            std::uint32_t Participant = 0;     ///< Admitted human.
+            std::uint32_t Placement = 0;       ///< Spawn or regroup being settled.
+            std::uint8_t Unit = 0;             ///< Never carry a landing through a transition.
         };
 
         /// @param world Active mission.
@@ -48,6 +51,12 @@ namespace multiplayer::campaign
         /// @param helper Required rescuer, or Unassigned to find a living teammate.
         /// @return Whether an unobstructed spawn was found.
         bool Spawn(black::World& world, std::uint8_t slot, std::uint8_t helper);
+
+        /// Announce a new character or withdraw the previous assignment on the simulation thread.
+        ///
+        /// @param slot Direct guest connection.
+        /// @param body Current simulated character, or null when unavailable.
+        void Bind(std::uint8_t slot, const black::Character* body);
 
         /// @param slot Admitted guest.
         /// @param prior Last server observation, never the guest prediction.

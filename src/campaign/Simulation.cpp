@@ -115,6 +115,26 @@ namespace multiplayer::campaign
         }
     }
 
+    void Simulation::Bind(std::uint8_t slot, const black::Character* body)
+    {
+        auto& prior = controllers[slot].Binding;
+        foundry::game::PlayerBody next;
+        if (body && body->TargetID >= 0)
+            next = { network.GetMember(slot).ID, body->Object.ID(), network.GetPlacement(slot), body->TargetID };
+        if (prior == next)
+            return;
+        foundry::game::PlayerBodyChanged change;
+        change.Context = network.GetContextID();
+        change.Connection = network.GetConnectionID(slot);
+        if (!change.Connection)
+        {
+            prior = {};
+            return;
+        }
+        prior = change.Body = next;
+        foundry::GetRuntime().GetEvents().Publish(change);
+    }
+
     void Simulation::Drive(std::uint8_t slot, const Player& prior, const black::Character* body, bool enabled, float delta)
     {
         const auto* pad = enabled && body ? network.GetControls(slot) : nullptr;
@@ -189,8 +209,10 @@ namespace multiplayer::campaign
         auto* world = room.Mode == Role::Host && local.Ready ? black::World::Get() : nullptr;
         if (!world || world->LoadState != black::UnitSlot::Ready || world->Transition || world->Unit != local.Unit || world->Level != local.Level)
         {
-            for (auto& state : controllers)
+            for (std::uint8_t slot = 1; slot < Capacity; ++slot)
             {
+                auto& state = controllers[slot];
+                Bind(slot, nullptr);
                 state.Movement = {};
                 state.Regroup.Cancel();
             }
@@ -211,17 +233,22 @@ namespace multiplayer::campaign
             auto& state = controllers[slot];
             if (state.Participant != id || (state.Placement && network.NeedsSpawn(slot)))
             {
+                if (state.Participant == id)
+                    Bind(slot, nullptr);
                 state = {};
                 state.Participant = id;
             }
             auto& timer = state.Regroup;
             if (!player || !player->Ready)
             {
+                Bind(slot, nullptr);
                 state.Movement = {};
                 timer.Cancel();
                 continue;
             }
             const auto helper = network.Rescuer(slot);
+            if (player->Down)
+                Bind(slot, nullptr);
             if (network.NeedsSpawn(slot) || helper != Unassigned)
             {
                 if (now < state.Retry)
@@ -251,7 +278,9 @@ namespace multiplayer::campaign
                 Settle(*world, slot, *player, now);
             if (!player->Down && network.GetPlacement(slot))
             {
-                Drive(slot, *player, actors.Simulated(slot), local.Playing, world->Timer.Delta);
+                const auto* body = actors.Simulated(slot);
+                Bind(slot, body);
+                Drive(slot, *player, body, local.Playing, world->Timer.Delta);
                 const auto member = network.GetMember(slot);
                 if (member.ID && !player->Joining)
                     departures[member.Index] = { player->Feet, player->Yaw, member.ID, player->Unit };
