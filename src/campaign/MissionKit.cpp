@@ -8,6 +8,7 @@
 #include <foundry/black/Game.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/fixes/WeaponPool.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 
@@ -207,7 +208,7 @@ namespace multiplayer::campaign
             if (slots[i])
                 continue;
             const auto id = static_cast<unsigned>(std::countr_zero(remaining));
-            if (!db->CanCreate(id))
+            if (!foundry::fixes::WeaponPool::Prepare(*db, id))
                 return;
             const auto gun = black::WeaponDatabase::Create(db, GPointer<black::Character>::Of(&actor), id, 0u);
             if (!gun)

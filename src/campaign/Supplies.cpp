@@ -8,6 +8,7 @@
 #include <foundry/black/Weapon.hpp>
 #include <foundry/debug/MissionTools.hpp>
 #include <foundry/fixes/PickupPool.hpp>
+#include <foundry/fixes/WeaponPool.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -15,6 +16,7 @@
 namespace multiplayer::campaign
 {
     using foundry::fixes::PickupPool;
+    using foundry::fixes::WeaponPool;
 
     using foundry::GPointer;
 
@@ -37,16 +39,9 @@ namespace multiplayer::campaign
         std::optional<std::size_t> Index(GPointer<black::WeaponInstance> weapon)
         {
             auto* db = black::WeaponDatabase::Current ? black::WeaponDatabase::Get() : nullptr;
-            if (!db || !db->Instances || !db->Occupied || !weapon || !black::WeaponInstance::Release)
+            if (!db || !weapon || !black::WeaponInstance::Release)
                 return {};
-            const auto offset = weapon.GetAddress() - db->Instances.GetAddress();
-            // The release loop in BLACK indexes this table with a sign-extended byte.
-            if (offset % sizeof(black::WeaponInstance) || offset / sizeof(black::WeaponInstance) >= 128)
-                return {};
-            const auto index = offset / sizeof(black::WeaponInstance);
-            if (!db->Occupied[index])
-                return {};
-            return index;
+            return WeaponPool::Index(*db, *weapon);
         }
     }
 
@@ -120,12 +115,9 @@ namespace multiplayer::campaign
             if (!slot || current->Equipped)
                 return false;
             auto& weapon = held.GetSlots()[*slot];
-            const auto index = Index(weapon);
-            if (!index || (held.Next == weapon && held.Next != held.Weapon))
+            auto* db = black::WeaponDatabase::Current ? black::WeaponDatabase::Get() : nullptr;
+            if (!db || !weapon || (held.Next == weapon && held.Next != held.Weapon) || !WeaponPool::Release(*db, *weapon))
                 return false;
-            // Same order as the retail full-inventory swap at 0x1E2A83.
-            black::WeaponInstance::Release(weapon);
-            black::WeaponDatabase::Get()->Occupied[*index] = 0;
             weapon = nullptr;
             WeaponRemoved event(held, *slot);
             foundry::GetRuntime().GetEvents().Publish(event);
