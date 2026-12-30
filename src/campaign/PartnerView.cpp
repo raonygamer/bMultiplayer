@@ -2,13 +2,13 @@
 
 #include <multiplayer/campaign/Grip.hpp>
 #include <multiplayer/campaign/Life.hpp>
-#include <multiplayer/campaign/Posture.hpp>
 #include <multiplayer/campaign/WeaponHold.hpp>
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/Display.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/game/Posture.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -75,7 +75,7 @@ namespace multiplayer::campaign
 
         /// @param frame Bone to reorient without changing its homogeneous lanes.
         /// @param swing Shortest rotation into the new pose.
-        void Turn(MuzzleTransform& frame, const Swing& swing) noexcept
+        void Turn(MuzzleTransform& frame, const foundry::game::Swing& swing) noexcept
         {
             for (auto* axis : { &frame.Right, &frame.Up, &frame.Forward })
                 std::ranges::copy(swing.Apply(XYZ(*axis)), axis->begin());
@@ -113,7 +113,7 @@ namespace multiplayer::campaign
             auto& upper = pose[map[base]];
             auto& lower = pose[map[base + 1]];
             auto& palm = pose[map[base + 2]];
-            Limb arm;
+            foundry::game::Limb arm;
             if (!arm.Reach(XYZ(upper.Position), XYZ(lower.Position), XYZ(palm.Position), goal.Position, pole))
                 return false;
             Turn(upper, arm.Upper);
@@ -236,7 +236,7 @@ namespace multiplayer::campaign
                 if (static_cast<std::size_t>(map[i]) >= pose.size())
                     return false;
             std::copy_n(rig.Palette->Current.Get(), pose.size(), pose.begin());
-            Posture::Follow(pose, { map, WeaponBones::SoldierJoints }, view.Position);
+            foundry::game::Posture::Follow(pose, { map, WeaponBones::SoldierJoints }, view.Position);
             if (pistol)
                 SquareShoulders(pose, map, 1.f - .55f * arms.Released);
             const auto left = XYZ(pose[map[WeaponBones::LeftShoulder]].Position);

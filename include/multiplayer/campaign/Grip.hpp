@@ -4,6 +4,8 @@
 
 #include <multiplayer/API.hpp>
 
+#include <foundry/game/Kinematics.hpp>
+
 namespace multiplayer::campaign
 {
     /// Motion of the off-screen hand as it moves between the belt and the gun.
@@ -22,48 +24,14 @@ namespace multiplayer::campaign
         bool reaching = false;  ///< Finish the return even if the action just ended.
     };
 
-    /// The shortest rotation between two bone directions.
-    struct MULTIPLAYER_API Swing
-    {
-        /// @param from Direction in the original pose.
-        /// @param to Direction in the corrected pose.
-        /// @return False if there is no well-defined shortest rotation.
-        bool Fit(Vector from, Vector to) noexcept;
-
-        /// @param axis One basis vector of the original joint.
-        /// @return Rotated basis vector.
-        Vector Apply(Vector axis) const noexcept;
-
-    private:
-        Vector cross = {}; ///< Axis scaled by the sine of the rotation.
-        float factor = 0;  ///< Reciprocal of one plus the cosine.
-    };
-
-    /// Two fixed lengths and a preferred direction for the elbow or knee.
-    struct MULTIPLAYER_API Limb
-    {
-        Vector Hinge{}; ///< Solved elbow or knee.
-        Vector End{};   ///< Reachable wrist or ankle.
-        Swing Upper;    ///< Rotation at the shoulder or hip.
-        Swing Lower;    ///< Rotation applied to the lower bone in character space.
-
-        /// @param root Shoulder or hip position.
-        /// @param hinge Original elbow or knee position.
-        /// @param end Original wrist or ankle position.
-        /// @param destination Desired hand or foot location.
-        /// @param pole Direction in which the limb should bend.
-        /// @return Whether both rotations and the reachable endpoint were found.
-        bool Reach(Vector root, Vector hinge, Vector end, Vector destination, Vector pole) noexcept;
-    };
-
     /// Two-link arm with a fixed-length shoulder and forearm, solved in character space.
     struct MULTIPLAYER_API Grip
     {
-        Vector Elbow = {}; ///< New elbow preserving both segment lengths.
-        Vector Wrist = {}; ///< Support wrist at the firing hand.
-        Swing Upper;       ///< Shoulder rotation.
-        Swing Lower;       ///< Elbow rotation.
-        Swing Hand;        ///< Palm rotation around the grip.
+        Vector Elbow = {};          ///< New elbow preserving both segment lengths.
+        Vector Wrist = {};          ///< Support wrist at the firing hand.
+        foundry::game::Swing Upper; ///< Shoulder rotation.
+        foundry::game::Swing Lower; ///< Elbow rotation.
+        foundry::game::Swing Hand;  ///< Palm rotation around the grip.
 
         /// @param shoulder Animated shoulder.
         /// @param elbow Original elbow.

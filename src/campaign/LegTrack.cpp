@@ -1,6 +1,6 @@
 #include <multiplayer/campaign/LegTrack.hpp>
 
-#include <multiplayer/campaign/Grip.hpp>
+#include <foundry/game/Kinematics.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +28,7 @@ namespace multiplayer::campaign
 
         /// @param joint Animated orientation.
         /// @param adjustment Rotation from the limb solve.
-        void Rotate(Joint& joint, const Swing& adjustment) noexcept
+        void Rotate(Joint& joint, const foundry::game::Swing& adjustment) noexcept
         {
             joint.Right = adjustment.Apply(joint.Right);
             joint.Up = adjustment.Apply(joint.Up);
@@ -43,7 +43,7 @@ namespace multiplayer::campaign
         /// @param weight Portion of the step covered.
         void Twist(Joint& joint, const Vector& next, Joint last, const Joint& child, float weight) noexcept
         {
-            Swing follow;
+            foundry::game::Swing follow;
             if (follow.Fit(Segment(last.Position, child.Position), Segment(joint.Position, next)))
             {
                 Rotate(last, follow);
@@ -83,7 +83,7 @@ namespace multiplayer::campaign
             auto pole = Segment(leg.Hip.Position, leg.Knee.Position);
             for (unsigned i = 0; i < 3; ++i)
                 pole[i] = std::lerp(from[i], pole[i], weight);
-            Limb chain;
+            foundry::game::Limb chain;
             if (chain.Reach(leg.Hip.Position, leg.Knee.Position, leg.Ankle.Position, ankle.Position, pole))
             {
                 const auto boot = leg.Ankle.Inverse(Segment(leg.Ankle.Position, leg.Toe.Position));

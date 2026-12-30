@@ -1,5 +1,6 @@
 #include <multiplayer/campaign/PlayerTrack.hpp>
-#include <multiplayer/campaign/Posture.hpp>
+
+#include <foundry/game/Posture.hpp>
 #include <runner/tests/Suite.hpp>
 
 #include <algorithm>
@@ -260,7 +261,9 @@ namespace
             map[i] = static_cast<std::int32_t>(count - 1 - i);
             rest[i] = { { 1, 0, 0, 0 }, { 0, 1, 0, 0 }, { 0, 0, 1, 0 }, { 0, 1, 0, 1 } };
         }
-        rest[map[2]].Position[1] = .82f;
+        for (unsigned i = 2; i <= 6; ++i)
+            rest[map[i]].Position[1] = .82f + .12f * static_cast<float>(i - 2);
+        rest[map[15]].Position[1] = 1.35f;
         rest[map[16]].Position[1] = 1.42f;
         for (unsigned i : { 17u, 21u })
         {
@@ -277,12 +280,15 @@ namespace
         for (const Vector shift : { Vector{ .42f, 0, 0 }, Vector{ -.42f, 0, 0 }, Vector{ .25f, 0, -.32f } })
         {
             auto pose = rest;
-            RUNNER_CHECK(campaign::Posture::Follow(pose, map, shift));
+            RUNNER_CHECK(foundry::game::Posture::Follow(pose, map, shift));
             const auto& head = pose[map[16]];
             RUNNER_CHECK(std::abs(head.Position[0] - shift[0]) < .0001f);
             RUNNER_CHECK(std::abs(head.Position[2] - shift[2]) < .0001f);
             RUNNER_CHECK(head.Position[1] < 1.42f && head.Position[3] == 1.f && head.Up[3] == 0);
-            RUNNER_CHECK(std::abs(distance(head.Position, pose[map[2]].Position) - .6f) < .0001f);
+            float spine = distance(head.Position, pose[map[15]].Position) + distance(pose[map[15]].Position, pose[map[6]].Position);
+            for (unsigned i = 2; i < 6; ++i)
+                spine += distance(pose[map[i]].Position, pose[map[i + 1]].Position);
+            RUNNER_CHECK(std::abs(spine - .6f) < .0001f && head.Up[1] > pose[map[6]].Up[1]);
             for (unsigned i : { 17u, 21u })
             {
                 for (unsigned j = i; j < i + 2; ++j)
@@ -297,11 +303,11 @@ namespace
         }
 
         auto pose = rest;
-        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, {}));
-        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { 1, 0, 0 }));
-        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { 0, 0, std::numeric_limits<float>::quiet_NaN() }));
+        RUNNER_CHECK(!foundry::game::Posture::Follow(pose, map, {}));
+        RUNNER_CHECK(!foundry::game::Posture::Follow(pose, map, { 1, 0, 0 }));
+        RUNNER_CHECK(!foundry::game::Posture::Follow(pose, map, { 0, 0, std::numeric_limits<float>::quiet_NaN() }));
         map[24] = map[6];
-        RUNNER_CHECK(!campaign::Posture::Follow(pose, map, { .4f, 0, 0 }));
+        RUNNER_CHECK(!foundry::game::Posture::Follow(pose, map, { .4f, 0, 0 }));
         for (unsigned i = 0; i < count; ++i)
             RUNNER_CHECK(pose[i].Position == rest[i].Position && pose[i].Up == rest[i].Up);
     }

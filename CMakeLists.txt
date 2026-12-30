@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.3.82 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.83 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -48,7 +48,6 @@ add_library(CampaignNetwork OBJECT
     src/campaign/LegTrack.cpp
     src/campaign/Locomotion.cpp
     src/campaign/PlayerTrack.cpp
-    src/campaign/Posture.cpp
     src/campaign/Launch.cpp
     src/campaign/Melee.cpp
     src/campaign/Loadouts.cpp
