@@ -207,7 +207,7 @@ namespace multiplayer::campaign
 
     bool ArmSample::Encode(const Player& player, const ArmPose& pose, std::uint64_t now) noexcept
     {
-        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support) || !View.Encode(pose.View))
+        if (!player.Weapon || !pose.Clock.Valid() || !Valid(pose.Gun) || !Valid(pose.Support) || !View.Encode(pose.View) || !Trigger.Encode(pose.Trigger))
             return false;
         Level = player.Level;
         Unit = player.Unit;
@@ -229,7 +229,7 @@ namespace multiplayer::campaign
             (Action & ~Player::Action) || (Action & (Action - 1)))
             return false;
         ArmPose result;
-        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine) || !View.Decode(result.View))
+        if (!Unpack(Gun, result.Gun) || !Unpack(Support, result.Support) || !Unpack(Magazine, result.Magazine) || !View.Decode(result.View) || !Trigger.Decode(result.Trigger))
             return false;
         result.Aiming = (Flags & Sights) != 0;
         result.Action = Action;
@@ -293,6 +293,7 @@ namespace multiplayer::campaign
             const auto t = static_cast<float>(elapsed) / duration;
             pose.View = Joint::Blend(previous.View, current.View, t);
             pose.Gun = Joint::Blend(previous.Gun, current.Gun, t);
+            pose.Trigger = Joint::Blend(previous.Trigger, current.Trigger, t);
             pose.Support = Joint::Blend(previous.Support, current.Support, t);
             if (current.Clock.Clip == previous.Clock.Clip && current.Clock.Tick >= previous.Clock.Tick)
                 pose.Clock.Tick = static_cast<std::uint16_t>(std::lerp(static_cast<float>(previous.Clock.Tick), static_cast<float>(current.Clock.Tick), t));

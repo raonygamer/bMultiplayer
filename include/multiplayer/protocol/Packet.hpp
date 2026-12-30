@@ -19,7 +19,7 @@ namespace multiplayer::protocol
     inline constexpr std::size_t HeaderSize = 13;                               ///< Routing envelope.
     inline constexpr std::size_t RosterSize = Capacity * sizeof(std::uint32_t); ///< IDs by route, zero for unoccupied seats.
     inline constexpr std::size_t StateSize = 182;                               ///< Player, acknowledgements, server clock and squad gauge.
-    inline constexpr std::size_t ArmsSize = 78;                                 ///< View axes, wrists, magazine and action time with campaign context.
+    inline constexpr std::size_t ArmsSize = 90;                                 ///< View axes, wrists, magazine and action time with campaign context.
     inline constexpr std::size_t ChunkSize = 1100;                              ///< Full mission fragment.
     inline constexpr std::size_t MissionLimit = 256 * 1024;                     ///< Maximum baseline.
     inline constexpr std::size_t NPCSize = 72;                                  ///< Single actor record.

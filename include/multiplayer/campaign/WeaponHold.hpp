@@ -7,11 +7,10 @@ namespace multiplayer::campaign
     /// Contacts on a world weapon. The soldier has one weighted joint per glove.
     struct MULTIPLAYER_API WeaponHold
     {
-        Vector Socket;      ///< Weapon origin from the midpoint of the shoulders in the ready pose.
-        Vector Sight;       ///< Same origin when sighted.
-        Vector Wrist;       ///< Support wrist in the world mesh's local coordinates.
-        bool Brace = false; ///< Cup the firing hand or a short grip.
-        bool Pump = false;  ///< Follow the sliding fore-end through the firing cycle.
+        Vector Socket;       ///< Weapon origin from the midpoint of the shoulders in the ready pose.
+        Vector Sight;        ///< Same origin when sighted.
+        Vector Wrist;        ///< Support wrist in the world mesh's local coordinates.
+        bool Stowed = false; ///< The view model parks the unused support hand outside the frustum.
 
         static constexpr Vector Trigger{ -.024f, -.096f, -.069f }; ///< Firing wrist relative to the socket.
 
@@ -27,7 +26,7 @@ namespace multiplayer::campaign
         /// @param gun Animated barrel at the solved firing wrist.
         /// @param arms Pose relative to the first-person camera.
         /// @param rest Bind pose in first-person space.
-        /// @return Constrained support palm before release for an action.
-        Joint Grip(const Joint& gun, const ArmPose& arms, const ClipPose& rest) const noexcept;
+        /// @return Contact on the simplified world mesh, following the live hand in all three axes.
+        Vector Grip(const Joint& gun, const ArmPose& arms, const ClipPose& rest) const noexcept;
     };
 }

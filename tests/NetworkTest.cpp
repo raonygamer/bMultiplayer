@@ -350,6 +350,7 @@ namespace
         REQUIRE(track.Push(player, sample, 10));
         pose.Aiming = true;
         pose.Gun.Position[0] = .09f;
+        pose.Trigger = campaign::Joint::View(-90.f, 0.f);
         pose.Magazine.Position = { .05f, -.14f, .22f };
         pose.Released = 1.f;
         player.Stance = Player::Reloading;
@@ -358,6 +359,8 @@ namespace
         REQUIRE(track.Push(player, sample, 44));
         REQUIRE(track.Read(61, pose) && pose.Aiming && std::abs(pose.Gun.Position[0]) < .0001f);
         REQUIRE(std::abs(pose.Support.Forward[0] - .7071f) < .0001f);
+        REQUIRE(std::abs(pose.Trigger.Forward[0] + .7071f) < .0001f);
+        REQUIRE(std::abs(pose.Gun.Forward[0]) < .0001f);
         REQUIRE(std::abs(pose.Magazine.Position[1] + .07f) < .0001f);
         REQUIRE(pose.Action == Player::Reloading && pose.Released > 0 && pose.Released < 1);
         REQUIRE(track.Read(80, pose) && std::abs(pose.Gun.Position[0] - .09f) < .0001f);
@@ -367,6 +370,9 @@ namespace
         REQUIRE(!track.Push(player, invalid, 81));
         invalid.Clock = { 65535, 0 };
         REQUIRE(!track.Push(player, invalid, 81));
+        invalid = sample;
+        invalid.Trigger.Up = invalid.Trigger.Forward;
+        REQUIRE(!track.Push(player, invalid, 82));
         invalid = sample;
         invalid.Magazine.Basis.Up = invalid.Magazine.Basis.Forward;
         REQUIRE(!track.Push(player, invalid, 82));

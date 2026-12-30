@@ -171,7 +171,7 @@ namespace multiplayer::campaign
             {
                 auto gun = pose[rig.Barrel].Transform(rig.Socket);
                 gun.Position = pose[rig.Trigger].Position;
-                clip.Keys.push_back({ gun, pose[rig.Support], pose[rig.Magazine] });
+                clip.Keys.push_back({ gun, pose[rig.Support], pose[rig.Magazine], pose[rig.Trigger], pose[rig.Barrel] });
             }
             return true;
         }
@@ -288,7 +288,7 @@ namespace multiplayer::campaign
 
     ClipPose ClipPose::Blend(const ClipPose& a, const ClipPose& b, float t) noexcept
     {
-        return { Joint::Blend(a.Gun, b.Gun, t), Joint::Blend(a.Support, b.Support, t), Joint::Blend(a.Magazine, b.Magazine, t) };
+        return { Joint::Blend(a.Gun, b.Gun, t), Joint::Blend(a.Support, b.Support, t), Joint::Blend(a.Magazine, b.Magazine, t), Joint::Blend(a.Trigger, b.Trigger, t), Joint::Blend(a.Barrel, b.Barrel, t) };
     }
 
     ClipPose WeaponClip::At(float phase) const noexcept

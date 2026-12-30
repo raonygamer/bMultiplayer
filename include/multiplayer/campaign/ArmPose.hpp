@@ -72,6 +72,7 @@ namespace multiplayer::campaign
         Joint Magazine{};        ///< Detachable part relative to its latched pose.
         ActionTime Clock{};      ///< Equipment sound time, interpolated with the pose.
         Joint View{};            ///< World-space eye rotation sampled with the first-person rig.
+        Joint Trigger{};         ///< Independent firing wrist axes. Gun already carries the wrist position.
     };
 
     /// Rigid basis in two signed normalized axes, shared by hands and moving pickups.
@@ -119,6 +120,7 @@ namespace multiplayer::campaign
         PackedJoint Magazine;                       ///< Relative magazine motion, identity when seated.
         ActionTime Clock{};                         ///< First-person clip and cursor, never a sample key.
         PackedBasis View;                           ///< Rotation only. The simulation always supplies the position.
+        PackedBasis Trigger;                        ///< Firing hand rotation before the animated weapon socket.
 
         /// @param player Local campaign snapshot.
         /// @param pose Live first-person joints.

@@ -319,13 +319,20 @@ namespace
             for (unsigned i = 0; i < 3; ++i)
             {
                 REQUIRE(std::abs(trigger.Position[i] - hold.Sight[i] - WeaponHold::Trigger[i]) < .0001f);
-                REQUIRE(std::abs(palm.Position[i] - hold.Sight[i] - hold.Wrist[i]) < .0001f);
+                REQUIRE(std::abs(palm[i] - hold.Sight[i] - hold.Wrist[i]) < .0001f);
             }
         }
         const auto pump = WeaponHold::For(*black::ResourceKey::Encode("BG1_RM1"));
         pose.Gun = {};
-        pose.Support.Position[2] = -.09f;
-        REQUIRE(std::abs(pump.Grip({}, pose, {}).Position[2] - pump.Wrist[2] + WeaponHold::Trigger[2] + .09f) < .0001f);
+        pose.Support.Position = { .034f, -.026f, -.09f };
+        const auto contact = pump.Grip({}, pose, {});
+        for (unsigned i = 0; i < 3; ++i)
+            REQUIRE(std::abs(contact[i] - pump.Wrist[i] + WeaponHold::Trigger[i] - pose.Support.Position[i]) < .0001f);
+        const auto launcher = WeaponHold::For(*black::ResourceKey::Encode("BG1_RPG"));
+        REQUIRE(!launcher.Stowed);
+        REQUIRE(launcher.Wrist[2] > .12f && launcher.Wrist[2] < .17f);
+        REQUIRE(WeaponHold::For(*black::ResourceKey::Encode("BG1_GK1")).Stowed);
+        REQUIRE(!WeaponHold::For(*black::ResourceKey::Encode("BG1_PST")).Stowed);
     }
 
     /// Malformed input must not leak a partial rig into the renderer.

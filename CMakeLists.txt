@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.3.76 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.77 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -131,6 +131,8 @@ add_library(bMultiplayer SHARED
     src/campaign/JointTrack.cpp
     src/campaign/SoldierMotion.cpp
     src/campaign/WeaponClips.cpp
+    src/campaign/WeaponDetail.cpp
+    src/campaign/WeaponModel.cpp
     src/campaign/WeaponCue.cpp
     src/campaign/WeaponFoley.cpp
     src/campaign/WeaponHold.cpp
@@ -233,6 +235,7 @@ if(BMULTIPLAYER_BUILD_TESTS)
     brunner_add_test(campaign-chat tests/ChatTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-access tests/AccessTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-weapon-detail tests/WeaponDetailTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-validation tests/ValidationTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-movement tests/MovementTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-camera tests/FollowCameraTest.cpp LIBRARIES bMultiplayer::SDK)

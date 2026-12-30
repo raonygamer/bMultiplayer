@@ -143,6 +143,7 @@ namespace multiplayer::campaign
         const auto zero = rest.Gun.Straighten();
         pose.Gun = zero.Transform(frame.Gun);
         pose.Support = zero.Transform(frame.Support);
+        pose.Trigger = zero.Transform(frame.Trigger);
         return pose;
     }
 }

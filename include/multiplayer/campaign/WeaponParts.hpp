@@ -3,6 +3,7 @@
 #include <multiplayer/Export.hpp>
 
 #include <multiplayer/campaign/ArmPose.hpp>
+#include <multiplayer/campaign/WeaponModel.hpp>
 
 #include <foundry/black/Character.hpp>
 #include <foundry/black/Muzzle.hpp>
@@ -50,9 +51,10 @@ namespace multiplayer::campaign
 
         /// @param source Current attachment on the world model.
         /// @param motion Magazine relative to the rest pose.
+        /// @param model Matching first-person detail for a nearby partner, empty for normal equipment.
         /// @param output Two attachment descriptors on this character's current skin frame.
         /// @return Whether the split model is ready to submit.
-        bool Place(const black::CharacterAttachments& source, const Joint& motion, Attachment& output) const noexcept;
+        bool Place(const black::CharacterAttachments& source, const Joint& motion, const WeaponModel::Selection& model, Attachment& output) const noexcept;
 
     private:
         struct Geometry;

@@ -16,6 +16,7 @@
 #include <multiplayer/campaign/WaveSchedule.hpp>
 #include <multiplayer/campaign/WeaponFoley.hpp>
 #include <multiplayer/campaign/WeaponLibrary.hpp>
+#include <multiplayer/campaign/WeaponModel.hpp>
 #include <multiplayer/campaign/WeaponParts.hpp>
 #include <multiplayer/protocol/Packet.hpp>
 
@@ -366,6 +367,7 @@ namespace multiplayer::campaign
         {
             black::MuzzleTransform Unused;                                                               ///< Entry -1 in the skin map.
             std::array<black::MuzzleTransform, Joints> Transforms;                                       ///< Entries 0 through 24.
+            WeaponModel::Selection Model;                                                                ///< Close-up receiver selected with this pose.
             WeaponParts::Attachment Split;                                                               ///< Temporary extensions for a moving magazine.
             std::array<Accessory, std::tuple_size_v<decltype(black::Character::Accessories)>> Equipment; ///< Other attached models.
         };
@@ -380,6 +382,7 @@ namespace multiplayer::campaign
         std::array<foundry::GPointer<black::MuzzleTransform>, Capacity + protocol::NPCCount> prepared{}; ///< Matching skin buffer for the updated weapon socket.
         WeaponLibrary library;                                                                           ///< Native first-person actions from the mounted game.
         WeaponFoley foley;                                                                               ///< Title-owned positional samples, shared by all partners.
+        std::array<WeaponModel, 256> models{};                                                           ///< Shared near models, indexed by weapon definition.
         std::array<WeaponParts, 256> parts{};                                                            ///< Per-weapon stage geometry shared between soldiers.
         std::array<SoldierMotion, protocol::NPCCount> soldiers{};                                        ///< Same time base as the title weapon simulation.
         std::array<Joint, Capacity + protocol::NPCCount> magazines{};                                    ///< Animated magazine transforms at the current weapon sample.

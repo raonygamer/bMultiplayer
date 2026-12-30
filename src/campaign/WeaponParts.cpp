@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/WeaponParts.hpp>
 
 #include <multiplayer/campaign/WeaponClips.hpp>
+#include <multiplayer/campaign/WeaponHold.hpp>
 
 #include <foundry/GAllocator.hpp>
 #include <foundry/black/ResourceKey.hpp>
@@ -291,9 +292,10 @@ namespace multiplayer::campaign
         original = nullptr;
     }
 
-    bool WeaponParts::Place(const black::CharacterAttachments& source, const Joint& motion, Attachment& output) const noexcept
+    bool WeaponParts::Place(const black::CharacterAttachments& source, const Joint& motion, const WeaponModel::Selection& model, Attachment& output) const noexcept
     {
-        if (!geometry || !original || original != source.Weapon || !source.Frame || source.Selected)
+        const bool close = model.Complete && model.Source == source.Weapon;
+        if (!source.Frame || source.Selected || (close ? !model.Magazine : !geometry || !original || original != source.Weapon))
             return false;
         // Keep the untouched model and one draw while the magazine is seated.
         float extent = 0;
@@ -305,13 +307,12 @@ namespace multiplayer::campaign
         const Joint socket{ XYZ(frame.Right), XYZ(frame.Up), XYZ(frame.Forward), XYZ(frame.Position) };
         // The world model's origin is offset from the first-person wrist.
         // Apply the motion in wrist axes, then return to the socket.
-        constexpr Vector Mount{ .024f, .096f, .069f };
         auto delta = motion;
-        const auto offset = motion.Rotate(Mount);
+        const auto offset = motion.Rotate(WeaponHold::Trigger);
         for (unsigned i = 0; i < 3; ++i)
-            delta.Position[i] += offset[i] - Mount[i];
+            delta.Position[i] += WeaponHold::Trigger[i] - offset[i];
         auto clip = socket.Transform(delta);
-        if (geometry->Enclosed)
+        if (!close && geometry->Enclosed)
         {
             for (unsigned i = 0; i < 3; ++i)
             {
@@ -327,8 +328,16 @@ namespace multiplayer::campaign
         std::ranges::copy(clip.Position, world.Position.begin());
         output.Gun = source;
         output.Clip = source;
-        output.Gun.Weapon = GPointer<black::PickupModel>::Of(&geometry->Gun.Model);
-        output.Clip.Weapon = GPointer<black::PickupModel>::Of(&geometry->Magazine.Model);
+        if (close)
+        {
+            output.Gun.Weapon = model.Body;
+            output.Clip.Weapon = model.Magazine;
+        }
+        else
+        {
+            output.Gun.Weapon = GPointer<black::PickupModel>::Of(&geometry->Gun.Model);
+            output.Clip.Weapon = GPointer<black::PickupModel>::Of(&geometry->Magazine.Model);
+        }
         output.Clip.Frame = GPointer<black::WeaponFrame>::Of(&output.Frame);
         return true;
     }

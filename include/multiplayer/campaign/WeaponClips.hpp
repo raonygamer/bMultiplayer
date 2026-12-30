@@ -12,9 +12,11 @@ namespace multiplayer::campaign
     /// Weapon-space joints sampled from a first-person animation in a mounted weapon bundle.
     struct MULTIPLAYER_API ClipPose
     {
-        Joint Gun;      ///< Animated barrel basis at the trigger wrist.
-        Joint Support;  ///< Support palm in the same space.
-        Joint Magazine; ///< Magazine locator before correction for the world model.
+        Joint Gun;       ///< Animated barrel basis at the trigger wrist.
+        Joint Support;   ///< Support palm in the same space.
+        Joint Magazine;  ///< Magazine locator before correction for the world model.
+        Joint Trigger{}; ///< Firing wrist before the animated barrel transform.
+        Joint Barrel{};  ///< Root of the weapon skin, before the muzzle locator.
 
         /// @param a Preceding key.
         /// @param b Following key.
@@ -23,7 +25,7 @@ namespace multiplayer::campaign
         static ClipPose Blend(const ClipPose& a, const ClipPose& b, float t) noexcept;
     };
 
-    /// One authored action. Retains only the three transforms that a campaign soldier needs.
+    /// One authored action. Retains the hand and weapon transforms used by the soldier.
     struct MULTIPLAYER_API WeaponClip
     {
         std::vector<ClipPose> Keys; ///< Source poses at the clip's own sample rate.

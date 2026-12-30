@@ -780,6 +780,8 @@ namespace multiplayer::campaign
             requested.reset();
             for (auto& part : parts)
                 part.Reset();
+            for (auto& model : models)
+                model.Reset();
             load = local.Load;
         }
         active = true;
