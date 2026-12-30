@@ -11,6 +11,7 @@
 
 namespace black
 {
+    struct Character;
     struct Loadout;
 }
 
@@ -113,8 +114,10 @@ namespace multiplayer::campaign
 
         /// @param issue Local BLACK checkpoint, before either weapon is loaded.
         /// @param state Individual server-authorized equipment.
-        /// @return Whether the two native slots were prepared for the retry.
-        static bool Restore(black::Loadout& issue, const protocol::Equipment& state) noexcept;
+        void Restore(black::Loadout& issue, const protocol::Equipment& state) noexcept;
+        /// @param actor Native player after BLACK assembled its two weapons.
+        /// @note Additional slots are supplied by the active inventory. Their capacity is never set here.
+        void FinishRestore(black::Character& actor);
 
         /// One issued inventory and its selected weapon.
         struct Equipment
@@ -152,7 +155,7 @@ namespace multiplayer::campaign
         std::array<InventoryRecord*, Capacity> active = {};        ///< Current routing to the backing records.
         std::uint64_t time = 0;                                    ///< Pauses with the simulation.
         bool running = false;                                      ///< Valid simulation clock and game state.
-        bool restoring = false;                                    ///< Keep the server's checkpoint weapon selection through both native bonus branches.
+        std::optional<protocol::Equipment> restoring;              ///< Keep the server's checkpoint weapon selection through both native bonus branches.
         protocol::Equipment applied;                               ///< Last receipt applied to the local native inventory.
         std::uint8_t startLevel = 255;                             ///< Level that supplied the original mission kit.
         bool retry = false;                                        ///< BLACK is resuming a checkpoint.

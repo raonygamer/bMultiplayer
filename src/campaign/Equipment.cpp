@@ -6,7 +6,6 @@
 #include <foundry/black/Weapon.hpp>
 
 #include <algorithm>
-#include <bit>
 #include <limits>
 
 namespace multiplayer::campaign
@@ -34,38 +33,6 @@ namespace multiplayer::campaign
         }
         result.Fitted = Fitted & result.Weapons & result.Owned;
         return result;
-    }
-
-    bool Armory::Restore(black::Loadout& issue, const protocol::Equipment& state) noexcept
-    {
-        const auto* db = black::WeaponDatabase::Get();
-        if (!db || !state.Weapons || !state.Valid())
-            return false;
-        // BLACK builds both resource lists before allocating either gun. Resolve
-        // every name first so an absent definition leaves the native issue intact.
-        std::array<std::uint64_t, 2> names = {};
-        std::array<std::uint32_t, 2> rounds = {};
-        std::array<std::uint8_t, 2> owned = {}, fitted = {};
-        auto remaining = state.Weapons;
-        for (unsigned i = 0; remaining && i < issue.Weapons.size(); ++i)
-        {
-            const auto id = !i && state.Selected ? state.Selected - 1 : std::countr_zero(remaining);
-            const auto* entry = db->Definition(id);
-            if (!entry || !entry->Optics)
-                return false;
-            names[i] = entry->Name;
-            rounds[i] = std::min<std::uint32_t>(state.Loaded[id], entry->Optics->MagazineSize);
-            owned[i] = (state.Owned >> id) & 1u;
-            fitted[i] = (state.Fitted >> id) & 1u;
-            remaining &= ~(1u << id);
-        }
-        issue.Weapons = names;
-        issue.Rounds = rounds;
-        issue.Owned = owned;
-        issue.Suppressed = fitted;
-        issue.HealthPacks = state.Packs;
-        std::ranges::copy(state.Loose, issue.Ammo.begin());
-        return true;
     }
 
     void Armory::Synchronize(session::Session& network, const Player& local, bool transferring)

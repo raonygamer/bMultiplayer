@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Stock.hpp>
+#include <multiplayer/campaign/WeaponOrder.hpp>
 
 #include <runner/tests/Suite.hpp>
 
@@ -10,6 +11,36 @@ namespace
     constexpr Item Rifle{ ItemKind::Weapon, 5, 30 }; ///< Loaded from the shared rifle pool.
     constexpr Item Round{ ItemKind::Ammo, 3, 1 };    ///< A single rifle shot.
     constexpr Item Kit{ ItemKind::Kit, 0, 1 };       ///< Pouch entry.
+
+    /// The two native names can disagree with the server after a switch, a drop or a second retry.
+    void Checkpoint()
+    {
+        protocol::Equipment state;
+        state.Attempt = 1;
+        state.Weapons = (1u << 6) | (1u << 14) | (1u << 16);
+        for (const std::uint8_t held : { 6, 14, 16 })
+        {
+            state.Selected = held + 1;
+            for (const std::uint8_t next : { 6, 14, 16, 17, 255 })
+            {
+                const WeaponOrder order(state, { held, next });
+                const auto ids = order.Weapons();
+                RUNNER_CHECK(ids.size() == 3 && ids.front() == held);
+                if (next != held && next < protocol::Equipment::WeaponCount)
+                    RUNNER_CHECK(ids[1] == next);
+                RUNNER_CHECK(((1u << ids[0]) | (1u << ids[1]) | (1u << ids[2])) == state.Weapons);
+            }
+        }
+        state.Weapons &= ~(1u << 14);
+        const WeaponOrder pair(state, { 14, 14 });
+        RUNNER_CHECK(pair.Weapons().size() == 2 && pair.Weapons()[0] == 16 && pair.Weapons()[1] == 6);
+        state.Weapons = 1;
+        state.Selected = 0;
+        const WeaponOrder only(state, { 16, 6 });
+        RUNNER_CHECK(only.Weapons().size() == 1 && only.Weapons()[0] == 0);
+        state.Weapons = 0;
+        RUNNER_CHECK(WeaponOrder(state, { 16, 6 }).Weapons().empty());
+    }
 
     /// An empty magazine is still one weapon. A second copy requires another pickup.
     void Ownership()
@@ -192,6 +223,7 @@ namespace
     const Suite Dry(BRUNNER_TEST_NAME, "empty", Empty);               ///< No firing from reserves.
     const Suite Maximum(BRUNNER_TEST_NAME, "limits", Limits);         ///< No debt or overflow.
     const Suite Alternate(BRUNNER_TEST_NAME, "secondary", Secondary); ///< Independent launcher reserve.
+    const Suite Saved(BRUNNER_TEST_NAME, "checkpoint", Checkpoint);   ///< Private equipment and native order.
     const Suite Guns(BRUNNER_TEST_NAME, "ownership", Ownership);      ///< No duplicate drops.
     const Suite Ammo(BRUNNER_TEST_NAME, "magazines", Magazine);       ///< Atomic magazine debit.
     const Suite Refill(BRUNNER_TEST_NAME, "infinite", Infinite);      ///< Refill policy.

@@ -51,6 +51,17 @@ namespace multiplayer::session
         return &state;
     }
 
+    const Equipment* Session::EquipmentForSpawn(bool checkpoint) const noexcept
+    {
+        // A restored live record changes throughout the attempt. The reliable
+        // checkpoint can already be available before the next host sample.
+        if (checkpoint)
+            if (const auto* saved = EquipmentForLoad(true))
+                return saved;
+        const auto* live = EquipmentForLoad();
+        return live && (live->Flags & Equipment::Restored) ? live : nullptr;
+    }
+
     bool Session::CanPredictFire(unsigned weapon) const noexcept
     {
         const auto* state = EquipmentForLoad();

@@ -1,4 +1,5 @@
 #include <multiplayer/campaign/Armory.hpp>
+#include <multiplayer/campaign/WeaponOrder.hpp>
 #include <multiplayer/session/Session.hpp>
 
 #include <foundry/GAllocator.hpp>
@@ -13,6 +14,7 @@
 #include <bjit/hook/Manager.hpp>
 
 #include <algorithm>
+#include <bit>
 
 namespace multiplayer::campaign
 {
@@ -35,6 +37,9 @@ namespace multiplayer::campaign
         /// AL holds the primary definition, including the replacement at USA 0x1DEE67, before either weapon exists.
         constexpr CodeSite Primary = { { 0x001DEEA4 }, "88 44 24 14 8B 44 24 14 6A 00 50 53 C6 44 24 1C FF E8" };
 
+        /// EBX is still the player at the join after both magazine assignments and the starting ammunition bonus.
+        constexpr CodeSite Equipped = { { 0x001DF0EE }, "8B FB E8 ? ? ? ? 8B 8B 24 03 00 00 8D B3 F0 04 00 00" };
+
         /// @param key Packed weapon name.
         /// @return Definition index, or the catalogue limit for an absent weapon.
         std::uint8_t Definition(std::uint64_t key) noexcept
@@ -50,8 +55,8 @@ namespace multiplayer::campaign
 
     bool Armory::Install(foundry::HookGroup& hooks, session::Session& network)
     {
-        constexpr std::array Sites = { Respawn, Prepared, CheckBonus, CheckWeapon, ApplyBonus, ApplyWeapon, Primary };
-        if (!black::WeaponInstance::UpdateFire || !black::Loadout::SetDefault || !black::Loadout::Save || !black::WeaponInstance::SetRounds || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
+        constexpr std::array Sites = { Respawn, Prepared, CheckBonus, CheckWeapon, ApplyBonus, ApplyWeapon, Primary, Equipped };
+        if (!black::WeaponDatabase::Create || !black::WeaponInstance::UpdateFire || !black::Loadout::SetDefault || !black::Loadout::Save || !black::WeaponInstance::SetRounds || !black::Inventory::Limits || !black::WeaponDatabase::Current ||
             !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "mission supplies", Sites))
             return false;
         // The two trigger bytes forwarded at USA 0x1F027A select the primary
@@ -81,7 +86,7 @@ namespace multiplayer::campaign
         hooks.HookInstruction(Respawn.Address, [this, &network](InstructionContext& cpu)
         {
             retry = (cpu.GetRegister(Register::EAX) & 255u) != 0;
-            restoring = false;
+            restoring.reset();
             const auto* world = black::World::Get();
             if (retry && world && host && network.GetRoom().Mode == Role::Host &&
                 network.GetParticipant(0) == host && startLevel == world->Level && starting.Items.Count())
@@ -108,16 +113,11 @@ namespace multiplayer::campaign
         {
             if (network.GetRoom().Mode != Role::Guest)
                 return;
-            const auto* state = network.EquipmentForLoad();
-            // A guest can reach Continue before the new attempt is published.
-            // In that case use only the last saved issue for this connection.
-            if (retry && (!state || !(state->Flags & protocol::Equipment::Restored)))
-                state = network.EquipmentForLoad(true);
+            const auto* state = network.EquipmentForSpawn(retry);
             const auto* world = black::World::Get();
             const GPointer<black::Character> actor(cpu.GetRegister(Register::EBX));
-            if (state && world && actor && actor.Get() == &world->Local &&
-                (state->Flags & (protocol::Equipment::Saved | protocol::Equipment::Restored)))
-                restoring = Restore(actor->Checkpoint, *state);
+            if (state && world && actor && actor.Get() == &world->Local)
+                Restore(actor->Checkpoint, *state);
         });
         hooks.HookInstruction(CheckBonus.Address, [this](InstructionContext& cpu)
         {
@@ -140,7 +140,85 @@ namespace multiplayer::campaign
             if (!++spawn)
                 ++spawn;
         });
+        hooks.HookInstruction(Equipped.Address, [this, &network](InstructionContext& cpu)
+        {
+            if (!restoring)
+                return;
+            const auto* world = black::World::Get();
+            const GPointer<black::Character> actor(cpu.GetRegister(Register::EBX));
+            if (network.GetRoom().Mode == Role::Guest && world && actor && actor.Get() == &world->Local)
+                FinishRestore(*actor);
+            restoring.reset();
+        });
         return true;
+    }
+
+    void Armory::Restore(black::Loadout& issue, const protocol::Equipment& state) noexcept
+    {
+        const auto* db = black::WeaponDatabase::Get();
+        if (!db || !state.Weapons || !state.Valid())
+            return;
+        // BLACK builds both resource lists before allocating either gun. Resolve
+        // every name first so an absent definition leaves the native issue intact.
+        std::array<std::uint64_t, 2> names = {};
+        std::array<std::uint32_t, 2> rounds = {};
+        std::array<std::uint8_t, 2> owned = {}, fitted = {};
+        const WeaponOrder order(state, { Definition(issue.Weapons[0]), Definition(issue.Weapons[1]) });
+        const auto weapons = order.Weapons();
+        for (std::size_t i = 0; i < weapons.size() && i < names.size(); ++i)
+        {
+            const auto id = weapons[i];
+            const auto* entry = db->Definition(id);
+            if (!entry || !entry->Optics)
+                return;
+            names[i] = entry->Name;
+            rounds[i] = std::min<std::uint32_t>(state.Loaded[id], entry->Optics->MagazineSize);
+            owned[i] = (state.Owned >> id) & 1u;
+            fitted[i] = (state.Fitted >> id) & 1u;
+        }
+        issue.Weapons = names;
+        issue.Rounds = rounds;
+        issue.Owned = owned;
+        issue.Suppressed = fitted;
+        issue.HealthPacks = state.Packs;
+        std::ranges::copy(state.Loose, issue.Ammo.begin());
+        restoring = state;
+    }
+
+    void Armory::FinishRestore(black::Character& actor)
+    {
+        const auto db = *black::WeaponDatabase::Current;
+        if (!db)
+            return;
+        auto remaining = restoring->Weapons;
+        const auto slots = actor.Carried.GetSlots();
+        for (const auto gun : slots)
+        {
+            if (!gun || gun->ID >= Inventory::WeaponCount || !(remaining & (1u << gun->ID)))
+                continue;
+            remaining &= ~(1u << gun->ID);
+            if (gun->Secondary)
+                gun->Secondary->Reserve = restoring->Alternate[gun->ID];
+        }
+        // Never substitute a waiting weapon for a native allocation that
+        // failed. BLACK owns those two slots and the attached animation state.
+        for (auto i = actor.Checkpoint.Weapons.size(); remaining && i < slots.size(); ++i)
+        {
+            if (slots[i])
+                continue;
+            const auto id = static_cast<unsigned>(std::countr_zero(remaining));
+            if (!db->CanCreate(id))
+                return;
+            const auto gun = black::WeaponDatabase::Create(db, GPointer<black::Character>::Of(&actor), id, 0u);
+            if (!gun)
+                return;
+            slots[i] = gun;
+            gun->Suppressed = (restoring->Fitted >> id) & 1u;
+            if (gun->Secondary)
+                gun->Secondary->Reserve = restoring->Alternate[id];
+            black::WeaponInstance::SetRounds(gun, std::min<std::uint32_t>(restoring->Loaded[id], gun->Optics->MagazineSize));
+            remaining &= ~(1u << id);
+        }
     }
 
     void Armory::MakeKit(const black::Loadout& issue, std::uint8_t primary, bool bonus) noexcept

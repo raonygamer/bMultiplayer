@@ -186,6 +186,9 @@ namespace multiplayer::session
         /// @param checkpoint Request the last saved equipment for a native retry.
         /// @return Owner-only loadout, absent before the initial issue.
         const protocol::Equipment* EquipmentForLoad(bool checkpoint = false) const noexcept;
+        /// @param checkpoint BLACK is continuing after a checkpoint failure.
+        /// @return The saved issue for a retry, or the personal live issue for an interrupted connection.
+        const protocol::Equipment* EquipmentForSpawn(bool checkpoint) const noexcept;
         /// @return Owner-only correction after the last outstanding weapon request.
         const protocol::Equipment* EquipmentForPlay() const noexcept;
         /// @param weapon Zero-based definition held by the local guest.

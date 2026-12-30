@@ -2192,6 +2192,14 @@ namespace
         advance(2);
         REQUIRE(client.EquipmentForPlay() && client.EquipmentForPlay()->Loaded[0] == 11);
         REQUIRE(client.EquipmentForLoad(true)->Loaded[0] == 12);
+        // Two consecutive wipes. The old restored attempt now has one fewer
+        // round. An early Continue must take the original checkpoint again.
+        REQUIRE(!client.EquipmentForSpawn(false));
+        issue.Flags = Equipment::Restored;
+        REQUIRE(server.PublishEquipment(1, issue));
+        advance(2);
+        REQUIRE(client.EquipmentForSpawn(false) && client.EquipmentForSpawn(false)->Loaded[0] == 11);
+        REQUIRE(client.EquipmentForSpawn(true) && client.EquipmentForSpawn(true)->Loaded[0] == 12);
         REQUIRE(client.RequestAction(Action::Fire, 2));
         advance(2);
         REQUIRE(!server.TakeAction(1, Action::Fire));
