@@ -85,7 +85,7 @@ namespace multiplayer::ui
         if (source.Read(pixels) && pixels.size() == static_cast<std::size_t>(format.Width * format.Height) * 4)
         {
             if (!image)
-                image = output->CreateNativeImage(format.Width, format.Height);
+                image = output->CreateDisplayImage(format.Width, format.Height);
             if (image)
                 output->UpdateNativeImage(image, pixels, format.Width * 4);
         }
