@@ -59,9 +59,6 @@ namespace multiplayer::campaign
         }
 
     private:
-        /// @param frame World camera to place.
-        void Place(black::CameraFrame& frame) const noexcept;
-
         const Actors& actors;                                     ///< Interpolated presentation used by the body.
         Sightline& sight;                                         ///< Shared world collision probe.
         FollowCamera camera;                                      ///< View selection and obstruction response.

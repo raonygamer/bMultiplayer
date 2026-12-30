@@ -74,7 +74,12 @@ def spectator(host, guest, ally):
     for turn in range(8):
         host.look(math.remainder(heading + math.pi * .5 * turn, math.tau))
         time.sleep(.5)
-        if not guest.probe()["body_visible"]:
+        watched = guest.probe()
+        # BLACK chooses detail and submits scenery from its own view before
+        # RenderWare draws. A late frame-only override leaves both at the body.
+        assert math.dist(watched["lod_eye"][:3], watched["eye"]) < .001, watched
+        assert math.dist(watched["lod_gaze"], watched["gaze"]) < .00001, watched
+        if not watched["body_visible"]:
             continue  # Camera obstruction can legitimately force eyes.
         actors = guest.probe("actors", joints=True)["actors"]
         subject = next(actor for actor in actors if actor["partner"] == 0)

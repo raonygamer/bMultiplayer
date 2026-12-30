@@ -1010,6 +1010,13 @@ namespace multiplayer::tests
             result["shoulder"] = static_cast<unsigned>(watch.Camera().GetMode());
             result["body_visible"] = watch.Camera().ShowsBody();
             result["can_switch"] = watch.CanSwitch();
+            if (const auto* camera = black::Camera::Get())
+            {
+                result["lod_eye"] = camera->Position;
+                campaign::Joint basis;
+                if (basis.Orient(camera->Orientation))
+                    result["lod_gaze"] = basis.Forward;
+            }
             if (const auto* display = black::Display::Get())
                 if (const auto* frame = display->Camera.GetFrame())
                 {

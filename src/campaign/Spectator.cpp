@@ -4,16 +4,28 @@
 #include <multiplayer/campaign/Player.hpp>
 
 #include <foundry/Logger.hpp>
+#include <foundry/Runner.hpp>
 #include <foundry/black/Character.hpp>
 #include <foundry/black/Display.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/display/FieldOfView.hpp>
+#include <foundry/game/CodeSearch.hpp>
+#include <foundry/game/CodeSite.hpp>
 
 #include <algorithm>
 #include <cmath>
 
 namespace multiplayer::campaign
 {
+    namespace
+    {
+        /// The current camera has finished its view controllers and is about to build the frustum.
+        ///
+        /// @note USA 0x20348D loads Camera::FieldOfView from EBX. The same camera supplies the world
+        ///       basis at 0x203518, the display projection at 0x20359A and the LOD eye at 0x1C5617.
+        constexpr foundry::game::CodeSite CommitView = { { 0x0020348D }, "F3 0F 10 83 50 07 00 00 F3 0F 59 05 ? ? ? ? F3 0F 59 05" };
+    }
+
     Spectator::Spectator(const Actors& characters, Sightline& cover) noexcept :
         actors(characters),
         sight(cover)
@@ -23,15 +35,20 @@ namespace multiplayer::campaign
     bool Spectator::Install(foundry::HookGroup& hooks)
     {
         using namespace black;
-        if (!GameCamera::Update || !DrawList::Draw || !Display::Current)
+        if (!Camera::Current || !DrawList::Draw || !Display::Current ||
+            !foundry::game::Present(foundry::game::CodeSearch(*foundry::GetRunner().Machine), "spectator camera", std::array{ CommitView }))
             return false;
-        hooks.HookFunction(GameCamera::Update, [this](auto& original, GPointer<GameCamera> scene)
+        hooks.HookInstruction(CommitView.Address, [this](bjit::hook::InstructionContext& cpu)
         {
-            original(scene);
-            const auto* display = target < Capacity ? Display::Get() : nullptr;
-            if (display && scene.Get() == &display->Camera)
-                if (auto* frame = scene->GetFrame())
-                    Place(*frame);
+            if (target >= Capacity)
+                return;
+            const GPointer<black::Camera> lens(cpu.GetRegister(bjit::guest::Register::EBX));
+            const auto* display = Display::Get();
+            if (!display || !lens || lens.Get() != black::Camera::Get() || !lens->Active || display->Camera.Target.Get() != &lens->View)
+                return;
+            lens->Orientation = FollowCamera::GetOrientation(view);
+            std::ranges::copy(view[3], lens->Position.begin());
+            lens->FieldOfView = static_cast<float>(foundry::display::GetFieldOfView());
         });
         hooks.HookFunction(DrawList::Draw, [this](auto& original, GPointer<DrawList> list)
         {
@@ -40,17 +57,6 @@ namespace multiplayer::campaign
                 original(list);
         });
         return true;
-    }
-
-    void Spectator::Place(black::CameraFrame& frame) const noexcept
-    {
-        for (auto* matrix : { &frame.Local, &frame.World })
-        {
-            matrix->Right.Direction = view[0];
-            matrix->Up.Direction = view[1];
-            matrix->Forward.Direction = view[2];
-            matrix->Position.Direction = view[3];
-        }
     }
 
     void Spectator::Update(API& network, black::World& world, const Player& local, std::uint64_t now, bool controls)
@@ -118,8 +124,6 @@ namespace multiplayer::campaign
             weapon->Stage = 0;
             weapon->ScopeReady = 0;
         }
-        if (auto* lens = black::Camera::Current ? black::Camera::Get() : nullptr; lens && lens->Active)
-            lens->FieldOfView = static_cast<float>(foundry::display::GetFieldOfView());
         auto placed = eye;
         // A render pose can arrive one tick after the player's view.
         // Preserve the chosen shoulder while the remote rig catches up.

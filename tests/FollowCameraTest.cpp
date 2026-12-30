@@ -17,6 +17,31 @@ namespace
         return 1.f;
     }
 
+    /// BLACK expands a unit quaternion without normalizing it first. Include rolled and half-turn
+    /// poses so every dominant component is exercised, including a wall-induced shoulder turn.
+    void Projection()
+    {
+        for (float yaw : { -180.f, -121.f, 0.f, 119.f, 179.999f })
+            for (float pitch : { -89.f, -16.f, 0.f, 43.f, 89.f })
+                for (float roll : { 0.f, .35f, 1.8f, 3.14159f })
+                {
+                    const float c = std::cos(roll), s = std::sin(roll);
+                    const auto basis = Joint::View(yaw, pitch).Transform({ { c, s, 0 }, { -s, c, 0 }, { 0, 0, 1 } });
+                    const ViewFrame view = { basis.Right, basis.Up, basis.Forward, { -190.f, 17.f, 70.f } };
+                    const auto rotation = FollowCamera::GetOrientation(view);
+                    const auto [x, y, z, w] = rotation;
+                    RUNNER_CHECK(std::abs(x * x + y * y + z * z + w * w - 1.f) < .000001f);
+                    Joint recovered;
+                    RUNNER_CHECK(recovered.Orient(rotation));
+                    for (unsigned i = 0; i < 3; ++i)
+                    {
+                        RUNNER_CHECK(std::abs(basis.Right[i] - recovered.Right[i]) < .000001f);
+                        RUNNER_CHECK(std::abs(basis.Up[i] - recovered.Up[i]) < .000001f);
+                        RUNNER_CHECK(std::abs(basis.Forward[i] - recovered.Forward[i]) < .000001f);
+                    }
+                }
+    }
+
     /// At every cardinal heading both shoulders move with the subject.
     void Angles()
     {
@@ -134,9 +159,10 @@ namespace
         }
     }
 
-    const Suite Motion(BRUNNER_TEST_NAME, "remote", Remote);     ///< Smoothed sight across packet boundaries.
-    const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);   ///< Shoulder and eye views.
-    const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);     ///< Obstruction and recovery.
-    const Suite Cover(BRUNNER_TEST_NAME, "wall", Wall);          ///< A shoulder still fits.
-    const Suite Failures(BRUNNER_TEST_NAME, "invalid", Blocked); ///< Failed probe.
+    const Suite Orientation(BRUNNER_TEST_NAME, "projection", Projection); ///< Render and culling axes agree.
+    const Suite Motion(BRUNNER_TEST_NAME, "remote", Remote);              ///< Smoothed sight across packet boundaries.
+    const Suite Sides(BRUNNER_TEST_NAME, "shoulders", Angles);            ///< Shoulder and eye views.
+    const Suite Doorway(BRUNNER_TEST_NAME, "corners", Door);              ///< Obstruction and recovery.
+    const Suite Cover(BRUNNER_TEST_NAME, "wall", Wall);                   ///< A shoulder still fits.
+    const Suite Failures(BRUNNER_TEST_NAME, "invalid", Blocked);          ///< Failed probe.
 }

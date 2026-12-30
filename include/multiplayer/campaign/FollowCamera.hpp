@@ -38,6 +38,35 @@ namespace multiplayer::campaign
             return outside;
         }
 
+        /// @param view Orthonormal right, up, forward and eye returned by the follow camera.
+        /// @return Unit rotation in BLACK's XYZW order.
+        /// @note USA 0x135C0 reconstructs the camera axes with the same products as Joint::Orient.
+        static std::array<float, 4> GetOrientation(const ViewFrame& view) noexcept
+        {
+            const auto& [right, up, forward, eye] = view;
+            const float trace = right[0] + up[1] + forward[2];
+            if (trace > 0.f)
+            {
+                const float scale = 2.f * std::sqrt(1.f + trace);
+                return { (up[2] - forward[1]) / scale, (forward[0] - right[2]) / scale, (right[1] - up[0]) / scale, scale * .25f };
+            }
+
+            // At a half turn the scalar part vanishes. Recover the largest
+            // axis component first so the divisor stays away from zero.
+            unsigned i = right[0] > up[1] ? 0 : 1;
+            if (forward[2] > view[i][i])
+                i = 2;
+            const unsigned j = (i + 1) % 3;
+            const unsigned k = (i + 2) % 3;
+            const float scale = 2.f * std::sqrt(1.f + view[i][i] - view[j][j] - view[k][k]);
+            std::array<float, 4> result;
+            result[i] = scale * .25f;
+            result[j] = (view[i][j] + view[j][i]) / scale;
+            result[k] = (view[i][k] + view[k][i]) / scale;
+            result[3] = (view[j][k] - view[k][j]) / scale;
+            return result;
+        }
+
         /// Settle onto the shoulder without travelling through scenery.
         /// @param subject Interpolated head and sight axes.
         /// @param elapsed Milliseconds since the preceding draw.
