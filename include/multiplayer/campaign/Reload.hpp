@@ -3,6 +3,8 @@
 #include <multiplayer/campaign/Stock.hpp>
 #include <multiplayer/campaign/WeaponClips.hpp>
 
+#include <optional>
+
 namespace multiplayer::campaign
 {
     /// The server owns each transfer point and the recovery after it. All times pause with the mission.
@@ -13,10 +15,10 @@ namespace multiplayer::campaign
         /// @param pool Reserve shared by all weapons using this ammunition.
         /// @param capacity Magazine size from the server database.
         /// @param actions Immutable mounted actions.
-        /// @param launch Begin the automatic reload embedded in a launcher shot.
         /// @param now Server time in milliseconds.
+        /// @param shotInterval Server firing interval for a launcher with an embedded reload. Omit for a separate reload.
         /// @return Whether a usable action began.
-        bool Begin(unsigned weapon, unsigned pool, unsigned capacity, const WeaponClips& actions, bool launch, std::uint64_t now) noexcept;
+        bool Begin(unsigned weapon, unsigned pool, unsigned capacity, const WeaponClips& actions, std::uint64_t now, std::optional<float> shotInterval = {}) noexcept;
 
         /// @param stock Inventory of the same participant.
         /// @param now Current simulation time in milliseconds.

@@ -129,7 +129,7 @@ namespace multiplayer::campaign
             }
             else
             {
-                const auto seconds = std::min(clip.Frames / 60.f, period);
+                const auto seconds = clip.ShotDuration(period);
                 if (age < seconds)
                 {
                     phase = (clip.Frames - 1.f) * age / seconds;

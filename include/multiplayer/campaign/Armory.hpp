@@ -109,8 +109,8 @@ namespace multiplayer::campaign
         /// @return Whether the player can fire, charging one round for a counted shot.
         bool Fire(std::uint8_t slot, unsigned weapon, bool suppressed) noexcept;
         /// @param slot Equipped participant.
-        /// @param launch True for an automatic reload embedded in a shot.
-        void StartReload(std::uint8_t slot, bool launch) noexcept;
+        /// @param shotInterval Firing interval for an embedded reload, absent for a standalone reload.
+        void StartReload(std::uint8_t slot, std::optional<float> shotInterval = {}) noexcept;
 
         /// @param issue Local BLACK checkpoint, before either weapon is loaded.
         /// @param state Individual server-authorized equipment.

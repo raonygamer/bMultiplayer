@@ -111,7 +111,7 @@ namespace multiplayer::campaign
         return true;
     }
 
-    void Armory::StartReload(std::uint8_t slot, bool launch) noexcept
+    void Armory::StartReload(std::uint8_t slot, std::optional<float> shotInterval) noexcept
     {
         auto& gear = active[slot]->Held;
         const auto id = gear.Equipped;
@@ -129,7 +129,7 @@ namespace multiplayer::campaign
         if (settings.Unlimited().value_or(black::World::Get()->SilverWeapons != 0))
             gear.Items.Refill(pool, mode.MagazineSize);
         if (gear.Items.Reserve(pool))
-            active[slot]->Loading.Begin(id, pool, mode.MagazineSize, *actions, launch, time);
+            active[slot]->Loading.Begin(id, pool, mode.MagazineSize, *actions, time, shotInterval);
     }
 
     bool Armory::HandleReload(std::uint8_t slot, bool request, bool interrupt) noexcept
@@ -138,7 +138,7 @@ namespace multiplayer::campaign
             return false;
         auto& reload = active[slot]->Loading;
         if (request && !reload.Active())
-            StartReload(slot, false);
+            StartReload(slot);
         if (interrupt)
             reload.Interrupt();
         return reload.Active();
@@ -235,7 +235,7 @@ namespace multiplayer::campaign
             if (!Fire(slot, weapon, suppressed))
                 return false;
             if (action == protocol::Action::Launch)
-                StartReload(slot, true);
+                StartReload(slot, interval);
             break;
         case protocol::Action::Throw:
             if (!Deposit(slot, { ItemKind::Ammo, 7, 1 }, true))

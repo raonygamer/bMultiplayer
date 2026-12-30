@@ -33,6 +33,14 @@ namespace multiplayer::campaign
         float ReloadFrame = -1.f;   ///< Native ammunition transfer event, including launchers, or negative if absent.
         float Stride = 0.f;         ///< Animation ticks per key interval.
 
+        /// @param interval Seconds between shots in the active server weapon table.
+        /// @return Duration of a single firing take, bounded by the next legal shot.
+        constexpr float ShotDuration(float interval) const noexcept
+        {
+            const float seconds = Frames / 60.f;
+            return interval > 0.f && interval < seconds ? interval : seconds;
+        }
+
         /// @param phase Animation ticks since this action started.
         /// @return Interpolated pose, clamped to the ends of this clip.
         ClipPose At(float phase) const noexcept;

@@ -4,7 +4,7 @@
 
 namespace multiplayer::campaign
 {
-    bool Reload::Begin(unsigned weapon, unsigned pool, unsigned capacity, const WeaponClips& actions, bool launch, std::uint64_t now) noexcept
+    bool Reload::Begin(unsigned weapon, unsigned pool, unsigned capacity, const WeaponClips& actions, std::uint64_t now, std::optional<float> shotInterval) noexcept
     {
         if (Active() || weapon >= Inventory::WeaponCount || pool >= Inventory::AmmoCount || !capacity ||
             capacity > std::numeric_limits<std::uint16_t>::max())
@@ -12,7 +12,7 @@ namespace multiplayer::campaign
         constexpr double Frame = 1000. / 60.;
         const auto start = static_cast<double>(now);
         const auto& loop = actions.Shells;
-        if (!launch && loop.Period > 0.f)
+        if (!shotInterval && loop.Period > 0.f)
         {
             if (!(loop.Open > 0.f && loop.Close > 0.f && loop.Period >= 1.f && loop.Transfer >= 0.f && loop.Transfer < loop.Period &&
                   loop.Open + loop.Period + loop.Close < 3600.f))
@@ -23,11 +23,14 @@ namespace multiplayer::campaign
         }
         else
         {
-            const auto& clip = launch ? actions.Shots[0] : actions.Reload;
+            const auto& clip = shotInterval ? actions.Shots[0] : actions.Reload;
             if (!(clip.ReloadFrame >= 0.f && clip.ReloadFrame < clip.Frames && clip.Frames < 3600.f))
                 return false;
-            transfer = start + clip.ReloadFrame * Frame;
-            end = start + clip.Frames * Frame;
+            // The firing take and its insertion marker run on the same clock.
+            // An ordinary magazine change keeps BLACK's 60 Hz choreography.
+            const auto duration = shotInterval ? 1000. * clip.ShotDuration(*shotInterval) : clip.Frames * Frame;
+            transfer = start + duration * clip.ReloadFrame / clip.Frames;
+            end = start + duration;
         }
         gun = weapon;
         ammo = pool;
