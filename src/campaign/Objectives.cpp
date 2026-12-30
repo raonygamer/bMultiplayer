@@ -4,12 +4,15 @@
 
 #include <foundry/Logger.hpp>
 #include <foundry/black/PickupManager.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 #include <map>
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     using namespace black;
     using protocol::Read;
     using protocol::Write;
@@ -112,21 +115,29 @@ namespace multiplayer::campaign
             return;
         // The server owns the pickup, script key, message and advancement. A guest
         // contributes only its latest accepted feet and never dispatches a script.
+        std::array<const Player*, Capacity> nearby = {};
+        std::size_t players = 0;
         for (std::uint8_t slot = 1; slot < Capacity; ++slot)
         {
             const auto* peer = network.GetPlayer(slot);
-            if (!peer || !Contact::Eligible(*peer, local, network.GetSampleAge(slot)))
+            if (peer && Contact::Eligible(*peer, local, network.GetSampleAge(slot)))
+                nearby[players++] = peer;
+        }
+        if (!players)
+            return;
+        for (std::size_t i = 0, count = PickupPool::GetCapacity(*manager); i < count; ++i)
+        {
+            auto* item = PickupPool::Find(*manager, i);
+            if (!item || !item->Active || item->Removing || item->Kind != 3 || !item->Object.ID() || state.Pickups.contains(item->Object.ID()))
                 continue;
-            for (std::size_t i = 0; i < manager->Items.size(); ++i)
-            {
-                auto& item = manager->Items[i];
-                if (!manager->Occupied[i] || !item.Active || item.Removing || item.Kind != 3 ||
-                    !Contact::Touches(peer->Feet, item.Position) || !item.Object.ID() || state.Pickups.contains(item.Object.ID()))
-                    continue;
-                // USA 0x1EAF0E queues removal for an objective contact. Pickup::Update
-                // then dispatches the level's collection actions at 0x1E4678.
-                PickupManager::Remove(manager, GPointer<Pickup>::Of(&item), 1);
-            }
+            // USA 0x1EAF0E queues one removal even when two players touch the same
+            // objective this frame. Pickup::Update dispatches its actions at 0x1E4678.
+            for (std::size_t j = 0; j < players; ++j)
+                if (Contact::Touches(nearby[j]->Feet, item->Position))
+                {
+                    PickupManager::Remove(manager, GPointer<Pickup>::Of(item), 1);
+                    break;
+                }
         }
     }
 
@@ -220,9 +231,12 @@ namespace multiplayer::campaign
         if (!manager)
             return;
         dirty = false;
-        for (auto& item : manager->Items)
-            if (item.Active && !item.Removing && state.Pickups.contains(item.Object.ID()))
-                PickupManager::Remove(manager, GPointer<Pickup>::Of(&item), 0);
+        for (std::size_t i = 0, count = PickupPool::GetCapacity(*manager); i < count; ++i)
+        {
+            auto* item = PickupPool::Find(*manager, i);
+            if (item && item->Active && !item->Removing && state.Pickups.contains(item->Object.ID()))
+                PickupManager::Remove(manager, GPointer<Pickup>::Of(item), 0);
+        }
     }
 
     void Objectives::Prepare(Player& local)

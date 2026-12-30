@@ -1,6 +1,7 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/UnitFile.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +9,8 @@
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     namespace
     {
         /// Collect the positions relevant to this machine's slot decisions.
@@ -72,7 +75,7 @@ namespace multiplayer::campaign
 
     bool WorldItems::WaitForSlot(const Parcel& item)
     {
-        const auto& manager = **black::PickupManager::Current;
+        auto& manager = **black::PickupManager::Current;
         const auto space = Supplies::Availability(manager);
         return space == Supplies::Space::Retiring || (space == Supplies::Space::Full && Supplies::Valid(manager, item) && Park());
     }
@@ -119,8 +122,11 @@ namespace multiplayer::campaign
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
             const auto& placed = ground[i];
-            auto& pickup = manager.Items[i];
-            if (!manager.Occupied[i] || !pickup.Active || pickup.Removing || (pickup.Flags & 8) || manager.Nearest.Get() == &pickup)
+            auto* current = PickupPool::Find(manager, i);
+            if (!current)
+                continue;
+            auto& pickup = *current;
+            if (!pickup.Active || pickup.Removing || (pickup.Flags & 8) || manager.Nearest.Get() == &pickup)
                 continue;
             if (!placed)
             {
@@ -131,7 +137,7 @@ namespace multiplayer::campaign
                 // storage which now belongs to a different stage (0x1E4643).
                 pickup.OnCollect = nullptr;
                 Erase(i);
-                return !manager.Occupied[i];
+                return !PickupPool::Find(manager, i);
             }
             if (placed->Reserved || !placed->Matches(pickup) || placed->Moving || placed->Donor || clock < placed->Locked)
                 continue;
@@ -151,10 +157,10 @@ namespace multiplayer::campaign
         if (!Defer(placed))
             return false;
         Erase(*candidate);
-        if (manager.Occupied[*candidate] && placed.Matches(manager.Items[*candidate]))
+        if (const auto* current = PickupPool::Find(manager, *candidate); current && placed.Matches(*current))
         {
             waiting.pop_back();
-            ground[*candidate] = placed;
+            Bind(*candidate, placed);
             return false;
         }
         if (hosting)
@@ -165,7 +171,7 @@ namespace multiplayer::campaign
     void WorldItems::Restock()
     {
         nextPlacement = clock + 250;
-        const auto& manager = **black::PickupManager::Current;
+        auto& manager = **black::PickupManager::Current;
         const Squad squad(network);
         if (!squad.Count)
             return;

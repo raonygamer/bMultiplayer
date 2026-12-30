@@ -54,7 +54,7 @@ namespace multiplayer::campaign
         }
 
     private:
-        /// One ground object bound to a slot in the title's 64-element pool.
+        /// One ground object bound to a slot in the title's paged pool.
         struct Placed
         {
             Parcel Item;                                 ///< Transferable contents.
@@ -115,6 +115,11 @@ namespace multiplayer::campaign
         /// @param pickup Native pickup.
         /// @return Stable script or synchronized drop identity, if this item participates.
         std::optional<Parcel> Identify(const black::Pickup& pickup) const;
+        /// @param index Native slot from the local manager.
+        /// @param placed Server-issued identity and the local object lifetime.
+        void Bind(std::size_t index, const Placed& placed);
+        /// @param index Slot whose association has retired. Does not remove a native object.
+        void Unbind(std::size_t index);
         /// @param key Host-issued identifier.
         /// @return Index of the matching local object while still present.
         std::optional<std::size_t> Locate(const Parcel& key) const;
@@ -210,7 +215,8 @@ namespace multiplayer::campaign
         Actors& actors;                                         ///< Host character dimensions.
         Sightline& sight;                                       ///< Shared cover checks on the simulation thread.
         std::array<Peer, Capacity> peers;                       ///< Per-connection state.
-        std::array<std::optional<Placed>, 64> ground;           ///< Native pickup pool bindings.
+        std::deque<std::optional<Placed>> ground;               ///< Bindings indexed by local slot. References survive page growth.
+        std::unordered_map<std::uint64_t, std::size_t> drops;   ///< Server key to active loose slot, including reserved transfers.
         std::unordered_map<std::uint64_t, PickupShare> mission; ///< Personal mission pickups, indexed by the title's object keys.
         std::unordered_map<std::uint64_t, PickupShare> loose;   ///< AI drops, including resting items already taken by the host.
         std::deque<std::uint64_t> retained;                     ///< At most one extra native pool of host-consumed loose supplies.

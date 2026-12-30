@@ -33,8 +33,8 @@ namespace multiplayer::campaign
         };
 
         /// @param manager Live native pool.
-        /// @return Whether a safe spawn is possible without invoking BLACK's own eviction policy.
-        static Space Availability(const black::PickupManager& manager) noexcept;
+        /// @return Whether a safe spawn is possible. A full table may acquire another page.
+        static Space Availability(black::PickupManager& manager);
         /// @param manager Active native pickup pool.
         /// @param parcel World item to create. The host records the initial physical position here.
         /// @param owner Authoritative thrower on the host, null for a guest replica.

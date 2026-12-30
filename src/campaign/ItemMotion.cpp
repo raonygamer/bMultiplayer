@@ -2,12 +2,15 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Collision.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 #include <cmath>
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     namespace
     {
         constexpr std::uint64_t SamplePeriod = 67; ///< At most 15 observations per second per moving pickup.
@@ -145,21 +148,20 @@ namespace multiplayer::campaign
         if (!black::Pickup::Refresh)
             return;
         auto& manager = **black::PickupManager::Current;
-        for (std::size_t i = 0; i < ground.size(); ++i)
+        if (const auto entry = drops.find(update.Key); entry != drops.end())
         {
-            if (!ground[i] || ground[i]->Item.Key != update.Key)
-                continue;
-            auto& placed = *ground[i];
-            auto& pickup = manager.Items[i];
-            if (!manager.Occupied[i] || !placed.Matches(pickup) || pickup.Physics)
-                continue;
-            placed.From = Frame(pickup);
+            const auto index = entry->second;
+            auto& placed = *ground[index];
+            auto* pickup = PickupPool::Find(manager, index);
+            if (!pickup || !placed.Matches(*pickup) || pickup->Physics)
+                return;
+            placed.From = Frame(*pickup);
             placed.Item.Point = update.Point;
             placed.Item.Basis = update.Basis;
             placed.Sample = clock;
             placed.Moving = true;
             if (!synced)
-                Follow(placed, pickup);
+                Follow(placed, *pickup);
             return;
         }
         for (auto& placed : waiting)

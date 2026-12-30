@@ -1,11 +1,14 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Weapon.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     using black::PickupManager;
     using black::World;
     using foundry::GPointer;
@@ -89,7 +92,10 @@ namespace multiplayer::campaign
         if (!index)
             return Finish(false);
         auto& manager = **PickupManager::Current;
-        auto& item = manager.Items[*index];
+        auto* pickup = PickupPool::Find(manager, *index);
+        if (!pickup)
+            return Finish(false);
+        auto& item = *pickup;
         const auto* actor = network.GetPlayer(network.GetRoom().Local);
         if (!actor || !Transfer::InReach(actor->Feet, message.Item.Point, body.Diameter, body.Height) || !Supplies::CanTake(manager, body, item))
             return Finish(false);

@@ -32,6 +32,7 @@
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/SoundQueue.hpp>
 #include <foundry/black/Weapon.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 #include <foundry/ui/debug/DebugWorkspace.hpp>
 #include <foundry/ui/screens/DifficultyScene.hpp>
 #include <foundry/ui/screens/OperatorProfileScene.hpp>
@@ -44,6 +45,7 @@
 
 namespace multiplayer::tests
 {
+    using foundry::fixes::PickupPool;
     using namespace black;
     using namespace foundry::debug::http;
 
@@ -473,17 +475,22 @@ namespace multiplayer::tests
             result["items"] = JSON::array();
             if (auto manager = *PickupManager::Current)
             {
-                result["capacity"] = manager->Occupied.size();
-                result["occupied"] = manager->Occupied.size() - std::ranges::count(manager->Occupied, 0);
+                const auto capacity = PickupPool::GetCapacity(*manager);
+                result["capacity"] = capacity;
+                unsigned occupied = 0;
                 unsigned dormant = 0;
                 const bool motion = request.Arguments.value("motion", false);
-                for (std::size_t i = 0; i < manager->Items.size(); ++i)
+                for (std::size_t i = 0; i < capacity; ++i)
                 {
-                    const auto& item = manager->Items[i];
+                    const auto* entry = PickupPool::Find(*manager, i);
+                    if (!entry)
+                        continue;
+                    ++occupied;
+                    const auto& item = *entry;
                     if (!item.Active || item.Removing)
                     {
                         // USA 0x1BED90 retains the slot of a script pickup with bit 3 set.
-                        if (manager->Occupied[i] && !item.Active && !item.Removing && (item.Flags & 8))
+                        if (!item.Active && !item.Removing && (item.Flags & 8))
                             ++dormant;
                         continue;
                     }
@@ -500,6 +507,7 @@ namespace multiplayer::tests
                     if (rigid && rigid->World)
                         result["items"].back()["motion"] = { { "step", rigid->World->Step }, { "linear", rigid->Linear }, { "angular", rigid->Angular }, { "rest", rigid->RestCount }, { "limit", rigid->World->RestSteps } };
                 }
+                result["occupied"] = occupied;
                 result["dormant"] = dormant;
             }
             return result;
@@ -581,8 +589,12 @@ namespace multiplayer::tests
             result["items"] = JSON::array();
             result["collectibles"] = JSON::array();
             result["rows"] = JSON::array();
-            for (const auto& item : manager->Items)
+            for (std::size_t i = 0, count = PickupPool::GetCapacity(*manager); i < count; ++i)
             {
+                const auto* entry = PickupPool::Find(*manager, i);
+                if (!entry)
+                    continue;
+                const auto& item = *entry;
                 if (!item.Active || item.Removing)
                     continue;
                 result["items"].push_back(item.Object.ID());

@@ -445,7 +445,7 @@ def slope_drop(host, guest):
 
 
 def busy_pool(host, guest):
-    """All 64 objects are in reach of the squad or tied to mission scripts."""
+    """Both donors can drop even when every native entry belongs to the squad or a script."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     start = host.probe()["position"][:3]
     original = contents(host)
@@ -460,17 +460,22 @@ def busy_pool(host, guest):
 
     before = bindings()
     assert len(before) == original["capacity"]
-    for client in (guest, host):
+    for count, client in enumerate((guest, host), 1):
         weapons = contents(client)["slots"]
         client.key("b", .1)
-        client.wait(lambda: contents(client)["transfer"] == "NO SPACE FOR DROP", "refuse an unsafe eviction", 6)
-        assert contents(client)["slots"] == weapons
-        assert bindings() == before and matching_drops(host, guest)
-    print("Both transfers were refused with all weapons, magazines and 64 native items intact", flush=True)
+        expected = original["capacity"] + count
+        client.wait(lambda: all(contents(c)["occupied"] == expected for c in (host, guest))
+                    and matching_drops(host, guest), "replicate the extra drop without eviction", 8)
+        assert sum(w[0] >= 0 for w in contents(client)["slots"]) == sum(w[0] >= 0 for w in weapons) - 1
+        assert bindings()[:len(before)] == before
+        for peer in (host, guest):
+            extras = [item for item in drops(peer) if item["index"] >= original["capacity"]]
+            assert len(extras) == count and all(item["kind"] == 2 for item in extras), extras
+    print("Both transfers succeeded with every original slot intact", flush=True)
 
 
 def full_drops(party, host, guest, ready):
-    """Recycle a full pool, admit a late peer, then restore every original loose pickup."""
+    """Extend a full pool, admit a late peer and collect the new weapons without displacing loose pickups."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     start = host.probe()["position"][:3]
     original = contents(host)
@@ -485,7 +490,8 @@ def full_drops(party, host, guest, ready):
         return [i for i in drops(host) if i["kind"] == 2]
 
     def full(*others):
-        return (all(contents(c)["occupied"] == original["capacity"] for c in (host, *others))
+        expected = original["capacity"] + len(weapons())
+        return (all(contents(c)["occupied"] == expected for c in (host, *others))
                 and matching_drops(host, *others))
 
     protected = scripts()
@@ -512,20 +518,15 @@ def full_drops(party, host, guest, ready):
         client.key("b", .1)
         client.wait(lambda: len(weapons()) == count and full(guest), "make room for the weapon", 8)
         assert sum(slot[0] >= 0 for slot in contents(client)["slots"]) == 1
-        assert scripts() == protected and len(boxes()) == len(supplies) - count
+        assert scripts() == protected and boxes() == supplies
         assert all(i["rounds"] == original["slots"][0][1] for i in weapons())
         print(f"{client.name} dropped in a full pool without changing any of {len(protected)} mission items", flush=True)
 
-    # Keep both weapons on the ground. Every arrival must make room for
-    # the nearby pair by displacing the distant pair, without a free slot.
-    assert set(supplies) - set(boxes()) == pairs[0]
     for visit in range(6):
         guest.move(stairs[visit % 2])
-        parked = pairs[1 - visit % 2]
-        guest.wait(lambda: set(supplies) - set(boxes()) == parked and full(guest),
-                   "swap the two boxes near the guest for the two distant ones", 6)
+        guest.wait(lambda: boxes() == supplies and full(guest), "keep both landings populated", 6)
         assert scripts() == protected and len(weapons()) == 2
-    print("Six visits restored two nearby boxes each with all 64 slots occupied", flush=True)
+    print("Both landings stayed populated through six visits", flush=True)
     guest.move(start)
 
     late = party.add("Late")
@@ -534,9 +535,9 @@ def full_drops(party, host, guest, ready):
     late.wait(lambda: full(guest, late), "load exactly the live contents of the pool", 10)
     for count, client in enumerate((guest, host), 1):
         take(client, weapons()[0]["position"])
-        client.wait(lambda: len(weapons()) == 2 - count and full(guest, late), "restore one box for each pickup", 8)
+        client.wait(lambda: len(weapons()) == 2 - count and full(guest, late), "retire the collected weapon on all three peers", 8)
         assert contents(client)["slots"] == carried[client], contents(client)["slots"]
-        assert scripts() == protected and len(boxes()) == len(supplies) - 2 + count
+        assert scripts() == protected and boxes() == supplies
     assert boxes() == supplies
     print(f"All three matched after recovering both magazines and all {len(supplies)} original boxes", flush=True)
 
@@ -629,8 +630,8 @@ def enemy_loot(party, host, guest, ready, shooter, *, donate=False):
     def replacements():
         return [item for item in drops(host) if frames.get(item["index"]) != item["spawn_frame"]]
 
-    host.wait(lambda: any(item["kind"] == 2 for item in replacements()), "recycle a slot for a rifle", 6)
-    guest.wait(lambda: matching_drops(host, guest), "restore every replacement under packet loss", 9)
+    host.wait(lambda: any(item["kind"] == 2 for item in replacements()), "allocate another slot for a rifle", 6)
+    guest.wait(lambda: matching_drops(host, guest), "replicate every added item under packet loss", 9)
     late = party.add("Late")
     late.join()
     ready(host, late)
@@ -640,7 +641,10 @@ def enemy_loot(party, host, guest, ready, shooter, *, donate=False):
     rifles = [item for item in replacements() if item["kind"] == 2 and math.dist(item["position"][:3], point) < 6]
     assert len(rifles) == 1, rifles
     print(f"{shooter.name} killed a soldier with players {distance:.1f} m apart and all {pool['capacity']} slots occupied", flush=True)
-    print(f"All three players matched {len(drops(host))} drops, recycled slots {len(replacements())}", flush=True)
+    assert all(item["index"] >= pool["capacity"] for item in replacements())
+    remaining = {item["index"]: item["spawn_frame"] for item in contents(host)["items"]}
+    assert frames.items() <= remaining.items()
+    print(f"All three players matched {len(drops(host))} drops including {len(replacements())} new slots", flush=True)
     if donation:
         original, carried = donation
         pistol = next(i for i in drops(host) if i["index"] == original["index"])

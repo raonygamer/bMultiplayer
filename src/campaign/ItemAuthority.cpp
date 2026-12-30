@@ -1,3 +1,4 @@
+#include <foundry/fixes/PickupPool.hpp>
 #include <multiplayer/campaign/Actors.hpp>
 #include <multiplayer/campaign/Injuries.hpp>
 #include <multiplayer/campaign/Sightline.hpp>
@@ -7,6 +8,8 @@
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     using protocol::ItemAction;
     using protocol::ItemInput;
 
@@ -201,7 +204,10 @@ namespace multiplayer::campaign
             const auto index = Locate(item);
             if (index)
             {
-                const auto authoritative = Identify(manager.Items[*index]);
+                const auto* contact = PickupPool::Find(manager, *index);
+                if (!contact)
+                    return reject();
+                const auto authoritative = Identify(*contact);
                 if (!authoritative || !authoritative->Same(item))
                     return reject();
                 const auto& placed = ground[*index];

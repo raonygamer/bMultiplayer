@@ -7,12 +7,15 @@
 #include <foundry/black/Collision.hpp>
 #include <foundry/black/Weapon.hpp>
 #include <foundry/debug/MissionTools.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 #include <cmath>
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     using foundry::GPointer;
 
     namespace
@@ -220,38 +223,34 @@ namespace multiplayer::campaign
         return false;
     }
 
-    Supplies::Space Supplies::Availability(const black::PickupManager& manager) noexcept
+    Supplies::Space Supplies::Availability(black::PickupManager& manager)
     {
-        auto state = Space::Full;
-        for (std::size_t i = 0; i < manager.Items.size(); ++i)
-        {
-            if (manager.Items[i].Removing)
-                state = Space::Retiring;
-            else if (!manager.Occupied[i])
-                return Space::Ready;
-        }
-        return state;
+        if (PickupPool::Prepare(manager))
+            return Space::Ready;
+        // With no extension available, prefer waiting for a pending collection to finish.
+        for (const auto& item : manager.Items)
+            if (item.Removing)
+                return Space::Retiring;
+        return Space::Full;
     }
 
     std::optional<std::size_t> Supplies::Place(black::PickupManager& manager, Parcel& parcel, const Player* owner)
     {
-        if (!Valid(manager, parcel) || Availability(manager) != Space::Ready)
+        if (!Valid(manager, parcel))
             return {};
-        const auto before = manager.Occupied;
+        const auto slot = PickupPool::Prepare(manager);
+        if (!slot)
+            return {};
         foundry::debug::LevelPickup placement{ static_cast<unsigned>(parcel.Kind), parcel.Variant, parcel.Point };
         if ((!owner || !Launch(*black::World::Get(), *owner, placement)) && !foundry::GetRuntime().GetMissionTools().GetLevels().Spawn(placement))
             return {};
+        auto* pickup = PickupPool::Find(manager, *slot);
+        if (!pickup || pickup->Kind != placement.Kind || pickup->Variant != placement.Variant)
+            return {};
         parcel.Point = placement.Position;
-        for (std::size_t i = 0; i < before.size(); ++i)
-        {
-            if (before[i] || !manager.Occupied[i])
-                continue;
-            auto& pickup = manager.Items[i];
-            if (parcel.Kind == ItemKind::Weapon)
-                pickup.Rounds = parcel.Amount;
-            return i;
-        }
-        return {};
+        if (parcel.Kind == ItemKind::Weapon)
+            pickup->Rounds = parcel.Amount;
+        return slot;
     }
 
     bool Supplies::CanTake(const black::PickupManager& manager, const black::Character& body, const black::Pickup& pickup) noexcept

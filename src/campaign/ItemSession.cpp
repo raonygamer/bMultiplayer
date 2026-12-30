@@ -1,11 +1,14 @@
 #include <multiplayer/campaign/WorldItems.hpp>
 
 #include <foundry/black/Weapon.hpp>
+#include <foundry/fixes/PickupPool.hpp>
 
 #include <algorithm>
 
 namespace multiplayer::campaign
 {
+    using foundry::fixes::PickupPool;
+
     using black::PickupManager;
     using black::World;
 
@@ -35,7 +38,9 @@ namespace multiplayer::campaign
         serial = sequence = 0;
         for (auto& peer : peers)
             peer = {};
-        ground = {};
+        drops.clear();
+        ground.clear();
+        ground.resize(std::tuple_size_v<decltype(PickupManager::Items)>);
         mission.clear();
         loose.clear();
         retained.clear();
@@ -65,7 +70,7 @@ namespace multiplayer::campaign
         }
         else
             Defer(*placed);
-        placed.reset();
+        Unbind(index);
         nextPlacement = 0;
     }
 
@@ -75,6 +80,10 @@ namespace multiplayer::campaign
         if (!Enabled())
             return;
         const auto room = network.GetRoom();
+        auto& manager = **PickupManager::Current;
+        const auto slots = PickupPool::GetCapacity(manager);
+        if (slots > ground.size())
+            ground.resize(slots);
         if (unit != player.Unit)
         {
             unit = player.Unit;
@@ -110,17 +119,19 @@ namespace multiplayer::campaign
                 peer.Outbox.pop_front();
             }
         }
-        auto& manager = **PickupManager::Current;
         for (std::size_t i = 0; i < ground.size(); ++i)
         {
-            auto& pickup = manager.Items[i];
-            if (ground[i] && (!manager.Occupied[i] || !ground[i]->Matches(pickup)))
+            auto* current = PickupPool::Find(manager, i);
+            if (ground[i] && (!current || !ground[i]->Matches(*current)))
                 Displace(i);
+            if (!current)
+                continue;
+            auto& pickup = *current;
             if (!ground[i])
             {
                 // BLACK creates additional ammunition and health independently
                 // of DropWeapon. These pool objects have no mission script key.
-                if (manager.Occupied[i] && pickup.Active && !pickup.Removing && !pickup.Object.ID() && pickup.Kind != 3 && pickup.Kind <= 4)
+                if (pickup.Active && !pickup.Removing && !pickup.Object.ID() && pickup.Kind != 3 && pickup.Kind <= 4)
                 {
                     if (room.Mode == Role::Host)
                         Track(i, Unassigned);
