@@ -172,7 +172,11 @@ namespace
         step(500);
         RUNNER_CHECK(!h.Listen(1) && !h.Listen(2) && !b.Listen(1));
         RUNNER_CHECK(b.Submit("/mute 1", b.GetAudience()) == session::ChatResult::Local);
-        RUNNER_CHECK(!b.GetSpeakers()[1]);
+        RUNNER_CHECK(!b.GetSpeakers()[1] && b.IsMuted(1));
+        RUNNER_CHECK(!b.SetMuted(1, audience[1] + 1, false) && b.IsMuted(1));
+        RUNNER_CHECK(!b.SetMuted(2, audience[2], true));
+        RUNNER_CHECK(b.SetMuted(1, audience[1], false) && !b.IsMuted(1));
+        RUNNER_CHECK(b.SetMuted(1, audience[1], true));
         RUNNER_CHECK(a.Speak(Tone(encoder)));
         step(600);
         RUNNER_CHECK(!b.Listen(1) && h.Listen(1).has_value() != dedicated);
@@ -301,6 +305,63 @@ namespace
         field.Heads[0] = { 0, 0, 4 };
         render();
         RUNNER_CHECK(result.RearLeft.back() > result.Left.back() && result.Room.back() == 0.f);
+    }
+
+    /// Measure the receiver passband without an asset bank, including the effects bus.
+    void Narrowband()
+    {
+        const auto energy = [](float frequency, bool nearby, bool filter, float gain)
+        {
+            SoundField field;
+            field.Nearby = nearby ? 1 : 0;
+            field.Heads[0] = { 0, 0, 2 };
+            Preferences options;
+            options.Colour = filter;
+            Acoustics speaker;
+            ReceiverCues cues;
+            speaker.Locate(field, 0, options.Distance);
+            OutputBlock result;
+            Block signal;
+            for (unsigned frame = 0; frame < 4; ++frame)
+            {
+                for (std::size_t i = 0; i < signal.size(); ++i)
+                    signal[i] = .13f * std::sin(2.f * std::numbers::pi_v<float> * frequency * (i + frame * signal.size()) / Voice::Rate);
+                result = {};
+                speaker.Add(signal, Signal::Voice, options, cues, result, gain);
+            }
+            float dry = 0.f, wet = 0.f;
+            for (std::size_t i = 0; i < signal.size(); ++i)
+            {
+                dry += result.Left[i] * result.Left[i];
+                wet += result.Room[i] * result.Room[i];
+            }
+            RUNNER_CHECK(std::abs(wet - dry * options.Reverb * options.Reverb) < .001f);
+            return std::sqrt(dry / signal.size());
+        };
+        const float speech = energy(1000, false, true, 1.f);
+        RUNNER_CHECK(speech > .08f && speech < .14f);
+        RUNNER_CHECK(energy(100, false, true, 1.f) < speech * .25f);
+        RUNNER_CHECK(energy(12000, false, true, 1.f) < speech * .25f);
+        RUNNER_CHECK(energy(12000, false, false, 1.f) > .08f);
+        RUNNER_CHECK(energy(12000, true, true, 1.f) == energy(12000, true, false, 1.f));
+        RUNNER_CHECK(energy(1000, false, true, 0.f) == 0.f);
+        RUNNER_CHECK(std::abs(energy(1000, false, true, .5f) - speech * .5f) < .0001f);
+    }
+
+    /// Volume is local and survives a mute, but never transfers to another occupant of a seat.
+    void Listener()
+    {
+        PlayerVolume level;
+        RUNNER_CHECK(level.Apply(0, false) == 0.f);
+        RUNNER_CHECK(level.Apply(21, false) == 1.f);
+        level.Percent = 50;
+        RUNNER_CHECK(level.Apply(21, false) == .5f);
+        RUNNER_CHECK(level.Apply(21, true) == 0.f);
+        RUNNER_CHECK(level.Apply(21, false) == .5f);
+        RUNNER_CHECK(level.Apply(22, false) == 1.f);
+        level.Percent = PlayerVolume::Maximum;
+        RUNNER_CHECK(level.Apply(22, false) == 1.5f);
+        RUNNER_CHECK(level.Apply(0, false) == 0.f && level.Percent == 100);
     }
 
     /// Measure the receiver alone without the speech or music masking a one-sample click.
@@ -434,6 +495,8 @@ namespace
     const Suite Detect(BRUNNER_TEST_NAME, "activation", Activation); ///< Voice activity and privacy.
     const Suite Proximity(BRUNNER_TEST_NAME, "distance", Distance);  ///< Per-talker hysteresis.
     const Suite Routing(BRUNNER_TEST_NAME, "spatial", Spatial);      ///< Orientation and room sends.
+    const Suite Filter(BRUNNER_TEST_NAME, "narrowband", Narrowband); ///< Distance and receiver colour.
+    const Suite Volume(BRUNNER_TEST_NAME, "listener", Listener);     ///< Per-participant levels and slot reuse.
     const Suite Static(BRUNNER_TEST_NAME, "squelch", Squelch);       ///< Local receiver sound and expiry.
     const Suite Wire(BRUNNER_TEST_NAME, "bounds", Bounds);           ///< One mono frame.
     const Suite Repair(BRUNNER_TEST_NAME, "loss", Loss);             ///< Reordering and concealment.

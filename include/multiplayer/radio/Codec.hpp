@@ -14,8 +14,15 @@ namespace multiplayer::radio
     class MULTIPLAYER_API Encoder final
     {
     public:
-        /// Prepares the encoder without opening a microphone.
-        Encoder();
+        /// Select the appropriate Opus application before encoding starts.
+        enum class Mode
+        {
+            Microphone, ///< Speech and optional radio effects.
+            Playback    ///< Mixed system audio, no speech processing.
+        };
+
+        /// @param mode Source of this independently coded track.
+        explicit Encoder(Mode mode = Mode::Microphone);
         /// Releases the private codec state.
         ~Encoder();
 

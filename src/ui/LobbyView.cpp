@@ -1,14 +1,17 @@
 #include <multiplayer/ui/LobbyView.hpp>
 
+#include <foundry/interface/MenuTiming.hpp>
 #include <foundry/ui/MenuFont.hpp>
 #include <foundry/ui/scene/CanvasScaler.hpp>
 #include <foundry/ui/scene/Navigation.hpp>
 #include <foundry/ui/scene/NodeTree.hpp>
+#include <foundry/ui/scene/Painter.hpp>
 #include <foundry/ui/scene/blueprints/ButtonPromptBlueprint.hpp>
-#include <foundry/ui/scene/components/ButtonGlyph.hpp>
+#include <foundry/ui/scene/components/ButtonSelector.hpp>
 #include <foundry/ui/scene/components/Fill.hpp>
 #include <foundry/ui/scene/components/Stack.hpp>
 #include <foundry/ui/scene/components/Text.hpp>
+#include <multiplayer/radio/VoiceGate.hpp>
 
 #include <algorithm>
 
@@ -20,13 +23,30 @@ namespace multiplayer::ui
         using foundry::ui::screens::Shaded;
         using foundry::ui::screens::ShadedFromARGB;
 
-        constexpr Colour Accent = ShadedFromARGB(0xFFFFD16E);    ///< Selected control.
-        constexpr Colour Secondary = ShadedFromARGB(0xFF9DB4A7); ///< Subtitles.
-        constexpr Colour Panel = ShadedFromARGB(0xD7121B18);     ///< Inactive row.
-        constexpr Colour Active = ShadedFromARGB(0xEB39483B);    ///< Highlight.
-        constexpr float Small = 14.f;                            ///< Section labels.
-        constexpr float CaptionSize = 19.f;                      ///< Primary buttons.
-        constexpr float EntrySize = 24.f;                        ///< Typed text.
+        constexpr Colour Secondary = ShadedFromARGB(0xFF86A68F); ///< Native unselected menu text.
+        constexpr Colour Panel = ShadedFromARGB(0x60000000);     ///< Keyboard only.
+        constexpr Colour Active = ShadedFromARGB(0xBC375346);    ///< Focused virtual key.
+        constexpr float Small = 11.5f;                           ///< Context text.
+        constexpr float CaptionSize = 12.f;                      ///< Menu button lettering.
+        constexpr float EntrySize = 14.f;                        ///< Typed text.
+        constexpr float Pitch = 21.f;                            ///< Touch and controller target including vertical breathing room.
+
+        /// A single segmented gain control shared by pointer and controller.
+        struct LevelMeter
+        {
+            int Percent = 0;      ///< Gain relative to the default voice level.
+            Colour Tint = Shaded; ///< Inherits the button's focus.
+
+            /// @param painter Recorder local to the meter.
+            /// @param size Allocated slider box.
+            void Draw(Painter& painter, Point size) const
+            {
+                constexpr int Count = radio::PlayerVolume::Maximum / 10;
+                const float step = size.X / Count;
+                for (int i = 0; i < Count; ++i)
+                    painter.Rectangle({ step * i, 0, step - 1.f, size.Y }, i * 10 < Percent ? Tint : Faded(Tint, .28f));
+            }
+        };
 
         /// @param tree Owning scene.
         /// @param parent Layout container.
@@ -70,46 +90,49 @@ namespace multiplayer::ui
         return { "123<456>789\b.0:\r", 4 };
     }
 
-    LobbyView::LobbyView(NodeTree& nodes) :
-        tree(nodes)
+    LobbyView::LobbyView(NodeTree& nodes, bool mission) :
+        tree(nodes),
+        inMission(mission)
     {
         const auto root = tree.GetRoot();
         *tree.Edit<CanvasScaler>(root) = { .Reference = foundry::ui::screens::Stage, .FollowsUIScale = false };
-        tree.Add<Fill>(tree.Create(root, "shade"), Fill{ .Tint = ShadedFromARGB(0xB007100E) });
-        const auto content = tree.Create(root, "campaign");
-        auto& area = tree.EditLayout(content);
-        area.Maximum.X = 962.f;
-        area.Align.X = .5f;
-        area.Padding = { 32.f, 20.f, 32.f, 18.f };
+        tree.Add<Fill>(tree.Create(root, "shade"), Fill{ .Tint = ShadedFromARGB(inMission ? 0xDA091210 : 0xA3091210) });
+        const auto content = tree.Create(root, "multiplayer");
+        auto& screen = tree.EditLayout(content);
+        screen.Maximum.X = 1040.f;
+        screen.Align.X = .5f;
+        screen.Padding = { 30.f, 18.f, 30.f, 14.f };
         tree.Add<Stack>(content, Stack{});
-        const auto strip = [&](std::string_view name, Length height, float gap)
-        {
-            const auto node = tree.Create(content, name);
-            tree.EditLayout(node).Height = height;
-            tree.Add<Stack>(node, Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = gap });
-            return node;
-        };
-        const auto top = strip("header", Length::Fixed(58.f), 0.f);
-        title = Label(tree, top, "title", 37.f);
-        auto& caption = *tree.Edit<Text>(title);
-        caption.Font = foundry::ui::GetBigFont().GetAddress();
-        caption.Value = "MULTIPLAYER";
-        region = Label(tree, top, "release", Small, 1.f);
-        tree.Edit<Text>(region)->Tint = Secondary;
-        const auto headers = strip("headings", Length::Fixed(30.f), 16.f);
-        heading = Label(tree, headers, "commands", Small);
-        status = Label(tree, headers, "status", Small);
-        const auto body = strip("columns", Length::Fill(), 16.f);
-        const auto list = tree.Create(body, "menu");
-        tree.Add<Stack>(list, Stack{ .Spacing = 4.f });
+        const auto top = tree.Create(content, "header");
+        tree.EditLayout(top).Height = Length::Fixed(56.f);
+        tree.Add<Stack>(top, Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 12.f });
+        const auto title = Label(tree, top, "title", 30.f);
+        tree.Edit<Text>(title)->Font = foundry::ui::GetBigFont().GetAddress();
+        tree.Edit<Text>(title)->Value = "MULTIPLAYER";
+        tree.EditLayout(title).Width = Length::Fit();
+        heading = Label(tree, top, "page", CaptionSize, .5f);
+        status = Label(tree, top, "status", Small, 1.f);
+        tree.EditLayout(status).Width = Length::Fraction(.27f);
+        const auto body = tree.Create(content, "body");
+        tree.EditLayout(body).Padding = { 0.f, 12.f, 0.f, 0.f };
+        tree.Add<Stack>(body, Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 42.f });
+        section = tree.Create(body, "controls");
+        tree.Add<Stack>(section, Stack{});
         for (auto& row : rows)
         {
-            row.Box = tree.Create(list, "row");
-            tree.EditLayout(row.Box).Padding = { 12.f, 3.f, 12.f, 3.f };
-            tree.Add<Fill>(row.Box, Fill{});
-            tree.Add<Stack>(row.Box, Stack{});
+            row.Box = tree.Create(section, "row");
+            auto& layout = tree.EditLayout(row.Box);
+            layout.Padding = { 8.f, 0.f, 8.f, 0.f };
+            tree.Add<ButtonSelector>(row.Box, ButtonSelector{ .Movie = ButtonSelector::Clip::Menu, .Frame = 0.f, .Lines = Shaded, .BoxWidth = {}, .BoxLeft = {}, .BarWidth = 2.f });
+            tree.Add<Stack>(row.Box, Stack{ .Direction = Stack::Axis::Horizontal });
             row.Label = Label(tree, row.Box, "action", CaptionSize);
-            row.Value = Label(tree, row.Box, "value", EntrySize);
+            if (!meter)
+            {
+                meter = tree.Create(row.Box, "volume");
+                tree.EditLayout(meter).Align.Y = .5f;
+                tree.Add<LevelMeter>(meter, LevelMeter{});
+            }
+            row.Value = Label(tree, row.Box, "value", CaptionSize, 1.f);
             const auto mark = [&](std::string_view name, Colour ink)
             {
                 const auto node = tree.Create(row.Value, name);
@@ -118,27 +141,28 @@ namespace multiplayer::ui
                 tree.EditLayout(node).Align.Y = .5f;
                 tree.EditLayout(node).Height = Length::Fixed(EntrySize);
             };
-            mark("selection", ShadedFromARGB(0x52FFD16E));
-            mark("caret", Accent);
+            mark("selection", ShadedFromARGB(0x668BAF97));
+            mark("caret", Shaded);
         }
-        const auto panel = tree.Create(body, "panel");
-        details = tree.Create(panel, "details");
-        tree.Add<Stack>(details, Stack{ .Spacing = 1.f });
+        const auto panel = tree.Create(body, "information");
+        details = tree.Create(panel, "items");
+        tree.EditLayout(details).Height = Length::Fit();
+        tree.Add<Stack>(details, Stack{});
         for (auto& line : info)
         {
             line.Box = tree.Create(details, "line");
-            tree.EditLayout(line.Box).Padding = { 10.f, 1.f, 10.f, 1.f };
-            tree.Add<Fill>(line.Box, Fill{ .Tint = Panel });
             tree.Add<Stack>(line.Box, Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 6.f });
             line.Label = Label(tree, line.Box, "item", Small);
             line.Value = Label(tree, line.Box, "detail", Small, 1.f);
         }
         keypad = tree.Create(panel, "keypad");
-        tree.Add<Stack>(keypad, Stack{ .Spacing = 3.f });
+        tree.EditLayout(keypad).Height = Length::Fixed(0.f);
+        tree.EditLayout(keypad).Width = Length::Fixed(258.f);
+        tree.Add<Stack>(keypad, Stack{ .Spacing = 2.f });
         for (std::size_t i = 0; i < keys.size(); ++i)
         {
             keyRows[i] = tree.Create(keypad, "keys");
-            tree.Add<Stack>(keyRows[i], Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 3.f });
+            tree.Add<Stack>(keyRows[i], Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 2.f });
             for (auto& key : keys[i])
             {
                 key = tree.Create(keyRows[i], "key");
@@ -146,21 +170,23 @@ namespace multiplayer::ui
                 Label(tree, key, "symbol", CaptionSize, .5f);
             }
         }
-
         hint = Label(tree, content, "hint", Small);
-        tree.EditLayout(hint).Height = Length::Fixed(39.f);
-        const auto footer = strip("footer", Length::Fixed(27.f), 22.f);
-        for (std::size_t i = 0; i < prompts.size(); ++i)
+        tree.EditLayout(hint).Height = Length::Fixed(24.f);
+        const auto footer = tree.Create(content, "commands");
+        tree.EditLayout(footer).Height = Length::Fixed(28.f);
+        tree.Add<Stack>(footer, Stack{ .Direction = Stack::Axis::Horizontal, .Spacing = 24.f });
+        const auto prompt = [&](ButtonPromptBlueprint button)
         {
-            ButtonPromptBlueprint prompt;
-            prompt.Key = i ? "K:ENTER" : "K:ESCAPE";
-            prompt.Button = i ? 0 : 1;
-            prompt.Tint = Shaded;
-            prompt.Size = Small;
-            prompts[i] = prompt.Construct(tree, footer);
-            tree.EditLayout(prompts[i]).Align.Y = .5f;
-            tree.Edit<Text>(tree.Find(prompts[i], "label"))->Font = foundry::ui::GetMenuFont().GetAddress();
-        }
+            button.Tint = Shaded;
+            button.Size = 12.f;
+            const auto node = button.Construct(tree, footer);
+            tree.EditLayout(node).Align.Y = .5f;
+            tree.Edit<Text>(tree.Find(node, "label"))->Font = foundry::ui::GetMenuFont().GetAddress();
+            return node;
+        };
+        back = prompt(ButtonPromptBlueprint::Back("BACK"));
+        confirm = prompt(ButtonPromptBlueprint::Confirm("CONFIRM"));
+        prompt(ButtonPromptBlueprint::Select("SELECT"));
     }
 
     void LobbyView::ShowPad(EntryPad pad, std::size_t selected)
@@ -186,7 +212,7 @@ namespace multiplayer::ui
                 auto& text = *tree.Edit<Text>(tree.Find(key, "symbol"));
                 text.Value = KeyLabel(token);
                 text.Size = columns == 6 ? Small : CaptionSize;
-                text.Tint = selected == position || token == '\r' ? Accent : Shaded;
+                text.Tint = selected == position || token == '\r' ? Shaded : Secondary;
             }
         }
     }
@@ -198,11 +224,13 @@ namespace multiplayer::ui
             auto& text = *tree.Edit<Text>(node);
             text.Value = value;
             text.Tint = tint;
+            text.Shadow = inMission;
         };
-        set(heading, panel.Title, Secondary);
-        set(status, panel.Status, Secondary);
-        set(region, panel.Region, Secondary);
-        set(hint, panel.Hint, panel.Alert ? Accent : Secondary);
+        set(heading, panel.Title, Shaded);
+        set(status, panel.Status, ShadedFromARGB(0xFFB2CBB9));
+        tree.EditLayout(section).Width = Length::Fraction(draft || panel.Roster || !panel.Details[0].Label.empty() ? .47f : .53f);
+        tree.EditTransform(confirm).Opacity = panel.Rows[panel.Selected - panel.First].Enabled ? 1.f : .46f;
+        set(hint, panel.Hint, panel.Alert ? ShadedFromARGB(0xFFFFA797) : Shaded);
         first = panel.First;
         visible = panel.Count;
         if (field)
@@ -211,39 +239,47 @@ namespace multiplayer::ui
             tree.EditTransform(selection).Visible = false;
             field = {};
         }
+        tree.EditTransform(meter).Visible = false;
+        auto& slider = tree.EditLayout(meter);
+        slider.Width = slider.Height = Length::Fixed(0.f);
         for (std::size_t i = 0; i < rows.size(); ++i)
         {
-            const auto& line = rows[i];
-            tree.EditTransform(line.Box).Visible = i < visible;
-            if (i >= visible)
-                continue;
             const auto& row = panel.Rows[i];
+            const auto& line = rows[i];
             const bool active = panel.Selected == i + first;
             const bool editing = active && draft;
-            auto& layout = tree.EditLayout(line.Box);
-            const auto height = visible > 5 ? 39.f : 46.f;
-            layout.Height = Length::Fixed(row.Field ? 66.f : height);
-            tree.Edit<Fill>(line.Box)->Tint = active ? Active : Panel;
-            tree.Edit<Stack>(line.Box)->Direction = row.Field ? Stack::Axis::Vertical : Stack::Axis::Horizontal;
-            auto& label = tree.EditLayout(line.Label);
-            label.Height = row.Field ? Length::Fixed(23.f) : Length::Fill();
-            label.Width = Length::Fill();
+            const bool shown = i < visible && (!draft || active);
+            tree.EditTransform(line.Box).Visible = shown;
+            tree.EditLayout(line.Box).Height = Length::Fixed(shown ? Pitch : 0.f);
+            if (!shown)
+                continue;
+            auto& border = *tree.Edit<ButtonSelector>(line.Box);
+            border.Frame = active ? ButtonSelector::OpenFrame : 0.f;
+            if (active && line.Box != marked)
+            {
+                marked = line.Box;
+                scan = 0.f;
+            }
             auto& value = tree.EditLayout(line.Value);
-            if (row.Field)
-                value.Width = Length::Fill();
-            else if (row.Value.empty())
+            if (row.Volume >= 0 && !i)
+            {
+                tree.EditTransform(meter).Visible = true;
+                slider.Height = Length::Fixed(10.f);
+                slider.Width = Length::Fixed(105.f);
+                *tree.Edit<LevelMeter>(meter) = { row.Volume, active ? Shaded : Secondary };
+                value.Width = Length::Fixed(59.f);
+            }
+            else if (row.Value.empty() && !row.Field)
                 value.Width = Length::Fixed(0.f);
             else
                 value.Width = Length::Fraction(panel.CompactValues ? .36f : .55f);
-            tree.Edit<Text>(line.Value)->Size = row.Field ? EntrySize : Small;
-            tree.Edit<Text>(line.Value)->Align.X = row.Field ? 0.f : 1.f;
-            auto tint = Secondary;
-            if (row.Enabled && active)
-                tint = Accent;
-            else if (row.Enabled && !row.Field)
-                tint = Shaded;
+            const auto idle = inMission ? ShadedFromARGB(0xFFB4CFBD) : Secondary;
+            auto tint = active ? Shaded : idle;
+            if (!row.Enabled)
+                tint = Faded(Shaded, .45f);
             set(line.Label, row.Label, tint);
-            set(line.Value, editing ? std::string(draft->Text()) : row.Value, row.Enabled ? Shaded : Secondary);
+            set(line.Value, editing ? std::string(draft->Text()) : row.Value, tint);
+            tree.Edit<Text>(line.Value)->Align.X = editing ? 0.f : 1.f;
             if (editing)
             {
                 field = line.Value;
@@ -256,35 +292,24 @@ namespace multiplayer::ui
         }
         tree.EditTransform(details).Visible = !draft;
         tree.EditTransform(keypad).Visible = draft.has_value();
+        tree.EditLayout(keypad).Height = Length::Fixed(draft ? 161.f : 0.f);
+        columns = 0;
         if (draft)
             ShowPad(EntryPad::For(draft->GetField()), key);
-        else
+        for (std::size_t i = 0; i < info.size(); ++i)
         {
-            columns = 0;
-            for (std::size_t i = 0; i < info.size(); ++i)
-            {
-                const auto& line = info[i];
-                const auto& row = panel.Details[i];
-                const bool local = panel.Local == i;
-                tree.EditTransform(line.Box).Visible = !row.Label.empty();
-                tree.EditLayout(line.Box).Height = panel.Roster ? Length::Fill() : Length::Fixed(42.f);
-                tree.EditLayout(line.Label).Width = Length::Fraction(panel.Roster ? .6f : .36f);
-                tree.Edit<Fill>(line.Box)->Tint = local ? Active : Panel;
-                const auto tint = panel.Roster && row.Enabled ? Shaded : Secondary;
-                set(line.Label, row.Label, local ? Accent : tint);
-                set(line.Value, row.Value, panel.Roster ? Secondary : Shaded);
-            }
+            const auto& line = info[i];
+            const auto& row = panel.Details[i];
+            const bool shown = !draft && !row.Label.empty() && (row.Enabled || !panel.Roster);
+            tree.EditTransform(line.Box).Visible = shown;
+            tree.EditLayout(line.Box).Height = Length::Fixed(shown ? Pitch : 0.f);
+            if (!shown)
+                continue;
+            const float fraction = panel.Roster ? .6f : .4f;
+            tree.EditLayout(line.Label).Width = Length::Fraction(row.Value.empty() ? 1.f : fraction);
+            set(line.Label, row.Label, panel.Roster && panel.Local != i ? Shaded : Secondary);
+            set(line.Value, row.Value, Shaded);
         }
-        const bool editable = panel.Selected >= first && panel.Selected - first < visible && panel.Rows[panel.Selected - first].Field;
-        tree.Edit<ButtonGlyph>(tree.Find(prompts[1], "glyph"))->Button = draft ? 12 : 0;
-        set(tree.Find(prompts[0], "label"), draft ? "CANCEL" : "BACK", Shaded);
-        tree.EditTransform(prompts[1]).Visible = !panel.CompactValues || panel.Rows[0].Enabled;
-        const char* action = editable ? "EDIT" : "SELECT";
-        if (panel.CompactValues)
-            action = "CHANGE";
-        else if (draft)
-            action = "APPLY";
-        set(tree.Find(prompts[1], "label"), action, Shaded);
         changed = true;
     }
 
@@ -319,6 +344,12 @@ namespace multiplayer::ui
 
     void LobbyView::Update(float delta)
     {
+        if (marked && scan < ButtonSelector::ScanFrames)
+        {
+            const float step = foundry::interface::MenuTiming::HasAnimations() ? delta * 30.f : ButtonSelector::ScanFrames;
+            scan = std::min(ButtonSelector::ScanFrames, scan + step);
+            tree.Edit<ButtonSelector>(marked)->Scan = scan;
+        }
         if (field)
         {
             elapsed += delta;
@@ -333,16 +364,14 @@ namespace multiplayer::ui
             return;
         width = span;
         changed = false;
-        Fit(title, 37.f);
         Fit(status, Small);
-        Fit(heading, Small);
+        Fit(heading, CaptionSize);
         Fit(hint, Small);
         for (std::size_t i = 0; i < visible; ++i)
         {
             const auto& row = rows[i];
-            const bool twoLines = tree.GetComponent<Stack>(row.Box)->Direction == Stack::Axis::Vertical;
-            Fit(row.Label, twoLines ? Small : CaptionSize);
-            Fit(row.Value, twoLines ? EntrySize : Small);
+            Fit(row.Label, CaptionSize);
+            Fit(row.Value, row.Value == field ? EntrySize : CaptionSize);
         }
         if (field)
             FitEntry();
@@ -356,9 +385,6 @@ namespace multiplayer::ui
 
     LobbyTarget LobbyView::TargetAt(Point point, std::size_t& index) const
     {
-        for (std::size_t i = 0; i < prompts.size(); ++i)
-            if (HitTest(tree, prompts[i], point))
-                return i ? LobbyTarget::Confirm : LobbyTarget::Back;
         for (std::size_t i = 0; i < visible; ++i)
             if (HitTest(tree, rows[i].Box, point))
             {
@@ -373,7 +399,20 @@ namespace multiplayer::ui
                         index = i * columns + j;
                         return LobbyTarget::Key;
                     }
+        if (HitTest(tree, back, point))
+            return LobbyTarget::Back;
+        if (HitTest(tree, confirm, point))
+            return LobbyTarget::Confirm;
         return LobbyTarget::None;
+    }
+
+    int LobbyView::VolumeAt(Point point) const
+    {
+        Affine inverse;
+        if (!tree.GetTransform(meter).Visible || !HitTest(tree, meter, point) || !tree.World(meter).Invert(inverse))
+            return -1;
+        const float x = inverse.Apply(point).X / std::max(1.f, tree.Slot(meter).Width);
+        return static_cast<int>(x * (radio::PlayerVolume::Maximum / 10) + .5f) * 10;
     }
 
     std::size_t LobbyView::GetPosition(Point point) const

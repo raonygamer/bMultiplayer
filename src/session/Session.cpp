@@ -54,6 +54,7 @@ namespace multiplayer::session
             history[record.Index].Last = now;
         }
         room.Members &= ~(1u << index);
+        sharing.Clear(index);
         peers[index] = {};
         traffic[index].Reset();
     }
@@ -62,6 +63,7 @@ namespace multiplayer::session
     {
         for (std::uint8_t i = 0; i < Capacity; ++i)
             Clear(i);
+        sharing.Reset();
         chat = {};
         pending = {};
         feedback.reset();

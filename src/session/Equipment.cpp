@@ -31,6 +31,11 @@ namespace multiplayer::session
         Write(outgoing, 0, record);
         if (!Transmit(slot, Kind::Equipment, sizeof(record)))
             return false;
+        if (!checkpoint && recipient.Pose.Gauge.Packs() != record.Packs)
+        {
+            recipient.Pose.Gauge.SetPacks(record.Packs);
+            recipient.PoseChanged = true;
+        }
         previous = record;
         return true;
     }

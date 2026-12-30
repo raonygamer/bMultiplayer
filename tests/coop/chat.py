@@ -24,7 +24,7 @@ def type_line(player, text):
 
 
 def compose(player, line):
-    player.key("slash" if line.startswith("/") else "t", .24)
+    player.key("slash" if line.startswith("/") else "y", .24)
     editor(player, True)
     type_line(player, line.removeprefix("/"))
 
@@ -50,18 +50,14 @@ def chat_room(party):
     guest = party.add("Delta", lobby=True)
     join_by_port(guest, party.port)
     for player in (host, guest):
-        if player is host:
-            press(player, "Up")  # Close Server stays last.
-        press(player, "Up", "Return")
+        press(player, "Up", "Up", "Return")  # Both roles keep chat directly above Leave / Close.
         editor(player, True)
         time.sleep(.35)
         type_line(player, "ready")
         press(player, "Return")
         editor(player, False)
         assert received(player, "ready")["style"] == 0
-        press(player, "Down")
-        if player is host:
-            press(player, "Down")
+        press(player, "Down", "Down")
     host.wait(lambda: len(history(host)) == len(history(guest)) == 2, "share both lines", 4)
     assert history(host) == history(guest) and history(host)[0]["name"] != history(host)[1]["name"]
     compose(guest, "never sent")

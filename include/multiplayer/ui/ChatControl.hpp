@@ -11,6 +11,8 @@ namespace multiplayer::ui
     class ChatControl
     {
     public:
+        static constexpr auto DefaultKey = "Y"; ///< T belongs to BLACK's suppressor toggle.
+
         /// @param service Session owning the history for the room.
         explicit ChatControl(session::Session& service);
         /// Release a live editor before unloading this mod.

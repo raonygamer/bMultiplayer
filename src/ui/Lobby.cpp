@@ -1,5 +1,6 @@
 #include <multiplayer/ui/Lobby.hpp>
 
+#include <multiplayer/campaign/Pause.hpp>
 #include <multiplayer/ui/Callsigns.hpp>
 #include <multiplayer/ui/LobbyScene.hpp>
 
@@ -46,9 +47,11 @@ namespace multiplayer::ui
         return {};
     }
 
-    Lobby::Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings) :
+    Lobby::Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings, RadioControl& radio, ScreenShare& share) :
         Settings(settings),
         Network(service),
+        Radio(radio),
+        Share(share),
         Chat(service)
     {
         const auto control = [this](black::FrontEnd& front)
@@ -87,20 +90,36 @@ namespace multiplayer::ui
             const auto room = Network.GetRoom();
             if (room.Local >= Capacity)
                 return;
+            const auto add = [&](std::string_view id, std::string_view label, LobbyPage page)
+            {
+                MenuButton button = { std::string(id), MenuLabel::Literal(std::string(label)), MenuCallback([this, page](black::FrontEnd& front)
+                {
+                    auto* shown = foundry::GetRuntime().GetPages().Shown();
+                    const auto current = Network.GetRoom();
+                    if (current.GetLocalPlayer() >= Capacity || (page == LobbyPage::Rules && current.Mode != Role::Host))
+                        return false;
+                    return front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, page));
+                }) };
+                menu.Buttons.insert(std::ranges::find(menu.Buttons, "quit", &MenuButton::ID), std::move(button));
+            };
             if (room.Mode == Role::Host)
             {
-                const auto add = [&](std::string_view id, std::string_view label, LobbyPage page)
+                const auto* game = black::Game::Get();
+                if (!room.IsDedicatedServer() && game && !game->Paused && (!game->PauseRequest || game->ShowPause))
                 {
-                    MenuButton button = { std::string(id), MenuLabel::Literal(std::string(label)), MenuCallback([this, page](black::FrontEnd& front)
+                    MenuButton suspend = { "bmultiplayer-pause", MenuLabel::Text("bmultiplayer/pause_game"), MenuCallback([this](black::FrontEnd& front)
                     {
-                        auto* shown = foundry::GetRuntime().GetPages().Shown();
-                        return Network.GetRoom().Mode == Role::Host && front.GetRequested().empty() && shown && shown->Follow(std::make_unique<LobbyScene>(*this, page));
+                        if (!front.GetRequested().empty() || !campaign::Pause::Suspend(Network.GetRoom()))
+                            return false;
+                        // Rebuild without PAUSE GAME and focus the native Continue action.
+                        return front.Open(PauseMenuScene::Movie);
                     }) };
-                    menu.Buttons.insert(std::ranges::find(menu.Buttons, "quit", &MenuButton::ID), std::move(button));
-                };
+                    const auto resume = std::ranges::find(menu.Buttons, "continue", &MenuButton::ID);
+                    menu.Buttons.insert(resume == menu.Buttons.end() ? resume : resume + 1, std::move(suspend));
+                }
                 add("bmultiplayer-rules", "SERVER RULES", LobbyPage::Rules);
-                add("bmultiplayer-players", "MANAGE PLAYERS", LobbyPage::Players);
             }
+            add("bmultiplayer-players", "MANAGE SQUAD", LobbyPage::Players);
             auto restart = std::ranges::find(menu.Buttons, "restart-mission", &MenuButton::ID);
             if (room.Mode == Role::Guest && restart != menu.Buttons.end())
                 restart = menu.Buttons.erase(restart);

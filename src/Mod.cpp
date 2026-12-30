@@ -16,6 +16,7 @@
 #include <multiplayer/ui/Lobby.hpp>
 #include <multiplayer/ui/MissionResults.hpp>
 #include <multiplayer/ui/RadioControl.hpp>
+#include <multiplayer/ui/ScreenShare.hpp>
 
 #include <foundry/Features.hpp>
 #include <foundry/I18n.hpp>
@@ -203,7 +204,12 @@ namespace multiplayer
                 {
                     background.reset();
                     if (mode == Role::Offline && !members)
+                    {
+                        share.StopWatching();
+                        if (share.Pending() || share.IsSharing())
+                            share.Stop();
                         return;
+                    }
                 }
                 using namespace std::chrono;
                 const auto now = static_cast<std::uint64_t>(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());
@@ -263,10 +269,10 @@ namespace multiplayer
                     reloading = reload;
                 }
                 Supplies.Synchronize(Network, local, Effects.GetItems().Transferring());
-                Network.EndFrame();
                 if (dedicated)
                 {
                     radio.Update(Network, false);
+                    Network.EndFrame();
                     return;
                 }
                 const auto room = Network.GetRoom();
@@ -284,9 +290,12 @@ namespace multiplayer
                                      game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending &&
                                      (local.Waiting || local.Down || foundry::GetRuntime().GetFeatures().GetInterface().GetHUD().IsPlayerHUDShown()) && !scenes.CapturesInput();
                 radio.Update(Network, playing && !Pause.HasMenu() && !Pause.IsLocked() && !backpack.Visible() && !lobby.Chat.Visible(), Effects.GetLife().GetSpectator().GetView());
+                const bool menu = !game || !game->IsInMission() || Pause.HasMenu();
+                share.Update(!game || (!game->Next && (menu || Effects.GetLife().Watching() < Capacity)), menu);
+                Network.EndFrame();
                 const bool visible = !Pause.HasMenu() && !lobby.Chat.Visible() && (Pause.IsLocked() || playing);
                 if (!hud && visible)
-                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause, radio.GetStatus());
+                    hud = &scenes.Push<ui::HUD>(Network, Effects.GetLife(), Characters, Pause, radio.GetStatus(), backpack.GetArt());
                 else if (hud && !visible)
                 {
                     scenes.Remove(*hud);
@@ -312,6 +321,7 @@ namespace multiplayer
             campaign::Progression Missions;                                                     ///< Guest mission transitions.
             session::Session Network;                                                           ///< Shared service.
             ui::RadioControl radio;                                                             ///< Mission voice never owns the game mix.
+            ui::ScreenShare share = { Network, radio };                                         ///< User-selected media for this room.
             foundry::events::EventBus::Subscription debugMenu;                                  ///< Block offline debug tools throughout guest admission and play.
             campaign::Actors Characters = { Network, Settings };                                ///< Native partner and AI controllers.
             campaign::Armory Supplies = { Settings, Characters.GetWeaponLibrary() };            ///< Server equipment balances.
@@ -332,7 +342,7 @@ namespace multiplayer
             campaign::Simulation simulation = { Network, Characters, Supplies, Effects.GetLife(), Effects.GetTravel() }; ///< Server controllers.
             ui::Backpack backpack;                                                                                       ///< In-world item inspection and sharing.
             ui::HUD* hud = nullptr;                                                                                      ///< Scene stack owns the party overlay.
-            ui::Lobby lobby = { Network, Effects.GetLife(), Settings };                                                  ///< Native multiplayer pages.
+            ui::Lobby lobby = { Network, Effects.GetLife(), Settings, radio, share };                                    ///< Native multiplayer pages.
             std::optional<campaign::Dedicated> dedicated;                                                                ///< Unattended retail mission driver.
             campaign::PlayerSampler sampler;                                                                             ///< Reads local state at the wire cadence.
             Player local;                                                                                                ///< Most recent sample.

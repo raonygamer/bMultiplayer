@@ -1,5 +1,7 @@
 #include <multiplayer/campaign/Player.hpp>
 
+#include <multiplayer/campaign/Health.hpp>
+
 #include <foundry/GAllocator.hpp>
 #include <foundry/Logger.hpp>
 #include <foundry/black/Game.hpp>
@@ -132,6 +134,8 @@ namespace multiplayer::campaign
         sample.View = { view.Right.Direction, view.Up.Direction, view.Forward.Direction, view.Position.Direction };
         std::copy_n(player.Position.begin(), 3, sample.Feet.begin());
         sample.Down = player.LifeState == 2 || player.LifeState == 3;
+        sample.Gauge.SetHealth(sample.Down ? 0.f : player.Health / Health::AtPercent(sample.Difficulty, 100));
+        sample.Gauge.SetPacks(player.HealthPacks);
         if (!sample.Down && sample.Playing && (Actions() & (1u << 2)))
             sample.Stance |= Player::Using;
         if (const auto weapon = player.Carried.Weapon; weapon && !sample.Down)

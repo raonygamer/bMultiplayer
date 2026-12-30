@@ -28,6 +28,8 @@ namespace
         player.Feet = { 200, 18, -8 };
         player.Movement = { 1, 0, 0 };
         player.SampleTime = 65532;
+        player.Gauge.SetHealth(.5f);
+        player.Gauge.SetPacks(2);
         player.Speed = 6.5f;
         player.Yaw = -180;
         player.Pitch = 90;
@@ -62,6 +64,24 @@ namespace
         RUNNER_CHECK(DecodeState(data, player, receipts));
         RUNNER_CHECK(player.Speed == 6.5f && player.Yaw == -180 && player.Pitch == 90);
         RUNNER_CHECK(receipts.Shots == 43 && receipts.World == 15 && player.SampleTime == 65532);
+        RUNNER_CHECK(player.Gauge.Health() == 32 && player.Gauge.Packs() == 2);
+        for (unsigned packs = 0; packs < 4; ++packs)
+        {
+            for (unsigned points = 0; points <= Vitals::Full; ++points)
+            {
+                auto encoded = data;
+                player.Gauge.SetPacks(packs);
+                player.Gauge.SetHealth(static_cast<float>(points) / Vitals::Full);
+                EncodeState(encoded, player, receipts);
+                Player decoded;
+                RUNNER_CHECK(DecodeState(encoded, decoded, receipts));
+                RUNNER_CHECK(decoded.Gauge.Packs() == packs && decoded.Gauge.Health() == points);
+            }
+        }
+        player.Gauge.SetHealth(.00001f);
+        RUNNER_CHECK(player.Gauge.Health() == 1);
+        player.Gauge.SetHealth(std::numeric_limits<float>::quiet_NaN());
+        RUNNER_CHECK(!player.Gauge.Health() && player.Gauge.Packs() == 3);
     }
 
     /// Negative transitions and out-of-range flags cannot release a streaming barrier.

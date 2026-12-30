@@ -24,8 +24,12 @@ namespace multiplayer::ui
         Browse,   ///< Discovered LAN games.
         Direct,   ///< Enter an IPv4 endpoint.
         Room,     ///< Live roster.
-        Players,  ///< Guests and server moderation.
-        Player,   ///< Confirm removal of a particular participant.
+        Players,  ///< All people in the squad, local sharing controls and moderation.
+        Watch,    ///< Video, sound or both from a specific stream.
+        Player,   ///< Local sound and viewing controls for a particular participant.
+        Remove,   ///< Confirm removal or a ban on the selected occupant.
+        Sharing,  ///< Source, optional sound, resolution and frame rate.
+        Radio,    ///< Personal microphone and listening settings.
         Bans,     ///< Blocked installation keys.
         Unban,    ///< Confirm restoring access to one key.
         Operator, ///< Delegated mission controls.
@@ -47,7 +51,7 @@ namespace multiplayer::ui
         void FrontEndUpdate(black::FrontEnd& frontEnd) override;
         /// @return Whether a fade must finish before the next scene.
         bool Release() override;
-        /// @return Whether the scene finished fading out.
+        /// @return Whether the native page may replace this one.
         bool IsPlayedOut() const override;
 
     private:
@@ -63,9 +67,13 @@ namespace multiplayer::ui
         /// @param destination New menu step.
         void Open(LobbyPage destination);
         /// @param frontEnd Title menu to resume when leaving.
-        void GoBack(black::FrontEnd& frontEnd);
+        /// @return Whether the previous step accepted navigation.
+        bool GoBack(black::FrontEnd& frontEnd);
         /// @param frontEnd Active title menu.
-        void Confirm(black::FrontEnd& frontEnd);
+        /// @return Whether this choice was accepted.
+        bool Confirm(black::FrontEnd& frontEnd);
+        /// @return Row occupied by host-controlled rules on this side of the room.
+        std::size_t RulesRow() const noexcept;
         /// @param mode Network operation.
         void Connect(Role mode);
         /// @param direction Cycle between LAN, private and public hosting.
@@ -88,6 +96,15 @@ namespace multiplayer::ui
         void ShowManagement(LobbyPanel& panel);
         /// @param frontEnd Pause or title menu to return to.
         void Manage(black::FrontEnd& frontEnd);
+        /// @param panel Local radio, peer audio or screen-sharing page.
+        void ShowMedia(LobbyPanel& panel) const;
+        /// @param direction Step to the previous or next setting, zero to confirm.
+        void AdjustManager(int direction);
+        /// @param seat Participant with a live voice or screen.
+        /// @return Short state for the player's row.
+        std::string MediaStatus(std::uint8_t seat) const;
+        /// @return True if the selected participant still owns the seat shown in the list.
+        bool IsCurrent() const noexcept;
         /// @param direction Scroll direction.
         void Step(int direction);
         /// @return Chat precedes the host's final Close Server command.
@@ -122,6 +139,7 @@ namespace multiplayer::ui
         void Command(char command);
 
         Lobby& lobby;                                                  ///< Settings and transport outlive the page.
+        const bool fromPause;                                          ///< Return to the in-mission menu without closing the room.
         LobbyView view;                                                ///< Native scene controls.
         LobbyPage page;                                                ///< Current step.
         session::Hosting hosting;                                      ///< Options for the room being created.
@@ -142,14 +160,26 @@ namespace multiplayer::ui
         std::string_view error;                                        ///< Validation or transport feedback.
         std::vector<Offer> servers;                                    ///< Snapshot displayed to the operator.
         Callsigns names;                                               ///< Stable party labels.
-        bool fromPause = false;                                        ///< Return to the in-mission menu without closing the room.
         std::optional<ServerRules> rules;                              ///< Last rendered host settings.
         Room room;                                                     ///< Last rendered room state.
         std::uint8_t level = 0;                                        ///< Selected disc resource on the operator page.
         std::uint8_t difficulty = 0;                                   ///< Selected retail difficulty on the operator page.
         std::array<std::uint32_t, Capacity> participants = {};         ///< Last displayed slot owners.
         float elapsed = 0.f;                                           ///< Time since polling the room.
-        float opacity = 1.f;                                           ///< Menu fade.
+        std::size_t playerRow = 0;                                     ///< Return to the same row in the squad.
+        SeatMask talking = 0;                                          ///< Last displayed remote voice activity.
+        SeatMask muted = 0;                                            ///< Local chat and voice mutes.
+        SeatMask audible = 0;                                          ///< Broadcasts that include audio.
+        SeatMask watched = 0;                                          ///< Currently subscribed sources.
+        SeatMask shared = 0;                                           ///< Current remote broadcasts.
+        std::string sourceStatus;                                      ///< Last visible sharing state.
+        bool sharing = false;                                          ///< Local capture is running.
+        bool pending = false;                                          ///< A consent prompt is open.
+        bool viewing = false;                                          ///< The screen viewer owns input.
+        bool floating = false;                                         ///< Preferred playback layout for the selected peer.
+        bool audio = false;                                            ///< Explicit source audio consent for one broadcast.
+        bool banning = false;                                          ///< Removal confirmation also blocks future admission.
+        float opacity = 0.f;                                           ///< Enter and leave animation using the native front-end clock.
         bool leaving = false;                                          ///< Releasing the title movie.
         bool dragging = false;                                         ///< Mouse selection began in the draft.
     };

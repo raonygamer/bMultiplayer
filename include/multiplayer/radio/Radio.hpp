@@ -73,6 +73,7 @@ namespace multiplayer::radio
         Status status;                                      ///< Presentation only.
         std::uint32_t owner = 0;                            ///< Current local seat incarnation.
         std::uint32_t press = 0;                            ///< Unique generation for each key press.
+        std::uint32_t microphone = 0;                       ///< Beginning a new input invalidates queued blocks from the old one.
         std::uint32_t serial = 0;                           ///< Only transmitted blocks advance the wire sequence.
         std::uint64_t sampled = 0;                          ///< Last publication of local camera and microphone options in milliseconds.
         bool held = false;                                  ///< The current stream belongs to an uninterrupted press.

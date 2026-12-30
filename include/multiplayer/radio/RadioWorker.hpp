@@ -56,7 +56,8 @@ namespace multiplayer::radio
         /// @param stop Ends before the mod and its host output are released.
         void Run(std::stop_token stop);
         /// Rechecks the title-thread input lease even when opening a device took a long time.
-        void Capture();
+        /// @param key Press observed before copying its associated device preferences.
+        void Capture(std::uint32_t key);
         /// Detach under the mixer's callback lock, then discard unplayed samples.
         void Detach();
         /// Drain per-occupant datagrams and pace decoding from the output callback.

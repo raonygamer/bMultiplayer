@@ -69,7 +69,7 @@ namespace multiplayer::campaign
         {
             if (dedicated || menu)
                 cpu.ContinueAt(Handled.Address);
-            else if (guest && owned && locked)
+            else if (owned && locked)
                 cpu.ContinueAt(CheckPage.Address);
         });
         hooks.HookInstruction(Stream.Address, [this](bjit::hook::InstructionContext& cpu)
@@ -80,7 +80,7 @@ namespace multiplayer::campaign
         hooks.HookInstruction(Request.Address, [this](bjit::hook::InstructionContext& cpu)
         {
             using bjit::guest::Register;
-            if (!guest && !owned)
+            if (!active && !owned)
                 return;
             const foundry::GPointer<black::Game> game(cpu.GetRegister(Register::EDX));
             if (!game || !game->IsInMission() || game->Next)
@@ -141,6 +141,21 @@ namespace multiplayer::campaign
         return true;
     }
 
+    bool Pause::Suspend(const Room& room) noexcept
+    {
+        if (room.Mode != Role::Host || room.GetLocalPlayer() >= Capacity)
+            return false;
+        auto* game = black::Game::Get();
+        if (!game || !game->IsInMission() || game->Next || game->Paused || game->PauseRequest || game->Stalled ||
+            game->MissionState.Phase.Get() == &game->Failed || game->MissionState.Phase.Get() == &game->Ending)
+            return false;
+        // 0x20D545 checks ShowPause after suspending the world. The host already
+        // has the page open, so do not start another pause group or save the mix twice.
+        game->ShowPause = 0;
+        game->PauseRequest = 1;
+        return true;
+    }
+
     void Pause::Update(API& network, const Player& local)
     {
         const auto room = network.GetRoom();
@@ -150,16 +165,16 @@ namespace multiplayer::campaign
                              game->MissionState.Phase.Get() != &game->Failed && game->MissionState.Phase.Get() != &game->Ending;
         if (room.Mode == Role::Host && room.Members != 1)
         {
-            const std::array<std::uint8_t, 3> status = { local.Level, local.Load, mission && game->Paused && game->ShowPause };
+            const std::array<std::uint8_t, 3> status = { local.Level, local.Load, mission && game->Paused && (menu || game->ShowPause) };
             network.Publish(protocol::PauseChannel, status);
         }
-        guest = mission && room.Mode == Role::Guest && room.Local < Capacity;
-        if (!guest || owner != network.GetParticipant(0))
+        active = mission && (room.Mode == Role::Guest || room.Mode == Role::Host) && room.GetLocalPlayer() < Capacity;
+        if (!active || owner != network.GetParticipant(0))
         {
             locked = menu = false;
             owner = network.GetParticipant(0);
         }
-        if (!guest)
+        if (!active || room.Mode != Role::Guest)
             return;
 
         // An expired sample during a network interruption is not a resume.

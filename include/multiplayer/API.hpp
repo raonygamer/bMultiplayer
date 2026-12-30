@@ -163,6 +163,47 @@ namespace multiplayer
         }
     };
 
+    /// Public part of the verified health and inventory records. Presentation only.
+    struct Vitals
+    {
+        static constexpr unsigned Full = 63; ///< Six bits for health. The other two hold zero through three kits.
+
+        std::uint8_t Value = 0; ///< Packed representation appended to each authoritative pose.
+
+        /// @param fraction Health divided by the full pool for this difficulty.
+        constexpr void SetHealth(float fraction) noexcept
+        {
+            unsigned fill = 0;
+            if (fraction >= 1.f)
+                fill = Full;
+            else if (fraction > 0.f)
+            {
+                fill = static_cast<unsigned>(fraction * Full + .5f);
+                if (!fill)
+                    fill = 1;
+            }
+            Value = static_cast<std::uint8_t>((Value & ~Full) | fill);
+        }
+
+        /// @param kits Carried first aid, capped at the native three.
+        constexpr void SetPacks(unsigned kits) noexcept
+        {
+            Value = static_cast<std::uint8_t>((Value & Full) | ((kits < 3 ? kits : 3) << 6));
+        }
+
+        /// @return Remaining health in units of 1 / Full.
+        constexpr unsigned Health() const noexcept
+        {
+            return Value & Full;
+        }
+
+        /// @return Number of filled crosses.
+        constexpr unsigned Packs() const noexcept
+        {
+            return Value >> 6;
+        }
+    };
+
     /// Sample of one participant, in the sender's campaign.
     struct Player
     {
@@ -194,6 +235,7 @@ namespace multiplayer
         std::uint8_t Variant = 0;       ///< Weapon set.
         std::uint8_t BonusM16A2 = 0;    ///< Additional starting weapon in the retail loadout.
         std::uint8_t Weapon = 0;        ///< One-based weapon catalogue ID or zero if unknown.
+        Vitals Gauge = {};              ///< Public health and first aid from the server.
         std::uint16_t SampleTime = 0;   ///< Server pose clock modulo 65536 ms for remote playback only.
         ViewFrame View = {};            ///< Right, up, forward and eye.
         Vector Feet = {};               ///< World position.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(bMultiplayer VERSION 0.3.75 LANGUAGES C CXX)
+project(bMultiplayer VERSION 0.3.76 LANGUAGES C CXX)
 
 if(NOT TARGET bFoundry::SDK)
     set(BRUNNER_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../bRunner" CACHE PATH "bRunner checkout with bFoundry")
@@ -24,9 +24,11 @@ block()
 endblock()
 
 add_library(CampaignNetwork OBJECT
+    src/protocol/Screen.cpp
     src/protocol/Voice.cpp
     src/radio/Acoustics.cpp
     src/radio/VoiceGate.cpp
+    src/radio/ScreenSound.cpp
     src/radio/AudioBridge.cpp
     src/radio/Radio.cpp
     src/radio/RadioWorker.cpp
@@ -35,6 +37,8 @@ add_library(CampaignNetwork OBJECT
     src/radio/RoomProbe.cpp
     src/radio/Encoder.cpp
     src/radio/Receiver.cpp
+    src/session/Pictures.cpp
+    src/session/Sharing.cpp
     src/session/VoiceInbox.cpp
     src/campaign/ArmPose.cpp
     src/campaign/Event.cpp
@@ -176,12 +180,16 @@ add_library(bMultiplayer SHARED
     src/ui/LobbyScene.cpp
     src/ui/LobbyAccess.cpp
     src/ui/Moderation.cpp
+    src/ui/SquadMedia.cpp
+    src/ui/ScreenShare.cpp
+    src/ui/ScreenViewer.cpp
     src/ui/Operator.cpp
     src/ui/LobbyView.cpp)
 add_library(bMultiplayer::SDK ALIAS bMultiplayer)
 target_include_directories(bMultiplayer PUBLIC include)
 target_compile_features(bMultiplayer PUBLIC cxx_std_23)
 target_link_libraries(bMultiplayer PRIVATE CampaignNetwork Opus::opus PUBLIC bFoundry::SDK)
+include(cmake/ScreenShare.cmake)
 foreach(target CampaignNetwork bMultiplayer)
     target_compile_definitions(${target} PRIVATE MULTIPLAYER_BUILD)
     set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON SKIP_BUILD_RPATH ON)
@@ -218,6 +226,10 @@ brunner_test_option(BMULTIPLAYER_BUILD_TESTS "Build bMultiplayer tests")
 if(BMULTIPLAYER_BUILD_TESTS)
     enable_testing()
     brunner_add_test(campaign-radio tests/RadioTest.cpp LIBRARIES bMultiplayer::SDK)
+    brunner_add_test(campaign-screen tests/ScreenTest.cpp LIBRARIES bMultiplayer::SDK)
+    if(screen_abis)
+        brunner_add_test(campaign-screen-codec tests/ScreenCodecTest.cpp LIBRARIES bMultiplayer::SDK)
+    endif()
     brunner_add_test(campaign-chat tests/ChatTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-access tests/AccessTest.cpp LIBRARIES bMultiplayer::SDK)
     brunner_add_test(campaign-animation tests/WeaponClipsTest.cpp LIBRARIES bMultiplayer::SDK)

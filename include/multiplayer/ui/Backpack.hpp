@@ -28,6 +28,12 @@ namespace multiplayer::ui
             return page != nullptr;
         }
 
+        /// @return The same title-lifetime icon cache used by the squad markers.
+        ItemArt& GetArt() noexcept
+        {
+            return art;
+        }
+
     private:
         foundry::input::ModAction inventory; ///< Rebindable backpack key.
         foundry::input::ModAction drop;      ///< Direct weapon drop.

@@ -16,7 +16,7 @@ namespace multiplayer::ui
 
     ChatControl::ChatControl(session::Session& service) :
         network(service),
-        speak(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "chat", { "bmultiplayer/chat", DesktopKeys::Code("T"), -1 }, ButtonBit(PadInput::DoubleTap)),
+        speak(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "chat", { "bmultiplayer/chat", DesktopKeys::Code(DefaultKey), -1 }, ButtonBit(PadInput::DoubleTap)),
         slash(foundry::GetRuntime().GetFeatures().GetSettings(), "bmultiplayer", "command", { "bmultiplayer/command", DesktopKeys::Code("Slash"), -1 })
     {
         speak.SetActive(false);

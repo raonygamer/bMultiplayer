@@ -55,7 +55,8 @@ namespace multiplayer::radio
         /// @param options Local playback preferences.
         /// @param cues Local receiver sound bank.
         /// @param output Shared mix block.
-        void Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output) noexcept;
+        /// @param gain Local per-participant level applied before the room send.
+        void Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output, float gain = 1.f) noexcept;
 
         /// @return Whether the local receiver still needs playout after the last voice packet.
         bool HasTail() const noexcept
@@ -83,8 +84,7 @@ namespace multiplayer::radio
         Route target;                     ///< Destination for the next ramp.
         bool placed = false;              ///< Hysteresis has an earlier position.
         bool keyed = false;               ///< Previous signal had active speech.
-        float low = 0;                    ///< Radio high-pass memory.
-        float high = 0;                   ///< Radio low-pass memory.
+        std::array<float, 4> band = {};   ///< Two low-cut poles and two high-cut poles for the receiver.
         unsigned burst = 0;               ///< Picks alternate recordings for each speaker.
         std::size_t remaining = 0;        ///< Receiver samples still to mix.
         float duck = 1.f;                 ///< Level of the key-down sound under the first word.

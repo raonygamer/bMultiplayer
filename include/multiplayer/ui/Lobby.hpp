@@ -13,6 +13,9 @@
 /// BLACK front-end integration.
 namespace multiplayer::ui
 {
+    class RadioControl;
+    class ScreenShare;
+
     /// @param error Last server response or timeout.
     /// @return Status line for a pending guest.
     MULTIPLAYER_API std::string_view Admission(JoinError error) noexcept;
@@ -24,13 +27,17 @@ namespace multiplayer::ui
         /// @param service Campaign transport owned by the mod.
         /// @param life Local recovery and regroup requests.
         /// @param settings Host preferences and synchronized room rules.
-        Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings);
+        /// @param radio Local voice controls and sound levels.
+        /// @param share Consent and playback controls for this room.
+        Lobby(session::Session& service, campaign::Life& life, campaign::RoomSettings& settings, RadioControl& radio, ScreenShare& share);
 
         /// Enters the room after selecting a profile, saving or quitting.
         void Update();
 
         campaign::RoomSettings& Settings;                ///< Rules for this room.
         session::Session& Network;                       ///< Borrowed until shutdown.
+        RadioControl& Radio;                             ///< Same choices in the lobby and the pause menu.
+        ScreenShare& Share;                              ///< Owns capture across page transitions.
         ChatControl Chat;                                ///< Chat input for the menu and the mission.
         foundry::events::EventBus::Subscription Title;   ///< Title button edits.
         foundry::events::EventBus::Subscription Pause;   ///< Co-op pause actions.

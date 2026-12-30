@@ -91,7 +91,7 @@ namespace multiplayer::radio
         bool changed = false;
         for (std::uint8_t slot = 0; slot < Capacity; ++slot)
         {
-            const auto id = owner && preferences.Volume > 0.f ? listeners[slot] : 0;
+            const auto id = owner && preferences.Volume > 0.f && preferences.Levels[slot] > 0.f ? listeners[slot] : 0;
             if (id != audio.Occupants[slot].load(std::memory_order_relaxed))
             {
                 audio.Occupants[slot] = id;
@@ -112,12 +112,21 @@ namespace multiplayer::radio
         }
 
         const auto now = RadioWorker::Time();
+        if (microphone != preferences.Device)
+        {
+            microphone = preferences.Device;
+            audio.Key = 0;
+            if (sent)
+                network.Speak(Voice{ ++serial });
+            held = sent = false;
+            wake = true;
+        }
         // Close a stale lease before the next capture. Only manual transmit requires a fresh press.
         const bool expired = held && now >= audio.Until.load(std::memory_order_relaxed);
         blocked = pressed && preferences.Input == Mode::PushToTalk && (blocked || expired);
         pressed = pressed && owner && !expired && !blocked && preferences.Input != Mode::ListenOnly;
         // Sample at most once per 10 ms during speech, with an immediate snapshot at each new press.
-        if (owner && (held != pressed || ((wake || pressed || status.Speakers) && now - sampled >= 10)))
+        if (owner && (changed || held != pressed || ((wake || pressed || status.Speakers) && now - sampled >= 10)))
         {
             const auto* player = network.GetPlayer(local);
             if (!listener && player)

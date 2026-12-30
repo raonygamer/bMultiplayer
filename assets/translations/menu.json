@@ -1,5 +1,6 @@
 {
   "keys": {
+    "bmultiplayer/pause_game": "PAUSE GAME",
     "bmultiplayer/regroup": "REGROUP (HOLD)",
     "bmultiplayer/inventory": "INVENTORY",
     "bmultiplayer/drop_weapon": "DROP WEAPON",
@@ -7,7 +8,10 @@
     "bmultiplayer/command": "CHAT COMMAND",
     "bmultiplayer/radio": "PUSH TO TALK",
     "bmultiplayer/squad_radio": "SQUAD RADIO",
-    "bmultiplayer/voice_mode": "MICROPHONE",
+    "bmultiplayer/voice_mode": "VOICE MODE",
+    "bmultiplayer/voice_device": "INPUT DEVICE",
+    "bmultiplayer/system_default": "SYSTEM DEFAULT",
+    "bmultiplayer/unavailable": "DISCONNECTED",
     "bmultiplayer/voice_activity": "VOICE ACTIVATION",
     "bmultiplayer/listen_only": "LISTEN ONLY",
     "bmultiplayer/mic_gain": "MIC GAIN",
@@ -21,6 +25,7 @@
   },
   "translations": {
     "fr": {
+      "bmultiplayer/pause_game": "METTRE EN PAUSE",
       "bmultiplayer/regroup": "REGROUPER (MAINTENIR)",
       "bmultiplayer/inventory": "INVENTAIRE",
       "bmultiplayer/drop_weapon": "LÂCHER L'ARME",
@@ -28,7 +33,10 @@
       "bmultiplayer/command": "COMMANDE",
       "bmultiplayer/radio": "RADIO (MAINTENIR)",
       "bmultiplayer/squad_radio": "RADIO D'ÉQUIPE",
-      "bmultiplayer/voice_mode": "MICROPHONE",
+      "bmultiplayer/voice_mode": "MODE VOCAL",
+      "bmultiplayer/voice_device": "ENTRÉE AUDIO",
+      "bmultiplayer/system_default": "PAR DÉFAUT",
+      "bmultiplayer/unavailable": "DÉCONNECTÉE",
       "bmultiplayer/voice_activity": "DÉTECTION VOCALE",
       "bmultiplayer/listen_only": "ÉCOUTE SEULE",
       "bmultiplayer/mic_gain": "GAIN DU MICRO",
@@ -41,6 +49,7 @@
       "bmultiplayer/radio_only": "RADIO SEULE"
     },
     "de": {
+      "bmultiplayer/pause_game": "SPIEL PAUSIEREN",
       "bmultiplayer/regroup": "SAMMELN (HALTEN)",
       "bmultiplayer/inventory": "INVENTAR",
       "bmultiplayer/drop_weapon": "WAFFE ABLEGEN",
@@ -48,7 +57,10 @@
       "bmultiplayer/command": "CHATBEFEHL",
       "bmultiplayer/radio": "FUNK (HALTEN)",
       "bmultiplayer/squad_radio": "TRUPPFUNK",
-      "bmultiplayer/voice_mode": "MIKROFON",
+      "bmultiplayer/voice_mode": "SPRACHMODUS",
+      "bmultiplayer/voice_device": "EINGABEGERÄT",
+      "bmultiplayer/system_default": "SYSTEMSTANDARD",
+      "bmultiplayer/unavailable": "GETRENNT",
       "bmultiplayer/voice_activity": "SPRACHAKTIVIERUNG",
       "bmultiplayer/listen_only": "NUR HÖREN",
       "bmultiplayer/mic_gain": "MIKROFONPEGEL",
@@ -61,6 +73,7 @@
       "bmultiplayer/radio_only": "NUR FUNK"
     },
     "it": {
+      "bmultiplayer/pause_game": "METTI IN PAUSA",
       "bmultiplayer/regroup": "RIUNISCI (TIENI PREMUTO)",
       "bmultiplayer/inventory": "INVENTARIO",
       "bmultiplayer/drop_weapon": "LASCIA ARMA",
@@ -68,7 +81,10 @@
       "bmultiplayer/command": "COMANDO CHAT",
       "bmultiplayer/radio": "RADIO (TIENI PREMUTO)",
       "bmultiplayer/squad_radio": "RADIO DI SQUADRA",
-      "bmultiplayer/voice_mode": "MICROFONO",
+      "bmultiplayer/voice_mode": "MODALITÀ VOCE",
+      "bmultiplayer/voice_device": "INGRESSO AUDIO",
+      "bmultiplayer/system_default": "PREDEFINITO",
+      "bmultiplayer/unavailable": "SCOLLEGATO",
       "bmultiplayer/voice_activity": "ATTIVAZIONE VOCALE",
       "bmultiplayer/listen_only": "SOLO ASCOLTO",
       "bmultiplayer/mic_gain": "GUADAGNO MIC",
@@ -81,6 +97,7 @@
       "bmultiplayer/radio_only": "SOLO RADIO"
     },
     "es": {
+      "bmultiplayer/pause_game": "PAUSAR PARTIDA",
       "bmultiplayer/regroup": "REAGRUPARSE (MANTENER)",
       "bmultiplayer/inventory": "INVENTARIO",
       "bmultiplayer/drop_weapon": "SOLTAR ARMA",
@@ -88,7 +105,10 @@
       "bmultiplayer/command": "COMANDO DE CHAT",
       "bmultiplayer/radio": "RADIO (MANTENER)",
       "bmultiplayer/squad_radio": "RADIO DE EQUIPO",
-      "bmultiplayer/voice_mode": "MICRÓFONO",
+      "bmultiplayer/voice_mode": "MODO DE VOZ",
+      "bmultiplayer/voice_device": "ENTRADA DE AUDIO",
+      "bmultiplayer/system_default": "PREDETERMINADO",
+      "bmultiplayer/unavailable": "DESCONECTADO",
       "bmultiplayer/voice_activity": "ACTIVACIÓN POR VOZ",
       "bmultiplayer/listen_only": "SOLO ESCUCHAR",
       "bmultiplayer/mic_gain": "GANANCIA DEL MICRO",

@@ -233,7 +233,7 @@ namespace multiplayer::ui
             else
                 count.Value = std::format("X {}", item.Amount);
             tree.EditTransform(card.Magazine).Visible = entry.Magazine != 0;
-            tree.Edit<Image>(card.Art)->ID = art.Get(item);
+            tree.Edit<Image>(card.Art)->ID = art.Get(item, entry.Suppressed);
             tree.EditTransform(card.Art).Scale = { 1.f, 1.f };
         }
         const auto* current = contents.Count ? &contents.Items[selected] : nullptr;

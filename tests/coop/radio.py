@@ -6,6 +6,7 @@ import math
 import time
 
 from focus import unfocused
+from lobby import pause_game, press
 
 
 RATE = 48000
@@ -86,6 +87,7 @@ def impulse_input(client):
 def reflections(host, guest):
     """The sender never changes. Only the listener controls the room and long-distance routing."""
     page = settings_path(host)
+    rows = radio_rows(host, page)
     path = host.root / "radio.f32"
 
     def tail(*controls):
@@ -103,10 +105,12 @@ def reflections(host, guest):
         assert len(starts) >= 5, starts
         return sorted(max(bursts[i + 12:i + 16]) for i in starts)[len(starts) // 2]
 
-    dry = tail((5, -13))
-    local = tail((5, 20))
-    remote = tail((4, -10))
-    centered = tail((5, -20))
+    reverb = rows["ROOM REVERB"]["row"]
+    distance = rows["LOCAL VOICE RANGE"]["row"]
+    dry = tail((reverb, -13))
+    local = tail((reverb, 20))
+    remote = tail((distance, -10))
+    centered = tail((reverb, -20))
     print(f"Listener tail, nearby dry/wet {dry:.4f}/{local:.4f}, radio dry/wet {centered:.4f}/{remote:.4f}")
     assert local > 2 * dry and remote > 2 * centered
 
@@ -116,6 +120,11 @@ def settings_path(client):
     category = next(entry["index"] for entry in client.call("settings") if entry["id"] == "sound")
     rows = client.call("settings", path=[category])["rows"]
     return [category, next(row["row"] for row in rows if row["label"] == "SQUAD RADIO")]
+
+
+def radio_rows(client, page):
+    """Resolve the live input selector and the settings that follow it by their labels."""
+    return {entry["label"]: entry for entry in client.call("settings", path=page)["rows"]}
 
 
 def menu_activity(host, guest, where):
@@ -137,8 +146,9 @@ def menu_activity(host, guest, where):
     audible(True)
     if where == "lobby":
         def background(enabled):
-            assert guest.call("option", path=page, changes=[{"row": 7, "direction": 1}])["ok"]
-            assert guest.call("settings", path=page)["rows"][7]["value"] == ("ON" if enabled else "OFF")
+            row = radio_rows(guest, page)["BACKGROUND MIC"]["row"]
+            assert guest.call("option", path=page, changes=[{"row": row, "direction": 1}])["ok"]
+            assert radio_rows(guest, page)["BACKGROUND MIC"]["value"] == ("ON" if enabled else "OFF")
             time.sleep(.5)
 
         with unfocused(guest):
@@ -158,10 +168,11 @@ def menu_activity(host, guest, where):
 def activity(host, guest):
     """Turn the listener in the live scene. Check both ears, long-range fallback and local privacy."""
     radio_page = settings_path(host)
-    page = host.call("settings", path=radio_page)["rows"]
-    assert page[0]["value"] == "LISTEN ONLY" and not page[1]["available"] and not page[2]["available"]
-    assert page[4]["value"] == "50 M"
-    assert guest.call("settings", path=radio_page)["rows"][2]["available"]
+    page = radio_rows(host, radio_page)
+    assert page["VOICE MODE"]["value"] == "LISTEN ONLY" and "INPUT DEVICE" in page
+    assert not page["MIC GAIN"]["available"] and not page["VOICE THRESHOLD"]["available"]
+    assert page["LOCAL VOICE RANGE"]["value"] == "50 M"
+    assert radio_rows(guest, radio_page)["VOICE THRESHOLD"]["available"]
 
     path = host.root / "radio.f32"
     origin = path.stat().st_size
@@ -192,8 +203,8 @@ def activity(host, guest):
         assert near > 2 * far, (side, left, right)
     assert len(directions) == 2
     # Center the direct radio signal with the send off. Real reflections reach the ears at different times.
-    assert host.call("option", path=radio_page, changes=([{"row": 4, "direction": -1}] * 10 +
-                                                         [{"row": 5, "direction": -1}] * 13))["ok"]
+    assert host.call("option", path=radio_page, changes=([{"row": page["LOCAL VOICE RANGE"]["row"], "direction": -1}] * 10 +
+                                                         [{"row": page["ROOM REVERB"]["row"], "direction": -1}] * 13))["ok"]
     left, right = turn(-math.pi / 2)
     assert abs(left - right) < .01, (left, right)
     # The 300 ms hangover and 40 ms pre-roll should preserve only the edges of each quiet second.
@@ -255,6 +266,39 @@ def menu_voice(speaker, peer, screen, transmit=True):
     print(f"{screen} {speaker.name} to {peer.name} heard {sum(heard)} blocks", flush=True)
 
 
+def menu_levels(speaker, listener):
+    """A guest can adjust only their own mix and switch microphones without leaving the room."""
+    output = listener.root / "radio.f32"
+
+    def level():
+        start = output.stat().st_size
+        speaker.key("k", .85)
+        time.sleep(.4)
+        # Exclude encoder attack and release. Use a sustained interval, not a single peak.
+        loud = sorted(measure(output, start, TONES[speaker.name]))[-18:]
+        assert len(loud) == 18
+        return sum(loud) / len(loud)
+
+    press(listener, "Down", "Return", "Down", "Return")  # Manage Squad, host.
+    full = level()
+    press(listener, *(["Left"] * 5))
+    half = level()
+    press(listener, "Down", "Return")
+    muted = level()
+    press(listener, "Return")
+    restored = level()
+    print(f"Guest mix 100%, 50%, mute, restored: {full:.3f} {half:.3f} {muted:.3f} {restored:.3f}", flush=True)
+    assert full > .065 and muted < .02 and .42 < half / full < .58 and .42 < restored / full < .58
+    press(listener, "Up", "Return")  # Reset gain for the mission.
+    press(listener, "Escape", "Down", "Return", "Down", "Right")  # Choose the actual SDL disk source.
+    page = settings_path(listener)
+    device = radio_rows(listener, page)["INPUT DEVICE"]["value"]
+    assert device and device not in ("SYSTEM DEFAULT", "DISCONNECTED"), device
+    menu_voice(listener, speaker, "explicit microphone")
+    press(listener, "Left", "Escape", "Escape")  # Return to system default.
+    assert radio_rows(listener, page)["INPUT DEVICE"]["value"] == "SYSTEM DEFAULT"
+
+
 def radio(party, ready, scenario):
     """Use the real binding and default audio backend, including while a menu owns input."""
     party.audio = {"radio-activation": activity_input, "radio-room": impulse_input}.get(scenario, synthetic)
@@ -282,6 +326,7 @@ def radio(party, ready, scenario):
         else:
             menu_voice(first, second, "lobby")
             menu_voice(second, first, "lobby")
+            menu_levels(first, second)
         first.enter(3)
     second.join()
     ready(first, second)
@@ -297,7 +342,7 @@ def radio(party, ready, scenario):
         return
     if scenario == "radio-activation":
         activity(first, second)
-        first.key("Escape")
+        pause_game(first)
         second.wait(lambda: second.probe()["paused"], "receive the host pause", 8)
         second.key("Escape")
         menu_activity(first, second, "guest pause menu")
@@ -315,7 +360,7 @@ def radio(party, ready, scenario):
         menu_voice(second, first, "text input", transmit=False)
         second.key("Escape")
         editor(second, False)
-        first.key("Escape")
+        pause_game(first)
         second.wait(lambda: second.probe()["paused"], "receive the host pause", 8)
         menu_voice(second, first, "host lock")
         menu_voice(first, second, "pause menu")

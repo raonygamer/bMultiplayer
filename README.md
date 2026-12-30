@@ -4,7 +4,7 @@ Play BLACK’s campaign with up to eight people. One player can host while playi
 
 ## Running
 
-Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Use bFoundry 1.4.30 or a later 1.x release. bRunner 1.1.5 includes bFoundry 1.4.31. Put the bMultiplayer `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
+Each player needs their own copy of BLACK, the same bRunner build and matching active mods. Use bFoundry 1.4.34 or a later 1.x release. bRunner 1.1.5 ships with 1.4.31, so install the newer bFoundry alongside bMultiplayer or use the matching mod pack. Put each `.bmod` in `mods/` or import it through **MODS**, then restart bRunner. Open **MULTIPLAYER** below the campaign option.
 
 F7 requires `--cheats` at launch. Joining a room closes the workspace and disables F7, including for operators. A guest returns to the launch setting on disconnect. The authenticated loopback HTTP debugger has separate startup flags. The server checks gameplay requests even if a guest can edit local memory.
 
@@ -30,7 +30,7 @@ The lobby starts with your operator name. Edit **CALLSIGN** to change it for thi
 
 ### Squad chat
 
-Press **T** to type or **/** to start a command. You can also select **SQUAD CHAT** in a room. During a mission, double-tap the touchpad to open the keypad or bind **SQUAD CHAT** to a controller button in the input menu. Move with the D-pad, select characters with A, send with Start and cancel with B. On a keyboard, use Enter to send and Escape to cancel. Chat leaves the mission running. Page Up, Page Down and the mouse wheel scroll the last 32 lines.
+Press **Y** to type or **/** to start a command. You can also select **SQUAD CHAT** in a room. During a mission, double-tap the touchpad to open the keypad or bind **SQUAD CHAT** to a controller button in the input menu. Move with the D-pad, select characters with A, send with Start and cancel with B. On a keyboard, use Enter to send and Escape to cancel. Chat leaves the mission running. Page Up, Page Down and the mouse wheel scroll the last 32 lines.
 
 | Input | Effect |
 | --- | --- |
@@ -46,19 +46,31 @@ The listen host is seat 0. Guests use seats 1–7, or 1–8 on a dedicated serve
 
 ### Squad radio
 
-Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. A live indicator distinguishes listening from transmitting. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Push-to-talk requires focus. With voice activation selected, **BACKGROUND MIC** is on by default, so the room can hear you while you use other apps. Turn it off to stop capture on focus loss. Leaving the room or switching to listen only always stops capture. Android asks for microphone access on first use.
+Hold **K** or the controller touchpad to talk. Rebind **PUSH TO TALK** in the input menu. **AUDIO → SQUAD RADIO** also offers **VOICE ACTIVATION** and **LISTEN ONLY**. Activation sends speech above the threshold, including the previous 40 ms. Choose a microphone under **INPUT DEVICE**. Voice works in the lobby, menus, inventory, spectator view and during a pause. Typing in a text field cannot key the microphone. Push-to-talk requires focus. With voice activation selected, **BACKGROUND MIC** is on by default, so the room can hear you while you use other apps. Turn it off to stop capture on focus loss. Leaving the room or switching to listen only always stops capture. Android asks for microphone access on first use.
 
-A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. When a teammate has no marker, their name appears below the microphone status. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
+A speaking teammate has three short bars beside their callsign. **RADIO** marks distant speech. Each marker shows the held weapon, health and up to three kits. A speaker without a marker appears in a separate line. Markers show metres at 10 m and beyond, and always show the distance to a downed or offscreen player.
 
 Within 50 m in the same unit you hear each teammate from their position. Beyond that, their voice fades to a centered radio signal. Walk back within 45 m to return to directional speech. Both routes feed the listener’s current room effect. When BLACK leaves that effect muted, short collision probes around the listener select a voice-only response for open ground, partial cover, small rooms or large interiors. Adjust the range, microphone gain, threshold, playback volume, reverb and radio filter locally. Set the range to zero for radio only.
 
-**RADIO FILTER** uses the static before and after Treneska transmissions from your own disc. The opening ducks under the first word and a fresh transmission cuts off the closing burst. If neither recording matches, the filter passes speech without adding static. Nearby voices stay clear.
+**RADIO FILTER** narrows the speech band for distant voices and uses the static before and after Treneska transmissions from your own disc. The opening ducks under the first word and a fresh transmission cuts off the closing burst. If neither recording matches, the filter passes speech without adding static. Nearby voices stay clear.
 
 Voice goes to the whole squad through the host. A dedicated server relays the packets without opening an audio device. Use `/players` and `/mute 2` to silence one seat locally. Trusted LAN traffic includes unencrypted voice. Invite and public servers use the same protected links for radio as for gameplay.
 
+Open **MANAGE SQUAD** in the lobby or pause menu. Select your own callsign to change radio settings, or select a teammate to adjust their volume or mute them. Muting hides their chat and silences their voice and shared audio for you. A new player taking the same seat starts at normal volume.
+
+### Screen sharing
+
+Open **MANAGE SQUAD → SCREEN SHARE**. Choose 360p, 720p, 1080p or 1440p and 15, 30 or 60 fps. Audio starts off. Enabling system audio may include sounds from other apps, even when you select a single window. Select **SHARE SCREEN**, then approve a window or display in the system picker. **STOP SHARING** releases the source. Leaving the room ends the share.
+
+Choose a player marked **SHARING** and select **WATCH SCREEN**. **WATCH** plays the available tracks. **VIDEO ONLY** skips sound, and **AUDIO ONLY** leaves the video decoder idle. Use **STOP WATCHING** to unsubscribe. Fullscreen viewing works in the lobby, the pause menu and spectator mode. Confirm while watching to pin the picture so it stays visible during play. Choose one of four corners under **POSITION**. In the menu, the picture docks above the prompts.
+
+The host forwards each track only to subscribers. With no viewers the encoder idles. A dedicated server forwards compressed media without decoding it. Use a trusted LAN or protected room, since a LAN room carries unencrypted media. The host can access all media it relays.
+
+Linux uses the desktop portal, PipeWire and system FFmpeg. Release builds support libavcodec 60–63. Windows uses Windows Graphics Capture and Media Foundation. On Android, starting a share needs an APK with MediaProjection support. Replacing a mod cannot add its foreground service to an older APK. The source tries hardware H.264 encoding first. Available options depend on the system codecs and picker.
+
 ### Playing together
 
-The host's pause stops the mission for the entire squad. Guests can still open the pause menu and change options. Closing it returns to **PAUSED BY HOST** until the host resumes. If the host resumes while you’re in a menu, the mission continues behind it. Opening a guest menu on its own always leaves the mission running.
+Press **Esc** or **Start** to open your own menu. The mission keeps running, even for the host. To stop the whole squad, the host selects **PAUSE GAME** below **CONTINUE**. Choose **CONTINUE** or go back to resume. Guests can still manage their squad and change options while the host has paused. Closing a guest menu returns to **PAUSED BY HOST** until the host resumes. If a guest stays in a menu, the mission resumes behind it.
 
 Open **SERVER RULES** in the lobby or the host's pause menu. Only the host can change the rules. **INFINITE AMMO** applies immediately. **M16A2** controls the starting rifle on the next mission load. **CAMPAIGN** uses the host's existing reward settings. **EXCLUSIVE PICKUPS** assigns each physical item to the first player to collect it. You can change that behavior separately for weapons, ammunition, health kits and suppressors. Mission objectives always count for the squad.
 
@@ -304,7 +316,7 @@ Each room gets an available port for TCP and UDP. The menu tests select that por
 | `pressure` | Exercise enemy scans, expired formation links and the native behaviour pool. |
 | `launch`, `grenades`, `explosives`, `debris`, `blast-loss` | Compare flight and exact impact coordinates across three games, swap shooters, hit a target beside a falling body and delay a rocket verdict past its timeout. Check the remote M203 and RPG samples, count blasts and verify who gets credit. |
 | `credit`, `respawn` | Delay death records until the victim disappears or a replacement occupies the same spawn. |
-| `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire through a guest menu, blocked movement and both orders of host and guest pause. |
+| `gunfire`, `pause` | Count flash, sound, hearing and tracer submissions on three copies. Check live fire and blocked movement in both private menus, then pause the squad before and after a guest opens theirs. |
 | `pause-join` | Join and quit a paused mission while a second guest is changing options. Verify that the host still controls both clocks. |
 | `switch-recovery` | Switch from the RPG to the grenade launcher during recoil. An early press must leave the magazine, sound and animation alone. The next legal press fires once. |
 | `voices`, `squad-voices` | Check that all 17 weapons reach positional playback with positive gain. Fire as the guest and trigger the native report on stationary enemy and squad characters. |

@@ -12,6 +12,24 @@ namespace multiplayer::radio
         ListenOnly     ///< Never request microphone access.
     };
 
+    /// Local level bound to one occupant, even if that seat is reused in the same mission.
+    struct PlayerVolume
+    {
+        static constexpr int Maximum = 150; ///< Upper bound in percent before the common limiter.
+        std::uint32_t Participant = 0;      ///< Never pass a local adjustment to a replacement player.
+        int Percent = 100;                  ///< Independent of the player's mute state.
+
+        /// @param id Current occupant, zero for an empty seat.
+        /// @param muted Whether the listener has silenced this player.
+        /// @return Linear gain for that participant's media.
+        float Apply(std::uint32_t id, bool muted) noexcept
+        {
+            if (Participant != id)
+                *this = { id };
+            return id && !muted ? Percent * .01f : 0.f;
+        }
+    };
+
     /// Local preferences. No room property can enable a microphone.
     struct Preferences
     {
@@ -21,7 +39,15 @@ namespace multiplayer::radio
         float Volume = 1.f;            ///< Playback amplitude.
         float Distance = 50.f;         ///< Switch to radio beyond this many metres.
         float Reverb = .65f;           ///< Fraction sent to the current listener environment.
-        bool Colour = true;            ///< Mild filtering and key noise for distant calls only.
+        bool Colour = true;            ///< Narrowband speech and key noise for distant calls only.
+        std::uint32_t Device = 0;      ///< Physical microphone in this host audio session, or the default.
+        /// Current audible gain per seat, including mutes.
+        std::array<float, Capacity> Levels = []
+        {
+            std::array<float, Capacity> levels;
+            levels.fill(1.f);
+            return levels;
+        }();
     };
 
     /// RMS trigger with pre-roll, a lower closing threshold and a speech hangover.

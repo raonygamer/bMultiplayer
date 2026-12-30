@@ -274,8 +274,15 @@ namespace multiplayer::session
 
     void Session::EndFrame()
     {
-        if (room.Mode == Role::Offline || !IsSampleDue(now))
+        if (room.Mode == Role::Offline)
             return;
+        if (IsSampleDue(now))
+            SendSample();
+        sharing.Update();
+    }
+
+    void Session::SendSample()
+    {
         // Advance from the previous deadline. At 45 Hz, restarting the timer
         // on each send would take two frames every time and yield only 22.5 Hz.
         // Drop missed periods after stalls instead of bursting old poses.

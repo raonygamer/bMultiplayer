@@ -18,7 +18,7 @@ namespace multiplayer::protocol
     inline constexpr std::size_t BatchLimit = 1170;                             ///< Original BKCO limit for reliable batches.
     inline constexpr std::size_t HeaderSize = 13;                               ///< Routing envelope.
     inline constexpr std::size_t RosterSize = Capacity * sizeof(std::uint32_t); ///< IDs by route, zero for unoccupied seats.
-    inline constexpr std::size_t StateSize = 181;                               ///< Player, acknowledgements and server time.
+    inline constexpr std::size_t StateSize = 182;                               ///< Player, acknowledgements, server clock and squad gauge.
     inline constexpr std::size_t ArmsSize = 78;                                 ///< View axes, wrists, magazine and action time with campaign context.
     inline constexpr std::size_t ChunkSize = 1100;                              ///< Full mission fragment.
     inline constexpr std::size_t MissionLimit = 256 * 1024;                     ///< Maximum baseline.
@@ -87,6 +87,8 @@ namespace multiplayer::protocol
         Say,        ///< Reliable guest submission to the server.
         Chat,       ///< Reliable attributed delivery from the server.
         Radio,      ///< One attributed voice fragment or end of transmission.
+        Share,      ///< Publication and receiver preferences.
+        Playback,   ///< One shared playback frame from the selected publisher.
         Count,      ///< Number of registered types.
     };
 
@@ -180,7 +182,7 @@ namespace multiplayer::protocol
     constexpr foundry::network::Transport PathFor(Kind kind)
     {
         using foundry::network::Transport;
-        return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms || kind == Kind::Radio ? Transport::UDP : Transport::TCP;
+        return kind == Kind::State || kind == Kind::Controls || kind == Kind::Correction || kind == Kind::NPC || kind == Kind::Arms || kind == Kind::Radio || kind == Kind::Playback ? Transport::UDP : Transport::TCP;
     }
 
     /// Qualified identities shared by the frame specializations in Kind order.
@@ -204,6 +206,8 @@ namespace multiplayer::protocol
         "multiplayer:say",
         "multiplayer:chat",
         "multiplayer:radio",
+        "multiplayer:share",
+        "multiplayer:playback",
     };
 
     /// Namespaced packet with a bounded payload. Outgoing frames borrow the session's scratch buffer.

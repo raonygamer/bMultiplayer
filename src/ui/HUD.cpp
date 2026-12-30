@@ -21,10 +21,14 @@ namespace multiplayer::ui
     {
         using foundry::ui::screens::ShadedFromARGB;
 
-        constexpr auto Brass = ShadedFromARGB(0xFFEAC77F); ///< Squad colour.
-        constexpr auto Ivory = ShadedFromARGB(0xFFF0EFE5); ///< Mission caption.
-        constexpr auto Red = ShadedFromARGB(0xFFFF8061);   ///< Wounded teammate.
-        constexpr auto Back = ShadedFromARGB(0xC00B0D0D);  ///< Dark backing over bright levels.
+        constexpr auto Brass = ShadedFromARGB(0xFFEAC77F);   ///< Squad colour.
+        constexpr auto Ivory = ShadedFromARGB(0xFFF0EFE5);   ///< Mission caption.
+        constexpr auto Red = ShadedFromARGB(0xFFFF8061);     ///< Wounded teammate.
+        constexpr auto Healthy = ShadedFromARGB(0xFF46AD4E); ///< Lit health hatching.
+        constexpr auto Empty = ShadedFromARGB(0xFF393C37);   ///< Missing health or unused pack slot.
+        constexpr float GaugeWidth = 58.f;                   ///< Twelve health ticks and three carried-pack symbols.
+        constexpr float GunWidth = 32.f;                     ///< Two by one image spanning both lines of a marker.
+        constexpr auto Back = ShadedFromARGB(0xC00B0D0D);    ///< Dark backing over bright levels.
 
         /// @param painter Native game canvas.
         /// @param status Active microphones on this playback tick.
@@ -46,13 +50,7 @@ namespace multiplayer::ui
                 bounds = { 34, 100, std::max(bounds.Right, 34 + width), y + 12 };
                 y += 17;
             };
-            if (status.Input == Microphone::Live)
-                line("RADIO   TRANSMITTING", false);
-            else if (status.Input == Microphone::Listening)
-                line("MIC   LISTENING", false);
-            else if (status.Input == Microphone::Opening)
-                line("RADIO   OPENING MIC", false);
-            else if (status.Input == Microphone::Unavailable)
+            if (status.Input == Microphone::Unavailable)
                 line("RADIO   CHECK MIC ACCESS", true);
             if (status.Silent)
                 line("RADIO   NO AUDIO OUTPUT", true);
@@ -90,6 +88,8 @@ namespace multiplayer::ui
             std::string_view Name;       ///< Sanitized, disambiguated callsign.
             std::array<char, 8> Range{}; ///< Rounded metres, only when useful.
             bool Speaking = false;       ///< The peer is audible.
+            std::uint32_t Gun = 0;       ///< Current held mesh including attachments.
+            Vitals Gauge = {};           ///< Last host-confirmed health and carried packs.
             bool Radio = false;          ///< Their voice is on the radio.
 
             /// @param painter Canvas with the native lettering.
@@ -106,7 +106,7 @@ namespace multiplayer::ui
                     width += painter.Measure("RADIO", Marker::TextSize) + 5.f;
                 if (Range.front())
                     width += painter.Measure(Range.data(), Marker::TextSize) + 6.f;
-                return width;
+                return std::max(width, GaugeWidth) + (Gun ? GunWidth + 3.f : 0.f);
             }
         };
 
@@ -147,9 +147,49 @@ namespace multiplayer::ui
             const float inset = std::min(w * .45f, half + 23.f);
             const float limit = side < 0 ? inset : w - inset;
             const float x = behind ? limit : std::clamp(w * u / depth, inset, w - inset);
-            const float y = behind ? .5f * h : h * v / depth - 16.f;
+            const float y = behind ? .5f * h : h * v / depth - 19.f;
             marker = { x, y, half, edge, slot, player.Down != 0 };
             return true;
+        }
+
+        /// @param painter Native game canvas.
+        /// @param left Leading edge of the callsign.
+        /// @param top Top of the miniature health display.
+        /// @param vitals Host-confirmed health and first aid.
+        void DrawGauge(Painter& painter, float left, float top, Vitals vitals)
+        {
+            constexpr unsigned Ticks = 12;
+            const auto health = vitals.Health();
+            const unsigned filled = (Ticks * health + Vitals::Full - 1) / Vitals::Full;
+            auto colour = Healthy;
+            if (filled <= 3)
+                colour = Red;
+            else if (filled <= 6)
+                colour = Brass;
+            for (unsigned i = 0; i < Ticks; ++i)
+            {
+                const float x = left + 2.8f * i;
+                painter.Line({ x, top + 4 }, { x + 3, top }, i < filled ? colour : Empty, 1.3f);
+            }
+            for (unsigned i = 0; i < 3; ++i)
+            {
+                const float x = left + 39.f + 7.f * i;
+                const auto ink = i < vitals.Packs() ? Ivory : Empty;
+                painter.Rectangle({ x, top + 1, 5, 2 }, ink);
+                painter.Rectangle({ x + 1.5f, top - .5f, 2, 5 }, ink);
+            }
+        }
+
+        /// @param painter Native game canvas.
+        /// @param texture Inventory icon already projected from a weapon model.
+        /// @param x Leading edge of the icon.
+        /// @param y Centre of the marker.
+        void DrawGun(Painter& painter, std::uint32_t texture, float x, float y)
+        {
+            constexpr auto Tint = Colour{ .84f, .84f, .84f, 1.f };
+            const Point a = { x, y - 8 }, b = { x + GunWidth, y - 8 }, c = { x + GunWidth, y + 8 }, d = { x, y + 8 };
+            painter.TexturedTriangle(texture, { a, b, c }, { Point{ 0, 0 }, Point{ 1, 0 }, Point{ 1, 1 } }, Tint);
+            painter.TexturedTriangle(texture, { a, c, d }, { Point{ 0, 0 }, Point{ 1, 1 }, Point{ 0, 1 } }, Tint);
         }
 
         /// @param painter Native game canvas.
@@ -167,24 +207,31 @@ namespace multiplayer::ui
             }
             else
             {
-                painter.Triangle({ x - 4, y + 7 }, { x + 4, y + 7 }, { x, y + 11 }, colour);
+                painter.Triangle({ x - 3, y + 8 }, { x + 3, y + 8 }, { x, y + 12 }, colour);
             }
             float left = x - marker.Half;
-            painter.Rectangle({ left - 4, y - 6, marker.Half * 2 + 8, 13 }, ShadedFromARGB(0xAB080A09));
+            painter.Rectangle({ left - 4, y - 8, marker.Half * 2 + 8, 16 }, Back);
+            if (row.Gun)
+            {
+                DrawGun(painter, row.Gun, left, y);
+                left += GunWidth + 3.f;
+            }
+            DrawGauge(painter, left, y + 2, row.Gauge);
+            const float baseline = y - 3.f;
             if (marker.Down)
             {
-                painter.Rectangle({ left, y - 1, 8, 2 }, Red);
-                painter.Rectangle({ left + 3, y - 4, 2, 8 }, Red);
+                painter.Rectangle({ left, baseline - 1, 8, 2 }, Red);
+                painter.Rectangle({ left + 3, baseline - 4, 2, 8 }, Red);
                 left += 12;
             }
             if (row.Speaking)
             {
-                painter.Rectangle({ left, y - 2, 2, 4 }, Brass);
-                painter.Rectangle({ left + 3, y - 4, 2, 8 }, Brass);
-                painter.Rectangle({ left + 6, y - 3, 2, 6 }, Brass);
+                painter.Rectangle({ left, baseline - 2, 2, 4 }, Brass);
+                painter.Rectangle({ left + 3, baseline - 4, 2, 8 }, Brass);
+                painter.Rectangle({ left + 6, baseline - 3, 2, 6 }, Brass);
                 left += 13;
             }
-            const float top = y - Size * .5f;
+            const float top = baseline - Size * .5f;
             if (row.Radio)
             {
                 painter.Text("RADIO", { left, top }, Size, Brass, TextAlign::Left, true);
@@ -196,7 +243,8 @@ namespace multiplayer::ui
         }
     }
 
-    HUD::HUD(const session::Session& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock, const radio::Status& voice) :
+    HUD::HUD(const session::Session& service, const campaign::Life& recovery, const campaign::Actors& characters, const campaign::Pause& clock, const radio::Status& voice, ItemArt& icons) :
+        art(icons),
         radio(voice),
         pause(clock),
         network(service),
@@ -268,6 +316,15 @@ namespace multiplayer::ui
                 continue;
             auto& row = captions[slot];
             row.Name = names.Get(slot, !peer->Playing && !peer->Down && !peer->Waiting);
+            row.Gauge = peer->Gauge;
+            if (peer->Weapon && !peer->Down)
+            {
+                if (const auto* carrier = actors.Partner(slot))
+                {
+                    const auto weapon = static_cast<std::uint8_t>(peer->Weapon - 1);
+                    row.Gun = art.Get({ campaign::ItemKind::Weapon, weapon }, (peer->Stance & Player::Suppressed) != 0, carrier);
+                }
+            }
             row.Speaking = radio.Speakers & (1u << slot);
             row.Radio = row.Speaking && !(radio.Direct & (1u << slot));
             if (Project(painter, *display->Camera.Render, *peer, actors, eye, row, slot, markers[count]))

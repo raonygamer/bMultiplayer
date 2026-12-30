@@ -8,6 +8,7 @@
 #include <multiplayer/session/Invitation.hpp>
 #include <multiplayer/session/Prediction.hpp>
 #include <multiplayer/session/Replication.hpp>
+#include <multiplayer/session/Sharing.hpp>
 #include <multiplayer/session/VoiceInbox.hpp>
 
 namespace multiplayer::session
@@ -81,12 +82,27 @@ namespace multiplayer::session
         /// @return Audible occupants, omitting the local player, dedicated seat and local mutes.
         Audience GetSpeakers() const noexcept;
 
+        /// @param slot Seat in the current room.
+        /// @return Whether this occupant is locally muted in chat and voice.
+        bool IsMuted(std::uint8_t slot) const noexcept;
+        /// @param slot Other player's seat.
+        /// @param participant Incarnation shown when selecting the player.
+        /// @param mute Locally suppress voice and text, without affecting other listeners.
+        /// @return False after a departure or seat change.
+        bool SetMuted(std::uint8_t slot, std::uint32_t participant, bool mute) noexcept;
+
         /// @param frame Local microphone data, with the encoder's playout serial.
         /// @return Whether at least one current peer was sent the packet.
         bool Speak(const protocol::Voice& frame);
         /// @param slot Non-local speaker.
         /// @return Next unread fragment from the current occupant only.
         std::optional<protocol::Voice> Listen(std::uint8_t slot) noexcept;
+
+        /// @return Opt-in media for the admitted participants in this room.
+        Sharing& GetSharing() noexcept
+        {
+            return sharing;
+        }
 
         /// @return History for this connection only.
         const ChatLog& GetChat() const noexcept
@@ -226,6 +242,7 @@ namespace multiplayer::session
         void Corrected(const Correction& step) noexcept;
 
     private:
+        friend class Sharing;
         static constexpr unsigned Stale = 2000; ///< Hide old pose and mod data before transport timeout.
 
         /// Six commands cover the accepted 150 ms input window at 30 Hz.
@@ -434,6 +451,8 @@ namespace multiplayer::session
         /// @param slot Reliable recipient.
         /// @return Whether this recipient has been sent the latest occupant IDs.
         bool FlushRoster(std::uint8_t slot);
+        /// Queue due gameplay packets before flushing optional media.
+        void SendSample();
         /// @param slot Confirmed logical destination.
         void Flush(std::uint8_t slot);
         /// @param channel Application identifier.
@@ -490,6 +509,7 @@ namespace multiplayer::session
         /// @return Delivery status for the editor.
         ChatResult Say(std::string_view text, protocol::Addressee target);
 
+        Sharing sharing = Sharing(*this);             ///< Screen media and per-receiver subscriptions.
         ChatLog chat;                                 ///< Messages visible on this machine.
         Room room;                                    ///< Local role and presence mask.
         std::uint8_t adminLoad = 0;                   ///< Invalidate orders on every retry, even on the same level.

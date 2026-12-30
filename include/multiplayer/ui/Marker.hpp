@@ -19,7 +19,7 @@ namespace multiplayer::ui
     /// Caption of one teammate on the game canvas.
     struct Marker
     {
-        static constexpr float TextSize = 9.f; ///< Callsign and status height on the native 480-line canvas.
+        static constexpr float TextSize = 8.f; ///< Callsign and status height on the native 480-line canvas.
 
         float X;           ///< Horizontal centre of the callsign.
         float Y;           ///< Preferred vertical centre, then the resolved position.
@@ -76,9 +76,9 @@ namespace multiplayer::ui
             };
             const auto gap = [&](const Marker& above)
             {
-                return below(above) + 6.f;
+                return below(above) + 8.5f;
             };
-            const float lower = caption.Bottom + 8;
+            const float lower = caption.Bottom + 9;
             // Reserve space from the bottom first. All seven can land on one edge.
             std::array<float, Capacity - 1> bottom = {};
             for (auto end = markers.size(); end; --end)

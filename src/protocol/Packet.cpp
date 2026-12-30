@@ -1,4 +1,5 @@
 #include <multiplayer/protocol/Packet.hpp>
+#include <multiplayer/protocol/Screen.hpp>
 
 #include <multiplayer/campaign/Stage.hpp>
 #include <multiplayer/protocol/Chat.hpp>
@@ -66,6 +67,10 @@ namespace multiplayer::protocol
                 if (body[4] == static_cast<std::uint8_t>(Decision::Start))
                     return campaign::ValidStage(body[5], 1) && body[6] <= 3;
                 return body[4] >= static_cast<std::uint8_t>(Decision::Retry) && body[4] <= static_cast<std::uint8_t>(Decision::Lobby) && !body[5] && !body[6];
+            case Kind::Share:
+                return ScreenSignal::Decode(body).has_value();
+            case Kind::Playback:
+                return body.size() > 5 && Read<std::uint32_t>(body, 0) && Voice::Valid(body.subspan(4));
             case Kind::Radio:
                 return Voice::Valid(body);
             case Kind::Arms:
@@ -215,6 +220,7 @@ namespace multiplayer::protocol
         Write(body, 171, receipts.Shots);
         Write(body, 175, receipts.World);
         Write(body, 179, player.SampleTime);
+        body[181] = player.Gauge.Value;
     }
 
     bool DecodeState(Bytes body, Player& player, Receipts& receipts) noexcept
@@ -233,6 +239,7 @@ namespace multiplayer::protocol
         receipts.Shots = Read<std::uint32_t>(body, 171);
         receipts.World = Read<std::uint32_t>(body, 175);
         player.SampleTime = Read<std::uint16_t>(body, 179);
+        player.Gauge.Value = body[181];
         return true;
     }
 }

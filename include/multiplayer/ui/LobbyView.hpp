@@ -18,19 +18,19 @@ namespace multiplayer::ui
         std::string Label;   ///< Action, field name or server name.
         std::string Value;   ///< Editable text or server endpoint.
         bool Enabled = true; ///< Whether a server is available.
-        bool Field = false;  ///< Use the larger entry line.
+        bool Field = false;  ///< Editable text input.
+        int Volume = -1;     ///< Optional gain slider, measured in percent.
     };
 
     /// Visible part of the current menu.
     struct LobbyPanel
     {
-        static constexpr std::size_t Lines = 7;    ///< Scroll longer server lists.
+        static constexpr std::size_t Lines = 9;    ///< Scroll longer server lists.
         std::array<LobbyRow, Lines> Rows;          ///< First through last visible row.
         std::size_t First = 0;                     ///< Index of the top row in the full list.
         std::size_t Count = 0;                     ///< Number of visible rows.
         std::size_t Selected = 0;                  ///< Absolute menu index.
         std::string Title;                         ///< Left column heading.
-        std::string Region;                        ///< Local game edition.
         std::string Status;                        ///< Right column heading.
         std::string Hint;                          ///< Context or validation feedback.
         bool Alert = false;                        ///< Emphasize an error.
@@ -56,8 +56,8 @@ namespace multiplayer::ui
         None,   ///< Outside a control.
         Row,    ///< Field, command or server.
         Key,    ///< Entry keypad.
-        Back,   ///< Footer cancel.
-        Confirm ///< Footer accept.
+        Back,   ///< Return or cancel editing.
+        Confirm ///< Activate or save.
     };
 
     /// Layout, pointer picking and text metrics shared by all campaign pages.
@@ -65,7 +65,8 @@ namespace multiplayer::ui
     {
     public:
         /// @param nodes Tree owned by the front-end page.
-        explicit LobbyView(foundry::ui::scene::NodeTree& nodes);
+        /// @param mission Draw over the live camera, which can include bright fog or flashes.
+        LobbyView(foundry::ui::scene::NodeTree& nodes, bool mission);
 
         /// @param panel Current commands and party information.
         /// @param draft Active text edit, if any.
@@ -78,6 +79,9 @@ namespace multiplayer::ui
         /// @param index Receives the absolute row or keypad index.
         /// @return Visible control under the pointer.
         LobbyTarget TargetAt(foundry::ui::scene::Point point, std::size_t& index) const;
+        /// @param point Pointer over the receive level meter.
+        /// @return Requested percentage, or -1 outside the visible meter.
+        int VolumeAt(foundry::ui::scene::Point point) const;
         /// @param point Pointer in the text field.
         /// @return Insertion index closest to the pointer.
         std::size_t GetPosition(foundry::ui::scene::Point point) const;
@@ -106,8 +110,13 @@ namespace multiplayer::ui
         void FitEntry();
 
         foundry::ui::scene::NodeTree& tree;        ///< Page-owned nodes.
-        NodeID title;                              ///< Screen name.
-        NodeID region;                             ///< Edition.
+        const bool inMission;                      ///< Use stronger contrast over live scenery.
+        NodeID back;                               ///< Return to the parent page or cancel text entry.
+        NodeID confirm;                            ///< Accept the focused row or finish text entry.
+        NodeID section;                            ///< Menu column which grows for longer settings and fields.
+        NodeID meter;                              ///< Personal voice gain control.
+        NodeID marked;                             ///< Current menu selector.
+        float scan = 0.f;                          ///< Time in the native focus-change animation.
         NodeID heading;                            ///< Action column.
         NodeID status;                             ///< Status column.
         NodeID hint;                               ///< Guidance and errors.
@@ -118,7 +127,6 @@ namespace multiplayer::ui
         std::array<Line, PlayerLimit> info;        ///< Settings or seats.
         std::array<NodeID, 7> keyRows;             ///< At most seven lines.
         std::array<std::array<NodeID, 6>, 7> keys; ///< At most six columns.
-        std::array<NodeID, 2> prompts;             ///< Back and confirm.
         NodeID caret;                              ///< Active insertion point.
         NodeID selection;                          ///< Highlight under selected text.
         std::size_t first = 0;                     ///< Scroll origin.

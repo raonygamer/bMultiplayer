@@ -1,5 +1,7 @@
 #include <multiplayer/session/Session.hpp>
 
+#include <multiplayer/campaign/Health.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -45,6 +47,10 @@ namespace multiplayer::session
         if (peer.Pose.Down)
             return;
         peer.Health = health;
+        const auto previous = peer.Pose.Gauge;
+        peer.Pose.Gauge.SetHealth(health / campaign::Health::AtPercent(peer.Pose.Difficulty, 100));
+        if (previous.Value != peer.Pose.Gauge.Value)
+            peer.PoseChanged = true;
         if (health)
             return;
         peer.Checkpoint = false;

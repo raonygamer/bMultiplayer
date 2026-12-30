@@ -13,7 +13,7 @@ namespace multiplayer::radio
         source.Mix.EarPosition = 0;
         std::ranges::fill(source.Mix.Ear, 0.f);
         placed = keyed = false;
-        low = high = 0.f;
+        band = {};
         remaining = 0;
         target = current = {};
     }
@@ -52,7 +52,7 @@ namespace multiplayer::radio
         return target.Radio > 0.f;
     }
 
-    void Acoustics::Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output) noexcept
+    void Acoustics::Add(const Block& samples, Signal signal, const Preferences& options, const ReceiverCues& cues, OutputBlock& output, float gain) noexcept
     {
         if (signal == Signal::Quiet && !HasTail())
             return;
@@ -78,7 +78,7 @@ namespace multiplayer::radio
         if (!filtered)
         {
             remaining = 0;
-            low = high = 0.f;
+            band = {};
         }
         else if (closing == keyed)
             remaining = cue.size();
@@ -91,15 +91,18 @@ namespace multiplayer::radio
             float voice = dry;
             if (filtered)
             {
-                // Return the last speech sample to zero even if the key came up mid-word.
-                if (closing)
-                    high *= .97f;
-                else
-                {
-                    low += .022f * (dry - low);
-                    high += .55f * (dry - low - high);
-                }
-                float receiver = high;
+                // Two cascaded cuts at each end leave the speech band of a handheld radio.
+                // Drive the receiver mildly so loud syllables flatten before adding the squelch.
+                constexpr float Low = .029f; // 225 Hz per pole at 48 kHz.
+                constexpr float High = .43f; // 4.3 kHz per pole at 48 kHz.
+                band[0] += Low * (dry - band[0]);
+                const float highPass = dry - band[0];
+                band[1] += Low * (highPass - band[1]);
+                const float drive = std::clamp((highPass - band[1]) * 2.6f, -1.f, 1.f);
+                const float clipped = drive * (1.f - drive * drive / 3.f) * .52f;
+                band[2] += High * (clipped - band[2]);
+                band[3] += High * (band[2] - band[3]);
+                float receiver = band[3];
                 if (remaining)
                 {
                     // Never queue speech behind a sound effect. Duck the opening
@@ -114,7 +117,7 @@ namespace multiplayer::radio
                 }
                 voice = std::lerp(dry, receiver, std::lerp(current.Radio, finish.Radio, t));
             }
-            const float level = voice * options.Volume;
+            const float level = voice * options.Volume * gain;
             const float delay = std::lerp(current.Delay, finish.Delay, t);
             source.Mix.PushEar(level);
             const float left = source.Mix.EarAt(delay) * std::lerp(current.Left, finish.Left, t);
@@ -130,6 +133,6 @@ namespace multiplayer::radio
         current = finish;
         keyed = !closing;
         if (closing || (!current.Radio && !target.Radio))
-            low = high = 0.f;
+            band = {};
     }
 }

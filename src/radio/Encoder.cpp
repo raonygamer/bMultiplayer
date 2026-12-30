@@ -19,13 +19,14 @@ namespace multiplayer::radio
         }
     };
 
-    Encoder::Encoder() :
+    Encoder::Encoder(Mode mode) :
         state(std::make_unique<State>())
     {
+        const bool voice = mode == Mode::Microphone;
         auto*& encoder = state->Handle;
-        encoder = opus_encoder_create(Voice::Rate, 1, OPUS_APPLICATION_VOIP, nullptr);
-        if (!encoder || opus_encoder_ctl(encoder, OPUS_SET_BITRATE(28000)) != OPUS_OK ||
-            opus_encoder_ctl(encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE)) != OPUS_OK ||
+        encoder = opus_encoder_create(Voice::Rate, 1, voice ? OPUS_APPLICATION_VOIP : OPUS_APPLICATION_AUDIO, nullptr);
+        if (!encoder || opus_encoder_ctl(encoder, OPUS_SET_BITRATE(voice ? 28000 : 36000)) != OPUS_OK ||
+            opus_encoder_ctl(encoder, OPUS_SET_SIGNAL(voice ? OPUS_SIGNAL_VOICE : OPUS_AUTO)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_FULLBAND)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_COMPLEXITY(5)) != OPUS_OK ||
             opus_encoder_ctl(encoder, OPUS_SET_PACKET_LOSS_PERC(10)) != OPUS_OK ||

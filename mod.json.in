@@ -9,8 +9,8 @@
   "author": "@MOD_AUTHOR@",
   "description": "@MOD_DESCRIPTION@",
   "executables": @MOD_EXECUTABLES@,
-  "dependencies": [{ "id": "bfoundry", "version": "^1.4.33" }],
-  "declared_dependencies": ["nlohmann/json", "opus"],
+  "dependencies": [{ "id": "bfoundry", "version": "^1.4.34" }],
+  "declared_dependencies": ["nlohmann/json", "opus", "FFmpeg", "PipeWire", "D-Bus"],
   "default_enabled": true,
   "reloadable": false
 }

@@ -11,11 +11,14 @@ namespace multiplayer::ui
     {
     public:
         /// @param item Carried item whose world mesh should be shown.
+        /// @param suppressed Suppressor fitted to this particular weapon.
+        /// @param carrier Remote player whose resident model should be used, without requesting disc resources.
         /// @return Guest texture header, zero when the model is unavailable.
-        std::uint32_t Get(campaign::Item item);
+        std::uint32_t Get(campaign::Item item, bool suppressed = false, const black::Character* carrier = nullptr);
 
     private:
-        /// One texture for each weapon and ammo type plus the shared kit and suppressor.
-        std::array<std::uint32_t, campaign::Inventory::WeaponCount + campaign::Inventory::AmmoCount + 2> textures = {};
+        /// Normal and bonus model sets, with and without a suppressor. These immutable icons
+        /// contain no references to streaming geometry when the mission or unit changes.
+        std::array<std::uint32_t, 4 * campaign::Inventory::WeaponCount + campaign::Inventory::AmmoCount + 2> textures = {};
     };
 }

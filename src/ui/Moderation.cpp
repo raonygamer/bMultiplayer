@@ -1,6 +1,10 @@
 #include <multiplayer/ui/LobbyScene.hpp>
 
 #include <multiplayer/ui/Lobby.hpp>
+#include <multiplayer/ui/RadioControl.hpp>
+#include <multiplayer/ui/ScreenShare.hpp>
+
+#include <foundry/ui/options/OptionCatalog.hpp>
 
 #include <foundry/black/Black.hpp>
 
@@ -12,16 +16,15 @@ namespace multiplayer::ui
 {
     namespace
     {
-        using Sound = black::FrontEnd::Sound; ///< Native menu cues.
         using foundry::network::Fingerprint;
 
         /// @param room Snapshot used to draw the players list.
-        /// @param index Visible guest index.
-        /// @return Seat of a guest, or Unassigned for a command row.
-        std::uint8_t Guest(const Room& room, std::size_t index)
+        /// @param index Occupied human seat index.
+        /// @return Human seat, omitting a dedicated simulation and vacant seats.
+        std::uint8_t MemberAt(const Room& room, std::size_t index)
         {
-            for (std::uint8_t seat = 1; seat < room.RouteLimit(); ++seat)
-                if ((room.Guests() & (1u << seat)) && index-- == 0)
+            for (std::uint8_t seat = room.FirstPlayer(); seat < room.RouteLimit(); ++seat)
+                if ((room.Members & (1u << seat)) && index-- == 0)
                     return seat;
             return Unassigned;
         }
@@ -47,57 +50,66 @@ namespace multiplayer::ui
 
     std::size_t LobbyScene::PlayersRow() const
     {
-        return lobby.Network.GetInvitation() ? 3 : 2;
+        return RulesRow() + 1 + (room.Mode == Role::Host && lobby.Network.GetInvitation() ? 1 : 0);
+    }
+
+    bool LobbyScene::IsCurrent() const noexcept
+    {
+        const auto live = lobby.Network.GetRoom();
+        return targetID && targetSlot < Capacity && targetSlot != live.Local && live.GetLocalPlayer() < Capacity &&
+               (live.Members & live.Playable() & (1u << targetSlot)) && lobby.Network.GetParticipant(targetSlot) == targetID;
     }
 
     std::size_t LobbyScene::ManagementCount() const
     {
         switch (page)
         {
+        case LobbyPage::Radio:
+            return lobby.Radio.GetPage().Rows.size();
+        case LobbyPage::Watch:
+            return 5;
+        case LobbyPage::Sharing:
+            return 4;
         case LobbyPage::Player:
-            return targetKey ? 3 : 2;
+            if (room.Mode != Role::Host)
+                return 3;
+            return targetKey ? 5 : 4;
+        case LobbyPage::Remove:
         case LobbyPage::Unban:
             return 2;
         case LobbyPage::Bans:
             return std::max<std::size_t>(1, lobby.Network.GetBans().size());
-        default:
-            std::size_t count = std::popcount(room.Guests());
-            if (lobby.Network.GetInvitation())
+        default: {
+            std::size_t count = 1 + std::popcount(static_cast<SeatMask>(room.Members & room.Playable()));
+            if (room.Mode == Role::Host && lobby.Network.GetInvitation())
                 count += fromPause ? 2 : 1;
-            return std::max<std::size_t>(1, count);
+            return count;
+        }
         }
     }
 
     void LobbyScene::ShowManagement(LobbyPanel& panel)
     {
         panel.Details = {};
-        if (page == LobbyPage::Player || page == LobbyPage::Unban)
+        if (page == LobbyPage::Radio || page == LobbyPage::Sharing || page == LobbyPage::Watch || page == LobbyPage::Player)
+            return ShowMedia(panel);
+        if (page == LobbyPage::Remove || page == LobbyPage::Unban)
         {
             panel.Rows[0].Label = "CANCEL";
             if (targetKey)
                 DisplayKey(panel, *targetKey);
+            panel.Title = targetName.empty() ? "LIFT BAN" : targetName;
             if (page == LobbyPage::Unban)
             {
-                panel.Title = targetName.empty() ? "LIFT BAN" : targetName;
                 panel.Rows[1].Label = "ALLOW PLAYER";
-                panel.Hint = "THIS KEY WILL BE ABLE TO JOIN AGAIN";
+                panel.Hint = "THIS PLAYER WILL BE ABLE TO JOIN AGAIN";
                 return;
             }
-            panel.Title = targetName;
-            panel.Rows[1].Label = "KICK PLAYER";
-            if (targetKey)
-                panel.Rows[2].Label = "BAN PLAYER";
+            panel.Rows[1] = { banning ? "BAN PLAYER" : "KICK PLAYER", {}, IsCurrent() && room.Mode == Role::Host };
+            if (IsCurrent())
+                panel.Hint = banning ? "BLOCK THIS PLAYER UNTIL YOU LIFT THE BAN" : "KICKED PLAYERS CAN REJOIN";
             else
-            {
-                panel.Status = "LAN";
-                panel.Details[0] = { "SEAT", std::to_string(targetSlot) };
-            }
-            panel.Hint = selected == 2 ? "BLOCK THIS KEY UNTIL YOU LIFT THE BAN" : "KICKED PLAYERS CAN REJOIN";
-            if (lobby.Network.GetParticipant(targetSlot) != targetID)
-            {
                 panel.Hint = "PLAYER HAS LEFT";
-                panel.Rows[1].Enabled = panel.Rows[2].Enabled = false;
-            }
             return;
         }
 
@@ -123,90 +135,122 @@ namespace multiplayer::ui
             return;
         }
 
-        panel.Title = "MANAGE PLAYERS";
-        panel.Status = "SERVER";
-        const std::size_t guests = std::popcount(room.Guests());
-        panel.Details[0] = { "GUESTS", std::to_string(guests) };
-        const auto& link = lobby.Network.GetInvitation();
-        if (link)
-        {
-            panel.Details[1] = { "BANNED", std::to_string(bans.size()) };
-            panel.Details[2] = { "LINK", link->Server.Text() };
-            panel.Details[3] = { "PORT", std::to_string(link->Server.Port) };
-        }
+        panel.Title = "MANAGE SQUAD";
+        const std::size_t people = std::popcount(static_cast<SeatMask>(room.Members & room.Playable()));
+        panel.Status = std::format("{} / {}", people, PlayerLimit);
         names.Update(lobby.Network);
         for (std::size_t i = 0; i < panel.Count; ++i)
         {
-            const auto index = panel.First + i;
             auto& row = panel.Rows[i];
-            const auto seat = Guest(room, index);
+            const auto index = panel.First + i;
+            if (index == 0)
+            {
+                row.Label = "SCREEN SHARE";
+                if (sharing)
+                    row.Value = "LIVE";
+                else if (pending)
+                    row.Value = "STARTING";
+                if (selected == index)
+                    panel.Hint = sourceStatus;
+                continue;
+            }
+            const auto seat = MemberAt(room, index - 1);
             if (seat < Capacity)
             {
-                row = { names.Get(seat), std::format("SEAT {}", seat), participants[seat] != 0 };
+                row = { names.Get(seat), MediaStatus(seat), participants[seat] != 0 };
                 if (row.Label.empty())
-                    row.Label = "CONNECTING";
+                    row.Label = seat == room.Local ? lobby.Name : "CONNECTING";
+                if (index == selected)
+                {
+                    panel.Hint = seat == room.Local ? "SQUAD RADIO SETTINGS" : "VOLUME AND MUTE";
+                    if (seat != room.Local && lobby.Share.IsSharing(seat))
+                        panel.Hint = "VOLUME, MUTE AND WATCH SCREEN";
+                }
             }
-            else if (!link)
-                row.Label = "BACK";
-            else if (index == guests)
+            else if (index == people + 1)
                 row.Label = "BANNED PLAYERS";
-            else
+            else if (const auto& link = lobby.Network.GetInvitation())
                 row.Label = link->Token ? "COPY INVITE" : "COPY SERVER LINK";
         }
-        if (selected < guests)
-            panel.Hint = link ? "SELECT A GUEST TO KICK OR BAN" : "SELECT A GUEST TO KICK";
-        else if (link && selected == guests)
-            panel.Hint = "REVIEW BLOCKED KEYS";
-        else if (!link)
-            panel.Hint = "NO GUESTS CONNECTED";
     }
 
     void LobbyScene::Manage(black::FrontEnd& frontEnd)
     {
-        if (lobby.Network.GetRoom().Mode != Role::Host)
-            return GoBack(frontEnd);
+        const auto live = lobby.Network.GetRoom();
+        if (live.GetLocalPlayer() >= Capacity)
+        {
+            GoBack(frontEnd);
+            return;
+        }
+        const bool host = live.Mode == Role::Host;
         if (page == LobbyPage::Players)
         {
-            targetSlot = Guest(room, selected);
+            playerRow = selected;
+            if (!selected)
+                return Open(LobbyPage::Sharing);
+            targetSlot = MemberAt(room, selected - 1);
+            if (targetSlot == live.Local)
+                return Open(LobbyPage::Radio);
             if (targetSlot < Capacity)
             {
                 targetID = participants[targetSlot];
-                if (targetID && targetID == lobby.Network.GetParticipant(targetSlot))
+                if (IsCurrent())
                 {
                     targetName = names.Get(targetSlot);
-                    targetKey = lobby.Network.GetKey(targetSlot);
-                    Open(LobbyPage::Player);
-                    return;
+                    targetKey = host ? lobby.Network.GetKey(targetSlot) : std::nullopt;
+                    return Open(LobbyPage::Player);
                 }
                 error = "PLAYER UNAVAILABLE";
             }
-            else if (!lobby.Network.GetInvitation())
-                return GoBack(frontEnd);
-            else if (selected == static_cast<std::size_t>(std::popcount(room.Guests())))
-                return Open(LobbyPage::Bans);
-            else
+            else if (host && lobby.Network.GetInvitation())
+            {
+                const auto bansRow = 1u + std::popcount(static_cast<SeatMask>(room.Members & room.Playable()));
+                if (selected == bansRow)
+                    return Open(LobbyPage::Bans);
                 return Transfer(true);
+            }
         }
+        else if (page == LobbyPage::Sharing || page == LobbyPage::Radio || page == LobbyPage::Watch)
+            return AdjustManager(0);
+        else if (page == LobbyPage::Player)
+        {
+            if (!IsCurrent())
+                error = "PLAYER HAS LEFT";
+            else if (selected < 3)
+                return AdjustManager(0);
+            else if (host && (selected == 3 || targetKey))
+            {
+                banning = selected == 4;
+                return Open(LobbyPage::Remove);
+            }
+        }
+        else if (!host)
+            error = "HOST ONLY";
         else if (page == LobbyPage::Bans)
         {
             const auto bans = lobby.Network.GetBans();
             if (selected >= bans.size())
-                return GoBack(frontEnd);
+            {
+                GoBack(frontEnd);
+                return;
+            }
             targetKey = bans[selected].Key;
             targetName = bans[selected].Name.empty() ? "" : Caption(bans[selected].Name);
             return Open(LobbyPage::Unban);
         }
         else if (selected == 0)
-            return GoBack(frontEnd);
-        else if (page == LobbyPage::Player)
         {
-            const bool ban = selected == 2;
-            if (!lobby.Network.Remove(targetSlot, targetID, ban))
+            GoBack(frontEnd);
+            return;
+        }
+        else if (page == LobbyPage::Remove)
+        {
+            if (!IsCurrent() || !lobby.Network.Remove(targetSlot, targetID, banning))
                 error = "CANNOT REMOVE THIS PLAYER";
             else
             {
                 Open(LobbyPage::Players);
-                notice = ban ? "PLAYER BANNED" : "PLAYER REMOVED";
+                notice = banning ? "PLAYER BANNED" : "PLAYER REMOVED";
             }
         }
         else if (targetKey && lobby.Network.Unban(*targetKey))
@@ -216,8 +260,6 @@ namespace multiplayer::ui
         }
         else
             error = "CANNOT LIFT THIS BAN";
-        if (!error.empty())
-            Play(Sound::Cancel);
         Refresh();
     }
 }

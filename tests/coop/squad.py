@@ -6,7 +6,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from combat import enemies
-from lobby import host_room, press
+from lobby import host_room, pause_game, press
 from progression import page
 from story import foundry, launch_easy, select_mission
 from travel import activate, enter, pose, scripts, settled, wait_at_door
@@ -111,8 +111,7 @@ def spectator(host, guest, ally):
         if shoulder == 2:
             assert not guest.probe()["body_visible"]
 
-    host.key("Escape")
-    host.wait(lambda: host.probe()["paused"], "pause the mission", 5)
+    pause_game(host)
     with guest.holding("r"):
         time.sleep(.4)
         host.key("Escape")

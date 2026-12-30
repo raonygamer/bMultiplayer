@@ -75,6 +75,19 @@ namespace multiplayer::session
                 Assign(assignment, peer);
         })))
             return false;
+        if (!keep(listener.Register<ScreenPicture>(owner, [this](const ScreenPicture& picture, const net::Connection& peer, net::Transport via)
+        {
+            if (peer.IsLocal() || via != net::Transport::TCP)
+                return;
+            const auto source = picture.Route & 15;
+            if (picture.Route >> 4 != room.Local || picture.Sender != peers[source].ID || picture.Recipient != incarnation ||
+                (room.Dedicated && !source))
+                return;
+            const auto& link = peers[room.Mode == Role::Host ? source : 0].Link;
+            if (link && peer.GetID() == link->GetID())
+                sharing.Receive(picture);
+        })))
+            return false;
         const auto bind = [&]<Kind Type>()
         {
             return keep(listener.Register<Frame<Type>>(owner, [this](const Frame<Type>& packet, const net::Connection& peer, net::Transport via)
@@ -184,6 +197,12 @@ namespace multiplayer::session
         const auto& link = peers[room.Mode == Role::Host ? source : 0].Link;
         if (!link || from.GetID() != link->GetID())
             return;
+        if (type == Kind::Share || type == Kind::Playback)
+        {
+            if (target == room.Local && header.Session && header.Recipient && !(room.Dedicated && !source))
+                sharing.Receive(header, body);
+            return;
+        }
         if (type == Kind::Radio)
         {
             // The connection and both incarnations above must match before voice enters

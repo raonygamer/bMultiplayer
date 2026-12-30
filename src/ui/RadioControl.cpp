@@ -9,7 +9,10 @@
 #include <foundry/ui/options/OptionCatalog.hpp>
 #include <foundry/ui/options/SharedPages.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <format>
+#include <limits>
 
 namespace multiplayer::ui
 {
@@ -17,6 +20,9 @@ namespace multiplayer::ui
 
     namespace
     {
+        using Device = foundry::host::platform::AudioInput::Device;         ///< Audio endpoint in the host session.
+        constexpr auto Missing = std::numeric_limits<std::uint32_t>::max(); ///< Never redirect a missing microphone to the default.
+
         /// Row indices of the local AUDIO page.
         enum Row : std::size_t
         {
@@ -35,6 +41,8 @@ namespace multiplayer::ui
     using namespace foundry::ui::options;
 
     RadioControl::RadioControl(const foundry::ModContext& context) :
+        output(context.Host.AudioOutput),
+        microphone(foundry::GetRuntime().GetFeatures().GetSettings().Text("bmultiplayer", "voice_device", "")),
         settings(context, {
                               ModSetting::Choice("voice_mode", "bmultiplayer/voice_mode", { "bmultiplayer/radio", "bmultiplayer/voice_activity", "bmultiplayer/listen_only" }),
                               ModSetting::Range("mic_gain", "bmultiplayer/mic_gain", 100, 25, 200, 5, "%"),
@@ -65,8 +73,87 @@ namespace multiplayer::ui
         device(context.Host.AudioOutput, context.Host.Mixer)
     {
         talk.SetActive(false);
-        const auto& page = pages::Sound;
-        foundry::GetRuntime().GetOptions().Page(page.ID, std::string(page.Title), page.Order)->Add(settings.MakeLink("bmultiplayer/squad_radio", Input, Count), 650);
+        if (!microphone.empty())
+            RefreshInputs();
+        auto link = settings.MakeLink("bmultiplayer/squad_radio", Input, Count);
+        page = link.GetLinked();
+        page->Opened = [this]
+        {
+            RefreshInputs();
+        };
+        page->Closed = []
+        {
+            foundry::GetRuntime().GetFeatures().GetSettings().Save();
+        };
+        auto selector = OptionRow::Custom("bmultiplayer/voice_device", [this]
+        {
+            return InputName();
+        }, [this](int direction)
+        {
+            return SwitchInput(direction);
+        }, [this]
+        {
+            return SwitchInput(1);
+        });
+        selector.SetAvailable([this]
+        {
+            return !inputs.empty() || !microphone.empty();
+        });
+        page->Add(std::move(selector), Input);
+        const auto& sound = pages::Sound;
+        foundry::GetRuntime().GetOptions().Page(sound.ID, std::string(sound.Title), sound.Order)->Add(std::move(link), 650);
+    }
+
+    void RadioControl::RefreshInputs()
+    {
+        inputs.clear();
+        if (output)
+            inputs = foundry::host::platform::AudioInput::GetDevices(*output);
+        if (microphone.empty())
+            return;
+        const auto found = std::ranges::find(inputs, options.Device, &Device::ID);
+        if (found != inputs.end() && found->Name == microphone)
+            return;
+        // Platform IDs expire on removal or restart. Only restore by name when unambiguous.
+        options.Device = Missing;
+        if (std::ranges::count(inputs, microphone, &Device::Name) == 1)
+            options.Device = std::ranges::find(inputs, microphone, &Device::Name)->ID;
+    }
+
+    bool RadioControl::SwitchInput(int direction)
+    {
+        const auto found = std::ranges::find(inputs, options.Device, &Device::ID);
+        const auto count = inputs.size() + 1;
+        const auto current = found == inputs.end() ? 0 : static_cast<std::size_t>(found - inputs.begin()) + 1;
+        const auto offset = direction > 0 ? 1 : count - 1;
+        const auto next = options.Device == Missing ? 0 : (current + offset) % count;
+        if (next == current && options.Device != Missing)
+            return false;
+        options.Device = next ? inputs[next - 1].ID : 0;
+        microphone = next ? inputs[next - 1].Name : "";
+        foundry::GetRuntime().GetFeatures().GetSettings().SetText("bmultiplayer", "voice_device", microphone);
+        return true;
+    }
+
+    std::string RadioControl::InputName() const
+    {
+        if (microphone.empty())
+            return "bmultiplayer/system_default";
+        if (options.Device == Missing)
+            return "bmultiplayer/unavailable";
+        auto label = microphone;
+        for (auto& letter : label)
+            if (letter >= 'a' && letter <= 'z')
+                letter -= 'a' - 'A';
+        if (std::ranges::count(inputs, microphone, &Device::Name) > 1)
+            label += std::format(" [{}]", options.Device);
+        return label;
+    }
+
+    void RadioControl::SetPercent(std::uint8_t slot, std::uint32_t participant, int percent) noexcept
+    {
+        if (slot < Capacity && participant && players[slot].Participant == participant)
+            players[slot].Percent = std::clamp(percent, 0, radio::PlayerVolume::Maximum);
     }
 
     void RadioControl::Configure()
@@ -87,6 +174,9 @@ namespace multiplayer::ui
         auto& runtime = foundry::GetRuntime();
         auto* controls = runtime.GetFeatures().GetControls();
         const auto room = network.GetRoom();
+        const auto audience = network.GetAudience();
+        for (std::uint8_t slot = 0; slot < Capacity; ++slot)
+            options.Levels[slot] = players[slot].Apply(audience[slot], network.IsMuted(slot));
         const bool background = options.Input == radio::Mode::VoiceActivity && settings.IsEnabled(Background);
         const bool active = room.GetLocalPlayer() < Capacity && (room.Members & room.Playable() & ~(1u << room.Local)) &&
                             controls && (background || controls->GetInput().IsFocused()) && !controls->GetWindow().IsInputReserved();

@@ -68,11 +68,12 @@ namespace multiplayer::radio
             const auto observed = changes.load(std::memory_order_acquire);
             if (stop.stop_requested())
                 break;
+            const auto key = Key.load(std::memory_order_acquire);
             {
                 const std::scoped_lock lock(snapshot);
                 scene = pending;
             }
-            Capture();
+            Capture(key);
             Play();
             if (recording || playing)
                 std::this_thread::sleep_for(std::chrono::milliseconds(4));
@@ -83,9 +84,10 @@ namespace multiplayer::radio
         Detach();
     }
 
-    void RadioWorker::Capture()
+    void RadioWorker::Capture(std::uint32_t key)
     {
-        const auto key = Key.load(std::memory_order_acquire);
+        if (key != Key.load(std::memory_order_acquire))
+            return;
         const bool valid = key && Time() < Until.load(std::memory_order_relaxed);
         if (current != key || !valid)
         {
@@ -101,7 +103,7 @@ namespace multiplayer::radio
             if (current)
             {
                 if (encoder.IsReady())
-                    recording = AudioInput::Open(host, Bridge);
+                    recording = AudioInput::Open(host, Bridge, scene.Options.Device);
                 Input = recording ? Microphone::Listening : Microphone::Unavailable;
             }
         }
@@ -194,7 +196,7 @@ namespace multiplayer::radio
                 mix.Active |= 1u << slot;
                 if (!spatial[slot].Locate(scene.Field, slot, scene.Options.Distance))
                     mix.Direct |= 1u << slot;
-                spatial[slot].Add(samples, signal, scene.Options, cues, mix);
+                spatial[slot].Add(samples, signal, scene.Options, cues, mix, scene.Options.Levels[slot]);
                 running |= spatial[slot].HasTail();
             }
             const auto space = scene.Field.Environment;

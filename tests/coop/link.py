@@ -7,6 +7,7 @@ import select
 import threading
 import time
 
+from lobby import pause_game
 from party import room_sockets
 from stream import ARMS, CONTROLS, POPULATION, accept
 
@@ -190,8 +191,7 @@ def silence(host, guest, link):
         return len(source)
 
     def pause():
-        host.key("Escape")
-        host.wait(lambda: host.probe()["paused"], "pause source", 5)
+        pause_game(host)
 
     def resume():
         host.key("Escape")

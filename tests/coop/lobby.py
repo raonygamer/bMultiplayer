@@ -9,6 +9,17 @@ def press(client, *keys):
         client.key(key, .12)
 
 
+def pause_game(host):
+    """Esc is private. Confirm PAUSE GAME to stop the shared simulation."""
+    host.key("Escape")
+    host.wait(lambda: host.call("pages").get("current") == "PauseMenu", "open host menu", 6)
+    time.sleep(.9)
+    assert not host.probe()["paused"]
+    press(host, "Down", "Return")
+    host.wait(lambda: host.probe()["paused"], "pause the mission", 6)
+    time.sleep(.9)
+
+
 def regroup(host, guest):
     """Check both player controllers after the real pause button requests a landing."""
     from inventory import collect_kit
@@ -57,6 +68,8 @@ def regroup(host, guest):
         press(client, "Escape")
         client.wait(lambda: client.call("pages")["current"] == "PauseMenu", "open pause")
         time.sleep(.9)
+        if client is host:
+            press(client, "Down")  # Skip PAUSE GAME.
         press(client, "Down", "Down")
         start = time.monotonic()
         press(client, "Return")
@@ -218,7 +231,7 @@ def idle(party):
     """An open room suppresses the idle film until the player leaves."""
     host, guest = discover(party)
     wait_for_host(host, guest)
-    press(guest, "Return")
+    press(guest, "Up", "Return")
     host.wait(lambda: host.probe()["members"] == 1, "release the guest", 6)
     time.sleep(2)
     press(guest, "Escape")
@@ -276,7 +289,9 @@ def invitations(party, public=False):
     label = "a public server link" if public else "a private invite"
     print(f"Copied {label}, rejected two invalid pastes and admitted the guest", flush=True)
 
-    press(host, "Down", "Return", "Return", "Down", "Down", "Return")
+    press(host, "Down", "Return")  # Manage Squad after Copy Invite.
+    press(host, "Down", "Down", "Return")  # Screen Share, local radio, guest.
+    press(host, "Up", "Return", "Down", "Return")  # Ban, then confirm.
     guest.wait(lambda: guest.probe("lobby").get("admission") == "BANNED BY HOST", "display a ban", 7)
     bans = host.root / "mods/data/bmultiplayer/bans.txt"
     assert host.probe()["members"] == 1 and len(bans.read_text().split("\t")[0]) == 64
@@ -295,7 +310,7 @@ def invitations(party, public=False):
 def lobby(party):
     """Create, discover, leave and rejoin by address without session configuration."""
     host, guest = discover(party)
-    press(guest, "Return")
+    press(guest, "Up", "Return")
     host.wait(lambda: host.probe()["members"] == 1, "release the slot", 5)
     assert guest.probe()["members"] == 0
     time.sleep(2)
@@ -304,11 +319,13 @@ def lobby(party):
     # A hover used to move the address cursor past the end of the port,
     # then write the old address into PORT on cancel.
     press(guest, "Return", *"12700000")
-    guest.point(180, 258)
+    # BLACK centers the 800 x 450 viewport in the 800 x 600 test window.
+    address_y, port_y = 165, 185
+    guest.point(180, port_y)
     press(guest, "Escape")
-    guest.point(180, 203)
+    guest.point(180, address_y)
     press(guest, "Mouse1", *"127", "period", "0", "period", "0", "period", "2", "BackSpace", "1")
-    guest.point(180, 258)
+    guest.point(180, port_y)
     press(guest, "Return", "Down", "Down", "Return")
     guest.wait(lambda: guest.probe()["members"] == 3, "rejoin by address on the original port", 6)
     assert guest.probe()["slot"] == 1

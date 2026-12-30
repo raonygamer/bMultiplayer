@@ -5,7 +5,7 @@ import math
 import statistics
 import time
 
-from lobby import press
+from lobby import pause_game, press
 
 
 def projectile_side(client, shooter):
@@ -859,7 +859,7 @@ def retarget(host, guest):
 
 
 def paused_shots(host, guest):
-    """A guest menu consumes local input. A host pause actually stops the team."""
+    """Private menus consume only local input. Only PAUSE GAME stops the team."""
     assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
     host.look(0, .6)
     guest.look(1.6, .4)
@@ -873,27 +873,31 @@ def paused_shots(host, guest):
         counts = viewer.probe("gunfire")
         assert 0 < fired == counts["sounds"] - baseline["sounds"] == counts["flashes"] - baseline["flashes"], counts
 
-    def menu(opened):
-        guest.key("Escape")
-        guest.wait(lambda: (guest.call("pages").get("current") == "PauseMenu") == opened, "toggle private menu", 6)
+    def menu(opened, client=guest):
+        client.key("Escape")
+        client.wait(lambda: (client.call("pages").get("current") == "PauseMenu") == opened, "toggle private menu", 6)
         time.sleep(.6)
 
     def lock(paused):
-        host.key("Escape")
+        if paused:
+            pause_game(host)
+        else:
+            host.key("Escape")
         for peer in (host, guest):
             peer.wait(lambda: bool(peer.probe()["paused"]) == paused, f"host pause {paused}", 6)
         time.sleep(.55)
 
-    menu(True)
-    before = guest.probe()
-    live_fire(host, guest)
-    guest.key("w", .55)
-    after = guest.probe()
-    assert not after["paused"] and after["world_time"] > before["world_time"] + .5
-    assert math.dist(after["position"][:3], before["position"][:3]) < .05
-    assert guest.call("pages").get("current") == "PauseMenu"
-    menu(False)
-    print("Guest menu stayed live, relayed host shots and blocked movement", flush=True)
+    for viewer, shooter in ((host, guest), (guest, host)):
+        menu(True, viewer)
+        before = viewer.probe()
+        live_fire(shooter, viewer)
+        viewer.key("w", .55)
+        after = viewer.probe()
+        assert not after["paused"] and after["world_time"] > before["world_time"] + .5
+        assert math.dist(after["position"][:3], before["position"][:3]) < .05
+        assert viewer.call("pages").get("current") == "PauseMenu"
+        menu(False, viewer)
+        print(f"{viewer.name} menu stayed live, relayed shots and blocked movement", flush=True)
     for nested in (False, True):
         if nested:
             menu(True)
@@ -902,7 +906,7 @@ def paused_shots(host, guest):
         baseline = host.probe("gunfire")
         if not nested:
             menu(True)
-        press(guest, "Up", "Up", "Return")
+        press(guest, "Up", "Up", "Up", "Return")
         guest.wait(lambda: guest.call("pages").get("current") == "PauseMenuOptionXbox", "open options under host lock", 6)
         time.sleep(.7)
         if not nested:

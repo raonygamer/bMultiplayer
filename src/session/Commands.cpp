@@ -39,6 +39,22 @@ namespace multiplayer::session
         }
     }
 
+    bool Session::IsMuted(std::uint8_t slot) const noexcept
+    {
+        return slot < Capacity && chat.muted[slot] && chat.muted[slot] == peers[slot].ID;
+    }
+
+    bool Session::SetMuted(std::uint8_t slot, std::uint32_t participant, bool mute) noexcept
+    {
+        if (!participant || room.GetLocalPlayer() >= Capacity || slot == room.Local || slot >= Capacity ||
+            !(room.Members & room.Playable() & (1u << slot)) || peers[slot].ID != participant)
+            return false;
+        chat.muted[slot] = mute ? participant : 0;
+        if (mute)
+            peers[slot].Voice.Discard();
+        return true;
+    }
+
     ChatResult Session::Submit(std::string_view text, const Audience& audience)
     {
         if (room.Local >= Capacity || !(room.Members & (1u << room.Local)) || incarnation != audience[room.Local] ||
@@ -88,9 +104,8 @@ namespace multiplayer::session
             if (!args.empty())
                 return reject("/MUTE SEAT   /UNMUTE SEAT");
             const bool mute = verb == "mute";
-            chat.muted[slot] = mute ? audience[slot] : 0;
-            if (mute)
-                peers[slot].Voice.Discard();
+            if (!SetMuted(slot, audience[slot], mute))
+                return reject("CHECK THE SEAT WITH /PLAYERS");
             chat.Append(now, std::format("{} {}", mute ? "MUTED" : "UNMUTED", Label(slot)));
             return ChatResult::Local;
         }
@@ -98,7 +113,7 @@ namespace multiplayer::session
         {
             for (std::uint8_t i = 0; i < Capacity; ++i)
                 if (room.Members & (1u << i))
-                    chat.Append(now, std::format("{}{}{}{}", Label(i), !i ? "  HOST" : "", i == room.Local ? "  YOU" : "", chat.muted[i] && chat.muted[i] == peers[i].ID ? "  MUTED" : ""));
+                    chat.Append(now, std::format("{}{}{}{}", Label(i), !i ? "  HOST" : "", i == room.Local ? "  YOU" : "", IsMuted(i) ? "  MUTED" : ""));
             return ChatResult::Local;
         }
         if ((verb.empty() || verb == "help") && args.empty())

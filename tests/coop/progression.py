@@ -3,7 +3,7 @@
 import math
 import time
 
-from lobby import press
+from lobby import pause_game, press
 from scenery import mission_links
 from travel import centre, triggers
 
@@ -31,14 +31,14 @@ def quit_mission(client, failed=False):
 
 def paused_join(party, host, guest):
     """A late join can leave from the native page without dismissing another guest's options."""
-    host.key("Escape")
+    pause_game(host)
     guest.wait(lambda: host.probe()["paused"] and guest.probe()["paused"], "suspend both copies", 8)
     frozen = [client.probe()["world_time"] for client in (host, guest)]
     time.sleep(.6)
     guest.key("Escape")
     guest.wait(lambda: page(guest) == "PauseMenu", "open a private page under host lock", 6)
     time.sleep(1.2)
-    press(guest, "Up", "Up", "Return")
+    press(guest, "Up", "Up", "Up", "Return")
     guest.wait(lambda: page(guest) == "PauseMenuOptionXbox", "open options", 6)
     late = party.add("Late")
     late.join()

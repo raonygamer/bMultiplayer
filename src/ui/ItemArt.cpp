@@ -1,8 +1,10 @@
 #include <multiplayer/ui/ItemArt.hpp>
 
 #include <foundry/Runtime.hpp>
+#include <foundry/black/Game.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/PickupModel.hpp>
+#include <foundry/black/Weapon.hpp>
 #include <foundry/debug/MissionTools.hpp>
 #include <foundry/interface/artwork/PromptAtlas.hpp>
 
@@ -11,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <vector>
 
 namespace multiplayer::ui
@@ -29,27 +32,40 @@ namespace multiplayer::ui
         constexpr unsigned Rows = Height * Scale; ///< Scratch surface height.
 
         /// @param item Inventory entry.
+        /// @param suppressed The rendered weapon has a fitted suppressor.
         /// @return Unique cache index independent of the level's catalog order.
-        unsigned Key(const Item& item)
+        unsigned Key(const Item& item, bool suppressed)
         {
             switch (item.Kind)
             {
-            case ItemKind::Weapon:
-                return item.ID;
+            case ItemKind::Weapon: {
+                if (item.ID >= Inventory::WeaponCount)
+                    return ~0u;
+                const auto* world = black::World::Get();
+                const unsigned set = (world && world->SilverWeapons ? 2u : 0u) + static_cast<unsigned>(suppressed);
+                return set * Inventory::WeaponCount + item.ID;
+            }
             case ItemKind::Ammo:
-                return Inventory::WeaponCount + item.ID;
+                return item.ID < Inventory::AmmoCount ? 4 * Inventory::WeaponCount + item.ID : ~0u;
             case ItemKind::Kit:
-                return Inventory::WeaponCount + Inventory::AmmoCount;
+                return 4 * Inventory::WeaponCount + Inventory::AmmoCount;
             case ItemKind::Suppressor:
-                return Inventory::WeaponCount + Inventory::AmmoCount + 1;
+                return 4 * Inventory::WeaponCount + Inventory::AmmoCount + 1;
             }
             return ~0u;
         }
 
         /// @param item Equipment or supply held by the player.
-        /// @return Borrowed static model from the native catalog.
-        GPointer<const black::PickupModel> Model(const Item& item)
+        /// @param carrier Remote actor when drawing the squad HUD.
+        /// @return Borrowed static model from the actor or the native catalog.
+        GPointer<const black::PickupModel> Model(const Item& item, const black::Character* carrier)
         {
+            if (carrier && carrier->Attachments && carrier->Carried.Weapon && carrier->Carried.Weapon->ID == item.ID)
+            {
+                const auto held = carrier->Attachments->GetModel();
+                if (held)
+                    return held.As<const black::PickupModel>();
+            }
             const auto manager = black::PickupManager::Current ? *black::PickupManager::Current : nullptr;
             if (!manager || !manager->Catalog || !manager->Models)
                 return nullptr;
@@ -63,7 +79,7 @@ namespace multiplayer::ui
             unsigned index = static_cast<unsigned>(variant);
             for (unsigned i = 0; i < table; ++i)
                 index += manager->Catalog->Counts[i];
-            if (item.Kind == ItemKind::Weapon && !manager->Models[index])
+            if (!carrier && item.Kind == ItemKind::Weapon && !manager->Models[index])
                 foundry::GetRuntime().GetMissionTools().GetLevels().GetEquipment().Supply(*manager, index);
             return manager->Models[index].As<const black::PickupModel>();
         }
@@ -92,6 +108,62 @@ namespace multiplayer::ui
             const float light = std::clamp(.5f + .54f * ny + .16f * nx + .25f * nz, .13f, 1.f);
             return weapon ? Vertex{ .2f * x - .98f * z, -.99f * y + .13f * depth, .99f * depth + .13f * y, light, source.UV }
                           : Vertex{ .82f * x - .57f * z, -.91f * y + .42f * depth, .91f * depth + .42f * y, light, source.UV };
+        }
+
+        constexpr unsigned Sides = 12; ///< Radial detail of a fitted suppressor at icon scale.
+
+        /// The suppressor pickup is a supply box. BLACK instead gives the held weapon
+        /// a barrel locator and a separate offset along its forward axis (0x176C67).
+        /// @param id Held weapon from the catalog.
+        /// @param source Resident world mesh, in metres.
+        /// @param vertices Append two rings and the end cap in the weapon's projection.
+        void Attach(std::uint8_t id, std::span<const black::PickupVertex> source, std::vector<Vertex>& vertices)
+        {
+            const auto* database = black::WeaponDatabase::Current ? black::WeaponDatabase::Get() : nullptr;
+            const auto* gun = database ? database->Definition(id) : nullptr;
+            if (!gun || !gun->Optics)
+                return;
+            const auto& muzzle = gun->Optics->Barrel;
+            const float offset = gun->Flash ? gun->Flash->SuppressorOffset : 0.f;
+            const float length = offset > .04f && offset < .6f ? offset : .18f;
+            // A flash locator can sit ahead of the visible barrel. Fit the rear ring
+            // to the end of the mesh so the attachment stays connected.
+            float end = -10.f;
+            for (const auto& point : source)
+                end = std::max(end, point.Position[2]);
+            float x = 0, y = 0;
+            unsigned count = 0;
+            for (const auto& point : source)
+                if (point.Position[2] >= end - .004f)
+                {
+                    x += point.Position[0];
+                    y += point.Position[1];
+                    ++count;
+                }
+            if (!count)
+                return;
+            x /= count;
+            y /= count;
+            if (std::abs(x - muzzle[0]) < .012f && std::abs(y - muzzle[1]) < .012f)
+            {
+                x = muzzle[0];
+                y = muzzle[1];
+            }
+            const auto append = [&](float dx, float dy, float z, float light)
+            {
+                auto v = Project({ { x + dx, y + dy, z }, 0, {} }, true);
+                v.Light = light;
+                vertices.push_back(v);
+            };
+            for (unsigned side = 0; side < Sides; ++side)
+            {
+                const float angle = 2.f * std::numbers::pi_v<float> * side / Sides;
+                const float dx = .023f * std::cos(angle), dy = .023f * std::sin(angle);
+                const float light = .31f + .18f * std::sin(angle) + .1f * std::cos(angle);
+                append(dx, dy, end - .008f, light);
+                append(dx, dy, end + length, light);
+            }
+            append(0, 0, end + length, .06f);
         }
 
         /// Decoded once during icon creation. The pickup assets use DXT with specularity in alpha.
@@ -240,14 +312,14 @@ namespace multiplayer::ui
         }
     }
 
-    std::uint32_t ItemArt::Get(Item item)
+    std::uint32_t ItemArt::Get(Item item, bool suppressed, const black::Character* carrier)
     {
-        const auto key = Key(item);
+        const auto key = Key(item, suppressed);
         if (key >= textures.size() || !black::Kernel::MmAllocateContiguousMemory)
             return 0;
         if (textures[key])
             return textures[key];
-        const auto model = Model(item);
+        const auto model = Model(item, carrier);
         if (!model || !model->Meshes || !model->Count || model->Count > 4)
             return 0;
         const auto& mesh = model->Meshes[model->Count - 1];
@@ -255,18 +327,20 @@ namespace multiplayer::ui
         if (source.empty())
             return 0;
         std::vector<Vertex> vertices;
-        vertices.reserve(source.size());
-        float left = 100, right = -100, top = 100, bottom = -100;
+        vertices.reserve(source.size() + (suppressed ? 2 * Sides + 1 : 0));
         for (const auto& input : source)
+            vertices.push_back(Project(input, item.Kind == ItemKind::Weapon));
+        if (suppressed && item.Kind == ItemKind::Weapon)
+            Attach(item.ID, source, vertices);
+        float left = 100, right = -100, top = 100, bottom = -100;
+        for (const auto& v : vertices)
         {
-            auto v = Project(input, item.Kind == ItemKind::Weapon);
             if (!std::isfinite(v.X) || !std::isfinite(v.Y) || !std::isfinite(v.Z) || !std::isfinite(v.UV[0]) || !std::isfinite(v.UV[1]))
                 return 0;
             left = std::min(left, v.X);
             right = std::max(right, v.X);
             top = std::min(top, v.Y);
             bottom = std::max(bottom, v.Y);
-            vertices.push_back(v);
         }
         if (right - left < .001f || bottom - top < .001f || right - left > 10 || bottom - top > 10)
             return 0;
@@ -285,8 +359,20 @@ namespace multiplayer::ui
             for (std::size_t j = 2; j < strip.Count; ++j)
             {
                 const auto a = strip.Indices[j - 2], b = strip.Indices[j - 1], c = strip.Indices[j];
-                if (a != b && a != c && b != c && std::max({ a, b, c }) < vertices.size())
+                if (a != b && a != c && b != c && std::max({ a, b, c }) < source.size())
                     surface.Draw(vertices[a], vertices[b], vertices[c]);
+            }
+        }
+        if (vertices.size() > source.size())
+        {
+            surface.Material.Pixels.clear();
+            for (unsigned i = 0; i < Sides; ++i)
+            {
+                const auto a = source.size() + 2 * i;
+                const auto b = source.size() + 2 * ((i + 1) % Sides);
+                surface.Draw(vertices[a], vertices[a + 1], vertices[b]);
+                surface.Draw(vertices[b], vertices[b + 1], vertices[a + 1]);
+                surface.Draw(vertices[a + 1], vertices[b + 1], vertices.back());
             }
         }
         textures[key] = Texture(surface);
