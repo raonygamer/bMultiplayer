@@ -24,6 +24,31 @@ def gunner(host, guest, area, target):
     print(f"Town RPG soldier {target:X} killed on both machines", flush=True)
 
 
+def return_through_floor(host, guest):
+    """Only an actual descent should unlock the return climb on the server."""
+    slot = guest.probe()["slot"]
+
+    def body():
+        return host.probe("locomotion", slot=slot)
+
+    guest.move([3.25, 6.65, 150.6], math.pi)
+    guest.look(math.pi, .67)
+    guest.wait(lambda: abs(body()["position"][1] - 6.45) < .1, "stand above the opening", 4)
+    before = body()
+    with guest.holding("s"):
+        guest.wait(lambda: body()["position"][1] < 3.55, "descend through the opening", 4)
+    guest.wait(lambda: abs(body()["position"][1] - 3.43) < .08, "settle below the opening", 3)
+    with guest.holding("w"):
+        guest.wait(lambda: body()["position"][1] > 6.35 and body()["position"][2] < 152.5,
+                   "climb back through the opening", 5)
+    guest.wait(lambda: math.dist(body()["position"], guest.probe()["position"][:3]) < .15,
+               "agree on the upper floor", 3)
+    after = body()
+    assert after["placement"] == before["placement"] and not after["down"], after
+    assert abs(after["position"][1] - 6.45) < .12, after
+    print("Town guest climbed back through the unit 3 opening without a placement", flush=True)
+
+
 def descend(host, guest):
     """Walk through the opening using game input. No new placement may carry us down."""
     guest.move([-23.925, 12.286, 252.248], 0.)
@@ -50,6 +75,8 @@ def descend(host, guest):
 def town(host, guest):
     """Cross the streaming doors in order so old registrations get reused."""
     def visit(unit):
+        if unit == 3:
+            return_through_floor(host, guest)
         if unit == 5:
             gunner(host, guest, 0x72AE391BE2C7BF25, 0x72AE391BE2C7B2A7)
             descend(host, guest)

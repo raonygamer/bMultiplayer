@@ -25,6 +25,7 @@
 #include <foundry/black/MissionObjects.hpp>
 #include <foundry/black/Muzzle.hpp>
 #include <foundry/black/Physics.hpp>
+#include <foundry/fixes/LedgeClimb.hpp>
 
 #include <bitset>
 
@@ -332,6 +333,7 @@ namespace multiplayer::campaign
             foundry::GPointer<const void> Model;      ///< Last attachment set on this body.
             std::uint8_t Weapon = 0;                  ///< Last requested model.
             std::uint8_t Action = 0;                  ///< Last action presented to the character animator.
+            foundry::fixes::LedgeClimb Climb;         ///< Server-side descents of this participant since placement.
             PlayerTrack Movement;                     ///< Time-aligned remote body and viewpoint.
             std::array<LegTrack, 2> Legs;             ///< Independent leg transitions between native gait samples.
             ArmTrack Arms;                            ///< First-person pose timeline.

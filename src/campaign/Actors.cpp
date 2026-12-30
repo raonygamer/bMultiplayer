@@ -558,6 +558,7 @@ namespace multiplayer::campaign
             body->PreviousPosition = body->Position;
             state.Placement = network.GetPlacement(slot);
             state.Movement = {};
+            state.Climb.Reset();
             state.Reach = {};
             state.Arms = {};
             state.Cues = {};
@@ -704,6 +705,7 @@ namespace multiplayer::campaign
                     brain.Move = { player->Movement[0], 0, player->Movement[2], 0 };
                     brain.Speed = player->Speed;
                     brain.Direction = brain.Move;
+                    partners[slot].Climb.Update(body, brain.Move, brain.Speed);
                     brain.Rate = directional ? frame.GaitSpeed() : player->Speed;
                 }
                 return true;
