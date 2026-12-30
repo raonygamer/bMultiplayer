@@ -114,6 +114,30 @@ def take(client, position):
     client.key("f", .78)
 
 
+def tivliz_pickup(host, guest):
+    """Exchange the guest's equipped weapon for the launcher embedded in the first cable reel."""
+    initial = contents(guest)
+    launcher = next(item for item in initial["items"] if item["kind"] == 2 and item["variant"] == 6 and item["key"])
+    x, y, z = launcher["position"][:3]
+    origin = host.probe()["position"][:3]
+    assert math.dist(origin, (x, y, z)) > 50
+    guest.move([x, y - .12, z - .62])
+    guest.wait(lambda: contents(guest).get("nearest") == launcher["index"], "detect the launcher")
+    time.sleep(.7)
+    feet = guest.probe()["position"]
+    trace = host.probe("surface", **{"from": [feet[0], feet[1] + 1.07, feet[2]], "to": [x, y + .08, z]})
+    assert not trace["clear"] and trace["normal"][1] > .9 and .08 < trace["point"][1] - y < .16, trace
+    guest.key("f", .78)
+    guest.wait(lambda: [6, 1] in contents(guest)["slots"], "receive the RPG with its rocket", 7)
+    for client in (host, guest):
+        client.wait(lambda: all(item["key"] != launcher["key"] for item in contents(client)["items"]),
+                    "retire the placed RPG", 5)
+        replacements = [item for item in drops(client) if item["kind"] == 2 and
+                        item["rounds"] == initial["slots"][initial["active"]][1]]
+        assert len(replacements) == 1, replacements
+    assert math.dist(host.probe()["position"][:3], origin) < 1
+
+
 def give(client, index):
     press(client, "i", *(["Right"] * index), "Return")
     time.sleep(.55)

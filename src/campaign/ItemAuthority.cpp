@@ -95,21 +95,40 @@ namespace multiplayer::campaign
         }
     }
 
-    bool WorldItems::Reachable(std::uint8_t slot, const Vector& position)
+    bool WorldItems::Reachable(std::uint8_t slot, const Parcel& item)
     {
         const auto* body = actors.Partner(slot);
         const auto* actor = network.GetPlayer(slot);
-        if (!body || !actor)
+        auto* world = black::World::Get();
+        if (!body || !actor || !world)
             return false;
+        const auto& position = item.Point;
+        auto contact = position;
+        contact[1] += .08f;
+        bool checked = item.Dropped || item.Kind != ItemKind::Weapon;
         const auto test = [&](const Vector& point, float height)
         {
             if (!Transfer::InReach(point, position, body->Diameter, height))
                 return false;
             auto from = point;
             from[1] += height * .65f;
-            auto to = position;
-            to[1] += .08f;
-            return sight.Clear(*black::World::Get(), from, to);
+            if (sight.Clear(*world, from, contact))
+                return true;
+            if (checked)
+                return false;
+            checked = true;
+            // The pivot of a placed weapon can sit inside its support. The
+            // launcher in Tivliz is 9.8 cm below the top of the cable reel.
+            // Find the exposed top directly above the pivot, then trace to
+            // it from the player. Never shorten a trace through a wall.
+            auto above = position;
+            above[1] += .16f;
+            black::WorldHit top{};
+            if (sight.Clear(*world, above, position, &top) || top.Entity || top.Sector < 0 || !(top.Normal[1] >= .6f) ||
+                !(top.Point[1] >= contact[1] && top.Point[1] < above[1]))
+                return false;
+            contact[1] = top.Point[1] + .02f;
+            return sight.Clear(*world, from, contact);
         };
         if (test(actor->Feet, body->Height))
             return true;
@@ -197,7 +216,7 @@ namespace multiplayer::campaign
                     return reject();
                 item = retainedItem->Source();
             }
-            if (!Reachable(slot, item.Point))
+            if (!Reachable(slot, item))
                 return reject();
             const auto portion = Portion(item, network.GetMember(slot));
             if (!portion)

@@ -166,9 +166,9 @@ namespace multiplayer::campaign
         /// @return Whether the full inventory and world change succeeded.
         bool Commit(std::uint8_t slot);
         /// @param slot Character tested for contact.
-        /// @param position Server pickup position.
+        /// @param item Server pickup and its original contact point.
         /// @return Whether the guest could reach the item without passing through cover.
-        bool Reachable(std::uint8_t slot, const Vector& position);
+        bool Reachable(std::uint8_t slot, const Parcel& item);
         /// @param parcel Reserved voluntary drop or removed weapon.
         /// @param secondary Secondary rounds travelling with the weapon.
         void Release(const Parcel& parcel, std::uint32_t secondary);

@@ -14,7 +14,7 @@ from combat import body_contact, contact, crowded_focus, delayed_death, equipmen
 from debug_menu import debug_menu
 from dedicated import capacity, console, correction, dedicated, dedicated_crossings, locomotion, moderation, operator, patrol, regroup_policy, rotation
 from focus import focus
-from inventory import busy_pool, enemy_loot, full_drops, full_pouch, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing
+from inventory import busy_pool, enemy_loot, full_drops, full_pouch, interrupted_drop, inventory, readmission, retained, seat_change, shared_pickups, slope_drop, throwing, tivliz_pickup
 from link import Link, reconnect, replace_host, silence
 from lobby import configured, idle, invitations, lobby, press, regroup, revision
 from party import Party
@@ -163,7 +163,7 @@ def main():
         "dedicated", "dedicated-capacity", "public-capacity", "moderation", "dedicated-console", "dedicated-op", "dedicated-duel", "dedicated-kits", "magazines", "dedicated-patrol", "dedicated-rotation", "dedicated-finale", "locomotion", "correction", "radio", "dedicated-radio", "radio-activation", "radio-room", "radio-spectator", "chat", "chat-room", "chat-operator", "invite-chat", "public-chat", "debug-menu", "regroup-delay", "regroup-off", "recovery", "rules", "breach", "vehicle", "player-hits", "wounds", "falling-objects", "inventory", "shared-pickups", "drops", "interrupted-drop", "retained", "readmission", "seat-change", "team-rescue", "spectator", "continuation", "retry-loss", "idle", "configured", "lobby", "invitations", "revision", "release",
         "regroup", "full-pouch", "launch", "grenades", "explosives", "blast-loss", "debris", "gestures", "recoil", "equipment-sounds", "grip-loss", "soldier", "strike",
         "respawn", "credit", "firefight", "retarget", "enemy-loot", "host-loot", "protected-drop", "contact", "pressure", "gunfire", "pause", "pause-join", "loadouts", "voices", "squad-voices", "suppressors", "switch-recovery", "scenery",
-        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street", "town", "town-pickups",
+        "compound", "travel", "passages", "reentry", "campaign", "campaign-link", "career", "career-campaign", "first-run", "story", "waves", "demolition", "black-ops", "street", "town", "town-pickups", "tivliz-pickup",
         "finish", "crossing", "checkpoint", "checkpoint-guest", "boundary-loss", "door-regroup", "squad-fall", "scripts", "late", "quit", "abandon", "results", "wait",
         "collection", "missed-intel", "link", "silence", "replacement", "focus", "squad", "full-room", "squad-story", "door-assist",
         "invite-link", "public-link", "partner-crossings", "full-drops", "busy-pool", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "dedicated-crossings", "slope-drop", "squad-crossings", "squad-focus", "public-lobby", "body-contact",
@@ -322,12 +322,12 @@ def main():
                 level = 3
             elif args.scenario in ("partner-crossings", "town", "town-pickups"):
                 level = 5
-            elif args.scenario in ("grenades", "gestures", "grip-loss"):
+            elif args.scenario in ("grenades", "gestures", "grip-loss", "tivliz-pickup"):
                 level = 4
             elif args.scenario in ("pressure", "waves", "squad-fall"):
                 level = 1
             host.enter(level, difficulty={"black-ops": 3, "contact": 2}.get(args.scenario, 0))
-            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry", "town", "town-pickups"):
+            if args.scenario in ("retarget", "split-focus", "equal-range", "recycled-focus", "fallen-host", "fallen-guest", "crowded-focus", "squad-focus", "partner-crossings", "slope-drop", "body-contact", "passages", "reentry", "town", "town-pickups", "tivliz-pickup"):
                 assert host.call("enemy", action="freeze_all", enabled=True)["ok"]
             if args.scenario in ("link", "silence", "grip-loss", "respawn", "credit", "crossing", "blast-loss", "drops", "full-drops", "busy-pool", "interrupted-drop", "enemy-loot", "host-loot", "protected-drop", "partner-crossings", "boundary-loss", "door-regroup", "squad-fall", "readmission", "seat-change"):
                 with Link(party.port) as link:
@@ -390,6 +390,9 @@ def main():
             elif args.scenario == "slope-drop":
                 ready(host, guest)
                 slope_drop(host, guest)
+            elif args.scenario == "tivliz-pickup":
+                ready(host, guest)
+                tivliz_pickup(host, guest)
             elif args.scenario == "town-pickups":
                 ready(host, guest)
                 town_pickups(host, guest)
