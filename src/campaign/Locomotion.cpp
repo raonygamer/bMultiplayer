@@ -6,7 +6,7 @@
 
 namespace multiplayer::campaign
 {
-    Locomotion::Step Locomotion::Advance(const protocol::Controls& pad, float frames) noexcept
+    Locomotion::Step Locomotion::Advance(const protocol::Controls& pad, float frames, float ceiling) noexcept
     {
         using protocol::Controls;
         if ((pad.Buttons & Controls::Menu) || !(std::abs(pad.Yaw) <= 180) ||
@@ -48,7 +48,12 @@ namespace multiplayer::campaign
             return {};
         const float lateral = strafe / speed;
         const float longitudinal = forward / speed;
-        const float pace = std::min(speed, crouched ? 2.f : 4.5f);
+        // Only the server can propose a different pace. Preserve the native
+        // crouch ceiling and the maximum length of the standing input vector.
+        const float maximum = crouched ? 2.f : 6.f;
+        if (!(ceiling >= 0.f && std::isfinite(ceiling)))
+            ceiling = 4.5f;
+        const float pace = std::min({ speed, maximum, ceiling });
         if (pace < speed)
         {
             strafe = lateral * pace;

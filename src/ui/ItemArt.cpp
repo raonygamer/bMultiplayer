@@ -1,11 +1,11 @@
 #include <multiplayer/ui/ItemArt.hpp>
 
 #include <foundry/Runtime.hpp>
+#include <foundry/assets/Loader.hpp>
 #include <foundry/black/Game.hpp>
 #include <foundry/black/PickupManager.hpp>
 #include <foundry/black/PickupModel.hpp>
 #include <foundry/black/Weapon.hpp>
-#include <foundry/debug/MissionTools.hpp>
 #include <foundry/interface/artwork/PromptAtlas.hpp>
 
 #include <foundry/host/nv2a/TextureFormat.hpp>
@@ -80,7 +80,7 @@ namespace multiplayer::ui
             for (unsigned i = 0; i < table; ++i)
                 index += manager->Catalog->Counts[i];
             if (!carrier && item.Kind == ItemKind::Weapon && !manager->Models[index])
-                foundry::GetRuntime().GetMissionTools().GetLevels().GetEquipment().Supply(*manager, index);
+                foundry::GetRuntime().GetAssets().Supply(*manager, index);
             return manager->Models[index].As<const black::PickupModel>();
         }
 

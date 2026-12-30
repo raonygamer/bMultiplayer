@@ -4,12 +4,12 @@
 #include <foundry/Logger.hpp>
 #include <foundry/Runner.hpp>
 #include <foundry/Runtime.hpp>
+#include <foundry/assets/Loader.hpp>
 #include <foundry/black/CharacterModels.hpp>
 #include <foundry/black/Collision.hpp>
 #include <foundry/black/ResourceKey.hpp>
 #include <foundry/black/Sound.hpp>
 #include <foundry/black/Weapon.hpp>
-#include <foundry/debug/MissionTools.hpp>
 #include <foundry/game/CodeSearch.hpp>
 #include <foundry/game/CodeSite.hpp>
 
@@ -630,10 +630,10 @@ namespace multiplayer::campaign
         if (!requested.test(weapon))
         {
             requested.set(weapon);
-            auto& supply = foundry::GetRuntime().GetMissionTools().GetWeapons();
-            supply.Require(name);
+            auto& supply = foundry::GetRuntime().GetAssets();
+            (void)supply.RequireWeapon(name);
             if (name == *black::ResourceKey::Encode("BG1_BNS"))
-                supply.Require(*black::ResourceKey::Encode("BG1_GRL"));
+                (void)supply.RequireWeapon(*black::ResourceKey::Encode("BG1_GRL"));
         }
         Character::SetWeaponModel(state.Body, name);
         state.Model = attachments->Weapon;

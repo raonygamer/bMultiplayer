@@ -239,6 +239,27 @@ namespace
         RUNNER_CHECK(PathFor(Kind::Name) == foundry::network::Transport::TCP);
     }
 
+    /// Only a server limit changes the cap. The original stick, ramp and stance still apply.
+    void ServerLimit()
+    {
+        using campaign::Locomotion;
+        Controls pad;
+        pad.Forward = 1.f;
+        Locomotion motion;
+        RUNNER_CHECK(std::abs(motion.Advance(pad, 1.f, 6.f).Speed - .8f) < .00001f);
+        RUNNER_CHECK(motion.Advance(pad, 10.f, 6.f).Speed == 6.f);
+        RUNNER_CHECK(motion.Advance(pad, 1.f).Speed == 4.5f);
+        RUNNER_CHECK(motion.Advance(pad, 10.f, 999.f).Speed == 6.f);
+        RUNNER_CHECK(motion.Advance(pad, 1.f, -2.f).Speed == 4.5f);
+        RUNNER_CHECK(motion.Advance(pad, 1.f, std::numeric_limits<float>::quiet_NaN()).Speed == 4.5f);
+        pad.Buttons = Controls::Crouch;
+        RUNNER_CHECK(motion.Advance(pad, 10.f, 6.f).Speed == 2.f);
+        RUNNER_CHECK(motion.Advance(pad, 10.f, 1.f).Speed == 1.f);
+        pad.Buttons = Controls::Menu;
+        RUNNER_CHECK(!motion.Advance(pad, 1.f, 6.f).Speed);
+    }
+
+    const Suite Limits(BRUNNER_TEST_NAME, "server-limit", ServerLimit);   ///< Server movement proposals.
     const Suite Motion(BRUNNER_TEST_NAME, "axes", Stick);                 ///< Movement and stance limits.
     const Suite Stance(BRUNNER_TEST_NAME, "stance", Transition);          ///< Crouch, acceleration and release.
     const Suite Frames(BRUNNER_TEST_NAME, "inputs", InputFields);         ///< Packet invariants.

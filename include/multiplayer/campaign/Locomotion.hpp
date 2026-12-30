@@ -17,8 +17,9 @@ namespace multiplayer::campaign
 
         /// @param pad Bounded inputs sampled for this server tick.
         /// @param frames Elapsed retail steps, including the fractional part, on the server.
+        /// @param ceiling Speed ceiling requested by the server in metres per second.
         /// @return Desired horizontal motion for this tick.
-        Step Advance(const protocol::Controls& pad, float frames) noexcept;
+        Step Advance(const protocol::Controls& pad, float frames, float ceiling = 4.5f) noexcept;
 
     private:
         float strafe = 0;  ///< Lateral velocity before applying the current yaw.

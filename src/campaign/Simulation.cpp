@@ -2,6 +2,7 @@
 
 #include <foundry/Runtime.hpp>
 #include <foundry/fixes/FrameClock.hpp>
+#include <foundry/game/PlayerMovement.hpp>
 #include <foundry/game/PlayerView.hpp>
 
 #include <algorithm>
@@ -161,9 +162,6 @@ namespace multiplayer::campaign
             result.Playing = 1;
             result.Yaw = pad->Yaw;
             result.Pitch = pad->Pitch;
-            const auto plan = movement.Advance(*pad, delta > 0.f ? foundry::fixes::FrameClock::GetShare() : 0.f);
-            result.Speed = plan.Speed;
-            result.Movement = plan.Direction;
             result.Stance = pad->Buttons & (Player::Crouched | Player::Using);
             const auto id = static_cast<std::uint8_t>(pad->Weapon - 1);
             if (pad->Weapon && supplies.Select(slot, id))
@@ -177,6 +175,25 @@ namespace multiplayer::campaign
                 else
                     result.Stance |= pad->Buttons & (Player::Action & ~Player::Reloading);
             }
+            foundry::game::PlayerMovementBuilding step;
+            step.Crouched = pad->Buttons & Controls::Crouch;
+            step.Limit = step.Crouched ? 2.f : 4.5f;
+            if (delta > 0.f && !prior.Joining && result.Weapon)
+            {
+                step.Context = network.GetContextID();
+                step.Connection = network.GetConnectionID(slot);
+                step.Placement = network.GetPlacement(slot);
+                step.Forward = pad->Forward;
+                step.Strafe = pad->Strafe;
+                step.Delta = delta;
+                step.Aiming = pad->Buttons & Controls::Aim;
+                step.Busy = (pad->Buttons & Controls::Actions) || (result.Stance & Player::Action) || result.Weapon != prior.Weapon;
+                if (step.Connection)
+                    foundry::GetRuntime().GetEvents().Publish(step);
+            }
+            const auto plan = movement.Advance(*pad, delta > 0.f ? foundry::fixes::FrameClock::GetShare() : 0.f, step.Limit);
+            result.Speed = plan.Speed;
+            result.Movement = plan.Direction;
         }
         else
             movement = {};
